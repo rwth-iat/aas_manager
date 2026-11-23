@@ -1,0 +1,129 @@
+"""Search in all fields of all objects, as the detail tab shows them."""
+from typing import List
+
+import pytest
+
+
+@pytest.fixture
+def pack(qapp):
+    """Package: submodel Contact/[Info (collection)/[Phone], Email], one CD."""
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    def semanticId(value: str) -> model.ExternalReference:
+        return model.ExternalReference((model.Key(model.KeyTypes.GLOBAL_REFERENCE,
+                                                  value),))
+
+    phone = model.Property("Phone", model.datatypes.String, value="+49 241 80 phone",
+                           semantic_id=semanticId("urn:example:phone"))
+    email = model.Property("Email", model.datatypes.String, value="mail@example.org",
+                           description=model.MultiLanguageTextType(
+                               {"en": "Office email address"}))
+    info = model.SubmodelElementCollection("Info", value=[phone])
+    submodel = model.Submodel("urn:example:sm:contact", id_short="Contact",
+                              submodel_element=[info, email])
+    conceptDescription = model.ConceptDescription("urn:example:cd:phone",
+                                                  id_short="PhoneConcept")
+    pack = Package()
+    pack.add(submodel)
+    pack.add(conceptDescription)
+    # Not as a Package attribute: it would be searched as a field
+    OBJECTS[id(pack)] = {"phone": phone, "email": email, "info": info,
+                         "submodel": submodel, "cd": conceptDescription}
+    return pack
+
+
+OBJECTS = {}
+
+
+def objectsOf(pack) -> dict:
+    return OBJECTS[id(pack)]
+
+
+def search(pack, pattern: str, **kwargs):
+    from aas_editor.models.deep_search import deepSearch
+
+    return deepSearch([pack], pattern, **kwargs)
+
+
+def hitFields(result, obj) -> List[str]:
+    return [" › ".join(hit.field) for objHits in result.objects
+            if objHits.objects[-1] is obj for hit in objHits.fields]
+
+
+def hitObjects(result) -> list:
+    return [objHits.objects[-1] for objHits in result.objects]
+
+
+def test_finds_value_with_match_position(pack) -> None:
+    result = search(pack, "241")
+    phone = objectsOf(pack)["phone"]
+    assert hitObjects(result) == [phone]
+    [hit] = result.objects[0].fields
+    assert hit.field == ("value",)
+    assert hit.text == "+49 241 80 phone"
+    assert hit.spans == [(4, 7)]
+
+
+def test_finds_nested_fields_with_detail_tab_names(pack) -> None:
+    result = search(pack, "urn:example:phone")
+    assert hitFields(result, objectsOf(pack)["phone"]) == \
+        ["semantic_id › key › Key 0 › value"]
+    result = search(pack, "office")
+    assert hitFields(result, objectsOf(pack)["email"]) == ["description › DictItem 0"]
+    assert result.objects[0].fields[0].text == "en: Office email address"
+
+
+def test_child_objects_are_own_results_not_parent_fields(pack) -> None:
+    # "Phone" is in the collection's value, but the phone is its own object
+    result = search(pack, "Phone", matchCase=True)
+    objects = objectsOf(pack)
+    assert hitObjects(result) == [objects["phone"], objects["cd"]]
+    assert hitFields(result, objects["phone"]) == ["id_short"]
+
+
+def test_result_knows_object_path_from_package(pack) -> None:
+    result = search(pack, "241")
+    objects = objectsOf(pack)
+    assert result.objects[0].objects == (pack, objects["submodel"], objects["info"],
+                                         objects["phone"])
+
+
+def test_include_fields_with_wildcards(pack) -> None:
+    phone = objectsOf(pack)["phone"]
+    assert hitFields(search(pack, "phone", fields="id_short"), phone) == ["id_short"]
+    assert hitFields(search(pack, "phone", fields="semantic*, value"), phone) == \
+        ["value", "semantic_id › key › Key 0 › value"]
+
+
+def test_case_whole_word_and_regex(pack) -> None:
+    phone = objectsOf(pack)["phone"]
+    assert search(pack, "PHONE", matchCase=True).count == 0
+    # "phone" as a whole word: in the value, not inside "PhoneConcept"
+    result = search(pack, "phone", wholeWord=True, fields="value, id_short")
+    assert hitObjects(result) == [phone]
+    assert search(pack, r"\+49 \d+", regExp=True).count == 1
+    assert search(pack, r"\+49", regExp=False).count == 0
+
+
+def test_invalid_regex_raises_value_error(pack) -> None:
+    with pytest.raises(ValueError):
+        search(pack, "(", regExp=True)
+
+
+def test_empty_pattern_finds_nothing(pack) -> None:
+    assert search(pack, "").count == 0
+
+
+def test_stops_at_limit(pack) -> None:
+    result = search(pack, "e", limit=3)
+    assert result.count == 3
+    assert result.truncated
+    assert not search(pack, "e").truncated
+
+
+def test_counts_objects_and_fields(pack) -> None:
+    result = search(pack, "phone")
+    assert result.count == sum(len(o.fields) for o in result.objects)
+    assert len(result.objects) == 2  # phone (3 fields) and the concept description
