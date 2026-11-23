@@ -32,7 +32,9 @@ from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
 from aas_editor.utils.util import toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
-from aas_editor.settings.shortcuts import SC_SEARCH_ALL_FIELDS
+from aas_editor.settings.shortcuts import SC_SEARCH, SC_SEARCH_ALL_FIELDS
+from aas_editor.widgets.search import searchBarAround
+from PyQt6 import sip
 from aas_editor.treeviews.base import HeaderView
 
 
@@ -46,6 +48,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         welcomeTabKwargs = self.mainTabWidget.tabClsKwargs if self.mainTabWidget.tabClsKwargs else {}
         welcomeTab = self.mainTabWidget.addTab(self.mainTabWidget.tabCls(parent=self.mainTabWidget, **welcomeTabKwargs),
                                                "Welcome")
+
+        # Ctrl+F: Search tab, or the search bar of the item tab worked in last
+        self._lastSearchTarget = self.deepSearchPanel
+        QApplication.instance().focusChanged.connect(self._rememberSearchTarget)
 
         self.initActions()
         self.initMenu()
@@ -106,6 +112,26 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.leftTabWidget.setCurrentWidget(self.deepSearchPanel)
         self.deepSearchPanel.focusSearch()
 
+    def _rememberSearchTarget(self, old: QWidget, now: QWidget) -> None:
+        target = searchBarAround(now, self.mainLayoutWidget, self.deepSearchPanel)
+        if target is not None and target.window() is self:
+            self._lastSearchTarget = target
+
+    def find(self) -> None:
+        """Ctrl+F: search in the item tab being worked in, else in all fields."""
+        target = self._lastSearchTarget
+        if target is not self.deepSearchPanel:
+            if sip.isdeleted(target) or target.window() is not self:
+                target = self.deepSearchPanel  # its tab was closed
+            elif target.parentWidget().isHidden():
+                # Its tab was closed or another tab was chosen in the tab bar
+                current = self.mainTabWidget.currentWidget()
+                target = current.searchBar if current else self.deepSearchPanel
+        if target is self.deepSearchPanel:
+            self.showDeepSearch()
+        else:
+            target.showFocused()
+
     def checkForUpdates(self, manual: bool = False) -> None:
         self._updateChecker = UpdateChecker(parent=self)
         self._updateChecker.finished.connect(
@@ -159,6 +185,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                                     statusTip="Report an error found",
                                     triggered=lambda: webbrowser.open(REPORT_ERROR_LINK))
 
+        self.findAct = QAction("Find", self, shortcut=SC_SEARCH,
+                               statusTip="Search in all fields, or in the item tab "
+                                         "being worked in",
+                               triggered=self.find)
         self.searchAllFieldsAct = QAction(
             "Search in All Fields", self, shortcut=SC_SEARCH_ALL_FIELDS,
             statusTip="Search in all fields of all objects of opened files",
@@ -221,7 +251,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuView.addAction(self.menuChooseTheme.menuAction())
         self.menuAppearance = QMenu("Appearance", self.menuView)
         self.menuAppearance.addAction(self.toolBar.toggleViewAction())
-        self.menuAppearance.addAction(self.searchBarPack.toggleViewAction())
         self.menuView.addAction(self.menuAppearance.menuAction())
         self.menuAppearance = QMenu("Orientation", self.menuView)
         self.menuAppearance.addAction(self.setHOrientationAct)
@@ -235,6 +264,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuView.addAction(self.mainTabWidget.zoomOutAct)
 
         self.menuNavigate = QMenu("&Navigate", self.menubar)
+        self.menuNavigate.addAction(self.findAct)
         self.menuNavigate.addAction(self.searchAllFieldsAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollToSrcAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollFromSrcAct)

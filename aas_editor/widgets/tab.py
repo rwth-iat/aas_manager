@@ -328,7 +328,6 @@ class TabWithTreeView(QWidget):
         self.searchBar = SearchBar(self.attrsTreeView, parent=self,
                                    filterColumns=[ATTRIBUTE_COLUMN, VALUE_COLUMN], closable=True)
         self.searchBar.hide()
-        self.openSearchBarSC = QShortcut(SC_SEARCH, self, activated=self.searchBar.showFocused)
 
         self.packItem = QPersistentModelIndex(QModelIndex())
         self.prevItems = []
@@ -609,8 +608,15 @@ class TabWidget(QTabWidget):
         tabWindow.openItemInNewTab(packItem)
         tabWindow.setWindowModality(Qt.WindowModality.NonModal)
         tabWindow.setWindowTitle("Tabs")
+        # The main window's Find does not reach this window
+        tabWindow.findShortcut = QShortcut(SC_SEARCH, tabWindow,
+                                           activated=tabWindow.focusSearchBar)
         tabWindow.show()
         return tabWindow
+
+    def focusSearchBar(self) -> None:
+        if self.currentWidget():
+            self.currentWidget().searchBar.showFocused()
 
     def openItemInNewTab(self, packItem: QModelIndex, afterCurrent: bool = True) -> int:
         kwargs = self.tabClsKwargs if self.tabClsKwargs else {}

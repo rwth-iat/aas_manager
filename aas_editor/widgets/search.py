@@ -16,11 +16,12 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
-from typing import List
+from bisect import bisect_left, bisect_right
+from typing import List, Optional, Tuple
 
 from PyQt6.QtCore import QModelIndex, QPersistentModelIndex, QTimer
 from PyQt6.QtGui import QAction
-from PyQt6.QtWidgets import QWidget, QHBoxLayout, QToolButton, QTreeView
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QTreeView, QWidget
 
 from aas_editor.models.search_proxy_model import SearchProxyModel, treePath
 from aas_editor.settings.icons import NEXT_ICON, PREV_ICON, FILTER_ICON, REGEX_ICON, CASE_ICON, CLOSE_ICON
@@ -28,16 +29,31 @@ from aas_editor.widgets.toolbar import ToolBar
 from aas_editor.widgets.editWidgets import LineEdit
 
 
+def searchBarAround(widget: Optional[QWidget], area: QWidget,
+                    areaTarget: QWidget) -> Optional[QWidget]:
+    """Search widget of the pane holding the widget: areaTarget in area, else the
+    search bar of its tab; None outside both."""
+    while widget is not None:
+        if widget is area:
+            return areaTarget
+        bar = getattr(widget, "searchBar", None)
+        if isinstance(bar, SearchBar):
+            return bar
+        widget = widget.parentWidget()
+    return None
+
+
 class SearchBar(ToolBar):
     def __init__(self, view: QTreeView, filterColumns: List[int], parent: QWidget, closable=False):
         super(SearchBar, self).__init__(parent)
         self.view = view
-        self.setModel(view.model())
         self.filterColumns = filterColumns
 
         self.searchLine = LineEdit(self)
         self.searchLine.setClearButtonEnabled(True)
         self.searchLine.setPlaceholderText("Search")
+        self.countLabel = QLabel(self, toolTip="Found objects")
+        self.countLabel.setContentsMargins(4, 0, 4, 0)
         self.filterBtn = QToolButton(self, icon=FILTER_ICON, toolTip="Filter",
                                     statusTip="Leave only matching items", checkable=True)
         self.filterBtn.setAutoRaise(True)
@@ -60,6 +76,9 @@ class SearchBar(ToolBar):
         self.closeBtn.setAutoRaise(True)
 
         self.foundItems: List[QPersistentModelIndex] = []
+        # Found rows sorted in view order; None after the view changed
+        self._rows: Optional[List[Tuple[Tuple[int, ...], QPersistentModelIndex]]] = None
+        self.setModel(view.model())
         # Typing restarts the timer: one search after a pause, not one per key
         self.searchTimer = QTimer(self, singleShot=True, interval=200, timeout=self.search)
 
@@ -67,7 +86,7 @@ class SearchBar(ToolBar):
         self.initLayout()
 
     def buildHandlers(self):
-        self.view.modelChanged.connect(self.setModel)
+        self.view.modelChanged.connect(self.onModelChanged)
         self.closeBtn.clicked.connect(lambda: self.toggleView(False))
         self.nextBtn.clicked.connect(self.next)
         self.prevBtn.clicked.connect(self.previous)
@@ -86,32 +105,73 @@ class SearchBar(ToolBar):
             self.model = model
         else:
             self.model = SearchProxyModel()
+        for signal in (self.model.layoutChanged, self.model.modelReset,
+                       self.model.rowsInserted, self.model.rowsRemoved):
+            signal.connect(self._resetRows)
+        if self.view.selectionModel():
+            self.view.selectionModel().currentChanged.connect(self.updateCount)
 
-    def search(self):
+    def onModelChanged(self, model) -> None:
+        """Search the new model too, but leave the selection to the user."""
+        self.setModel(model)
+        self.search(select=False)
+
+    def search(self, select: bool = True):
         self.searchTimer.stop()
         # Drop old hits first: Qt updates every live persistent index on refilter
         self.foundItems = []
+        self._rows = None
         self.foundItems = self.model.search(self.searchLine.text(),
                                             filterColumns=self.filterColumns,
                                             regExp=self.regexBtn.isChecked(),
                                             filter=self.filterBtn.isChecked(),
                                             matchCase=self.caseBtn.isChecked())
-        if self.foundItems:
+        if self.foundItems and select:
             self.view.setCurrentIndex(QModelIndex(self.foundItems[0]))
+        self.updateCount()
         self.view.viewport().update()
 
-    def next(self):
+    def updateCount(self) -> None:
+        """'2 of 17' on a found object, '17 found' elsewhere."""
+        if not self.searchLine.text():
+            self.countLabel.setText("")
+            return
+        paths = self._paths()
         current = treePath(self.view.currentIndex())
-        # min/max, not list order: the user may re-sort the view after a search
-        after = [QModelIndex(i) for i in self.foundItems if treePath(QModelIndex(i)) > current]
-        if after:
-            self.view.setCurrentIndex(min(after, key=treePath))
+        position = bisect_left(paths, current)
+        if not paths:
+            self.countLabel.setText("No results")
+        elif position < len(paths) and paths[position] == current:
+            self.countLabel.setText(f"{position + 1} of {len(paths)}")
+        else:
+            self.countLabel.setText(f"{len(paths)} found")
+
+    def _resetRows(self) -> None:
+        self._rows = None
+
+    def _paths(self) -> List[Tuple[int, ...]]:
+        """Tree paths of found rows in view order, cached until the view changes."""
+        if self._rows is None:
+            # Objects, not cells: a row matching in two columns counts once
+            byPath = {}
+            for hit in self.foundItems:
+                if not hit.isValid():  # its row was removed
+                    continue
+                byPath.setdefault(treePath(QModelIndex(hit)), hit)
+            self._rows = sorted(byPath.items())
+        return [path for path, _ in self._rows]
+
+    def next(self):
+        paths = self._paths()
+        i = bisect_right(paths, treePath(self.view.currentIndex()))
+        if i < len(paths):
+            self.view.setCurrentIndex(QModelIndex(self._rows[i][1]))
 
     def previous(self):
-        current = treePath(self.view.currentIndex())
-        before = [QModelIndex(i) for i in self.foundItems if treePath(QModelIndex(i)) < current]
-        if before:
-            self.view.setCurrentIndex(max(before, key=treePath))
+        paths = self._paths()
+        i = bisect_left(paths, treePath(self.view.currentIndex()))
+        if i > 0:
+            self.view.setCurrentIndex(QModelIndex(self._rows[i - 1][1]))
 
     def toggleViewAction(self):
         return QAction("SearchBar", self,
@@ -136,6 +196,7 @@ class SearchBar(ToolBar):
         pathLayout.setContentsMargins(0, 0, 0, 0)
         pathLayout.setSpacing(0)
         pathLayout.addWidget(self.searchLine)
+        pathLayout.addWidget(self.countLabel)
         pathLayout.addWidget(self.prevBtn)
         pathLayout.addWidget(self.nextBtn)
         pathLayout.addWidget(self.filterBtn)
