@@ -32,6 +32,9 @@ from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
 from aas_editor.utils.util import toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
+from aas_editor.settings.shortcuts import SC_SEARCH
+from aas_editor.widgets.search import searchBarAround
+from PyQt6 import sip
 from aas_editor.treeviews.base import HeaderView
 
 
@@ -45,6 +48,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         welcomeTabKwargs = self.mainTabWidget.tabClsKwargs if self.mainTabWidget.tabClsKwargs else {}
         welcomeTab = self.mainTabWidget.addTab(self.mainTabWidget.tabCls(parent=self.mainTabWidget, **welcomeTabKwargs),
                                                "Welcome")
+
+        # Ctrl+F searches in the pane (file tree or tab) that last had focus
+        self._lastSearchBar = self.searchBarPack
+        QApplication.instance().focusChanged.connect(self._rememberSearchBar)
 
         self.initActions()
         self.initMenu()
@@ -76,6 +83,21 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             self.openAASFile(fileToOpen)
         else:
             self.openLastSessionFiles()
+
+    def _rememberSearchBar(self, old: QWidget, now: QWidget) -> None:
+        bar = searchBarAround(now, self.mainLayoutWidget, self.searchBarPack)
+        if bar is not None and bar.window() is self:
+            self._lastSearchBar = bar
+
+    def focusSearchBar(self) -> None:
+        bar = self._lastSearchBar
+        if sip.isdeleted(bar) or bar.window() is not self:  # its tab was closed
+            bar = self.searchBarPack
+        elif bar is not self.searchBarPack and bar.parentWidget().isHidden():
+            # Its tab was closed or another tab was chosen in the tab bar
+            current = self.mainTabWidget.currentWidget()
+            bar = current.searchBar if current else self.searchBarPack
+        bar.showFocused()
 
     def checkForUpdates(self, manual: bool = False) -> None:
         self._updateChecker = UpdateChecker(parent=self)
@@ -129,6 +151,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.reportBugAct = QAction("Report Bug", self,
                                     statusTip="Report an error found",
                                     triggered=lambda: webbrowser.open(REPORT_ERROR_LINK))
+
+        self.findAct = QAction("Find", self, shortcut=SC_SEARCH,
+                               statusTip="Search in the list that last had focus",
+                               triggered=self.focusSearchBar)
 
         self.checkForUpdatesAct = QAction("Check for Updates", self,
                                           statusTip="Check GitHub for a newer release",
@@ -201,6 +227,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuView.addAction(self.mainTabWidget.zoomOutAct)
 
         self.menuNavigate = QMenu("&Navigate", self.menubar)
+        self.menuNavigate.addAction(self.findAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollToSrcAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollFromSrcAct)
 

@@ -241,3 +241,81 @@ def test_view_action_is_checked_for_bar_not_yet_shown(qapp) -> None:
     assert bar.toggleViewAction().isChecked()
     bar.closeBar()
     assert not bar.toggleViewAction().isChecked()
+
+
+class TestSearchCount:
+    def test_shows_position_of_current_hit(self, bar, view) -> None:
+        bar.searchLine.setText("apple")
+        bar.search()  # rows: apple, cherry (value "apple-red"), pineapple
+        assert bar.countLabel.text() == "1 of 3"
+        bar.next()
+        assert bar.countLabel.text() == "2 of 3"
+        bar.previous()
+        assert bar.countLabel.text() == "1 of 3"
+
+    def test_shows_total_when_current_is_no_hit(self, bar, view) -> None:
+        bar.searchLine.setText("apple")
+        bar.search()
+        view.setCurrentIndex(view.model().index(1, 0))  # "stones"
+        assert bar.countLabel.text() == "3 found"
+
+    def test_no_results_and_empty_search(self, bar) -> None:
+        bar.searchLine.setText("zzz")
+        bar.search()
+        assert bar.countLabel.text() == "No results"
+        bar.searchLine.setText("")
+        bar.search()
+        assert bar.countLabel.text() == ""
+
+    def test_count_follows_new_model(self, bar, view) -> None:
+        bar.searchLine.setText("apple")
+        bar.search()
+        view.testModel2 = newModel()
+        view.setModelWithProxy(view.testModel2)
+        view.setCurrentIndex(view.model().index(0, 0))
+        assert bar.countLabel.text() == "3 found"  # new view, hits not yet searched
+
+    def test_removed_hit_is_not_counted(self, bar, view) -> None:
+        bar.searchLine.setText("apple")
+        bar.search()
+        source = view.sourceModel()
+        source.removeRow(0, source.index(0, 0))  # "apple"
+        view.setCurrentIndex(view.model().index(1, 0))  # "stones"
+        assert bar.countLabel.text() == "2 found"
+
+
+class TestSearchBarAround:
+    """Ctrl+F picks the search bar of the pane that last had focus."""
+
+    @pytest.fixture
+    def panes(self, bar):
+        from aas_editor.widgets.search import SearchBar
+
+        window = QWidget()
+        left = QWidget(window)
+        leftChild = QWidget(left)
+        tab = QWidget(window)
+        tab.searchBar = SearchBar(bar.view, filterColumns=[0], parent=tab)
+        tabChild = QWidget(tab)
+        window.keep = (bar, tab.searchBar)
+        return window, left, leftChild, tab, tabChild
+
+    def test_widget_in_left_pane_gives_left_bar(self, panes, bar) -> None:
+        from aas_editor.widgets.search import searchBarAround
+
+        window, left, leftChild, tab, tabChild = panes
+        assert searchBarAround(leftChild, left, bar) is bar
+
+    def test_widget_in_tab_gives_tab_bar(self, panes, bar) -> None:
+        from aas_editor.widgets.search import searchBarAround
+
+        window, left, leftChild, tab, tabChild = panes
+        assert searchBarAround(tabChild, left, bar) is tab.searchBar
+        assert searchBarAround(tab.searchBar.searchLine, left, bar) is tab.searchBar
+
+    def test_widget_outside_panes_gives_none(self, panes, bar) -> None:
+        from aas_editor.widgets.search import searchBarAround
+
+        window, left, leftChild, tab, tabChild = panes
+        assert searchBarAround(window, left, bar) is None
+        assert searchBarAround(None, left, bar) is None
