@@ -111,7 +111,7 @@ def test_activating_field_reports_object_and_field(
         lambda objects, field: activated.append((objects, field)))
     model = panel.resultsView.model()
     fieldRow = model.index(0, 0, model.index(0, 0, model.index(0, 0)))
-    panel.resultsView.activated.emit(fieldRow)
+    panel.resultsView.doubleClicked.emit(fieldRow)
     [(objects, field)] = activated
     assert objects[-1] is objectsOf(pack)["phone"]
     assert field == ("value",)
@@ -129,3 +129,16 @@ def test_field_label_is_short_and_keeps_match_visible(qapp, path, label) -> None
     from aas_editor.widgets.deep_search_panel import fieldLabel
 
     assert fieldLabel(path) == label
+
+
+def test_click_previews_and_double_click_activates(
+        qapp, panel, pack) -> None:  # noqa: F811
+    runSearch(qapp, panel, "241")
+    selected, activated = [], []
+    panel.resultSelected.connect(lambda objects, field: selected.append(field))
+    panel.resultActivated.connect(lambda objects, field: activated.append(field))
+    model = panel.resultsView.model()
+    objectRow = model.index(0, 0, model.index(0, 0))
+    panel.resultsView.clicked.emit(objectRow)
+    panel.resultsView.doubleClicked.emit(objectRow)
+    assert selected == [()] and activated == [()]  # object row: no field

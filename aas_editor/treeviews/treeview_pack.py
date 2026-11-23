@@ -699,6 +699,28 @@ class PackTreeView(TreeView):
         else:
             self._finishLoad(file)
 
+    def indexOfObjects(self, objects: typing.Sequence[object]) -> QModelIndex:
+        """View row of objects[-1], found along the object path from the package.
+
+        Invalid if a row is missing or hidden by the search filter.
+        """
+        from aas_editor.models.deep_search import isGroupRow
+
+        model = self.sourceModel()
+        index = QModelIndex()
+        for obj in objects:
+            children = [model.index(row, 0, index)
+                        for row in range(model.rowCount(index))]
+            # Objects may sit in a group row: shells, submodels, files...
+            children += [model.index(row, 0, group) for group in children
+                         if isGroupRow(group.data(OBJECT_ROLE))
+                         for row in range(model.rowCount(group))]
+            index = next((child for child in children
+                          if _sameObject(child.data(OBJECT_ROLE), obj)), QModelIndex())
+            if not index.isValid():
+                return QModelIndex()
+        return self.model().mapFromSource(index)
+
     def add_pack_to_tree(self, pack: Package):
         self.model().setData(QModelIndex(), pack, ADD_ITEM_ROLE)
 
@@ -1010,3 +1032,10 @@ class PackTreeView(TreeView):
             return self.newPackWithDialog()
 
         return None
+
+
+def _sameObject(a, b) -> bool:
+    """StoredFile rows are rebuilt on each read: compare those by name."""
+    if isinstance(a, StoredFile) and isinstance(b, StoredFile):
+        return a.name == b.name
+    return a is b

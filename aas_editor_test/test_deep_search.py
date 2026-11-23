@@ -1,4 +1,6 @@
 """Search in all fields of all objects, as the detail tab shows them."""
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
 from typing import List
 
 import pytest
@@ -127,3 +129,36 @@ def test_counts_objects_and_fields(pack) -> None:
     result = search(pack, "phone")
     assert result.count == sum(len(o.fields) for o in result.objects)
     assert len(result.objects) == 2  # phone (3 fields) and the concept description
+
+
+class TestIndexInFileTree:
+    """A search result's object path finds its row in the file tree."""
+
+    @pytest.fixture
+    def view(self, pack):
+        from aas_editor_test.test_performance import newPackTreeView
+
+        view = newPackTreeView()
+        view.add_pack_to_tree(pack)
+        return view
+
+    @pytest.mark.parametrize("pattern, name", [("241", "phone"), ("PhoneConcept", "cd"),
+                                               ("Office", "email")])
+    def test_finds_row_of_found_object(self, view, pack, pattern, name) -> None:
+        from aas_editor.settings.app_settings import OBJECT_ROLE
+
+        [objHits] = search(pack, pattern).objects
+        index = view.indexOfObjects(objHits.objects)
+        assert index.model() is view.model()  # proxy index, ready for the view
+        assert index.data(OBJECT_ROLE) is objectsOf(pack)[name]
+
+    def test_row_hidden_by_filter_gives_invalid_index(self, view, pack) -> None:
+        [objHits] = search(pack, "241").objects
+        view.model().search("Email", filterColumns=[0], filter=True)
+        assert not view.indexOfObjects(objHits.objects).isValid()
+
+    def test_object_not_in_tree_gives_invalid_index(self, view, pack) -> None:
+        from basyx.aas import model
+
+        lost = model.Property("Lost", model.datatypes.String)
+        assert not view.indexOfObjects((pack, lost)).isValid()

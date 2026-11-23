@@ -78,6 +78,30 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         else:
             self.openLastSessionFiles()
 
+    def _searchResultIndex(self, objects: tuple) -> QModelIndex:
+        index = self.mainTreeView.indexOfObjects(objects)
+        if not index.isValid():
+            self.statusBar().showMessage(
+                "Object not in Files: deleted or hidden by the search filter", 5000)
+        return index
+
+    def previewSearchResult(self, objects: tuple, field: tuple) -> None:
+        """Click on a result: show the object in the tab, stay in Search."""
+        index = self._searchResultIndex(objects)
+        if index.isValid():
+            self.mainTabWidget.openItem(index)
+
+    def goToSearchResult(self, objects: tuple, field: tuple) -> None:
+        """Double click or Enter on a result: select the object in Files."""
+        index = self._searchResultIndex(objects)
+        if not index.isValid():
+            return
+        self.leftTabWidget.setCurrentWidget(self.filesPage)
+        self.mainTreeView.setCurrentIndex(index)
+        self.mainTreeView.scrollTo(index)
+        self.mainTreeView.setFocus()
+        self.mainTabWidget.openItem(index)
+
     def showDeepSearch(self) -> None:
         self.leftTabWidget.setCurrentWidget(self.deepSearchPanel)
         self.deepSearchPanel.focusSearch()
@@ -275,6 +299,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         for signal in (self.packTreeModel.dataChanged, self.packTreeModel.rowsInserted,
                        self.packTreeModel.rowsRemoved):
             signal.connect(self.deepSearchPanel.markOutdated)
+        self.deepSearchPanel.resultSelected.connect(self.previewSearchResult)
+        self.deepSearchPanel.resultActivated.connect(self.goToSearchResult)
 
     def onCurrTabItemChanged(self, item: QModelIndex):
         if self.mainTreeView.autoScrollFromSrcAct.isChecked():

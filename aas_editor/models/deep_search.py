@@ -104,7 +104,7 @@ def _regex(pattern: str, matchCase: bool, wholeWord: bool, regExp: bool) -> re.P
         raise ValueError(f"Invalid regular expression: {e}") from e
 
 
-def _isContainer(obj) -> bool:
+def isGroupRow(obj) -> bool:
     """Tree rows that only group objects: shells, submodels, files..."""
     return not isinstance(obj, (Referable, StoredFile)) \
         and not ClassesInfo.hasPackViewAttrs(type(obj))
@@ -123,7 +123,7 @@ def _treeChildren(obj) -> list:
 
 def _treeObjects(obj, objects: Tuple[object, ...]) -> Iterator[Tuple[object, ...]]:
     """Paths to all searchable tree objects, pre-order; groups are skipped."""
-    if not _isContainer(obj):
+    if not isGroupRow(obj):
         objects = (*objects, obj)
         yield objects
     for child in _treeChildren(obj):

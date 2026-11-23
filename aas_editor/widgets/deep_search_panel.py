@@ -14,8 +14,8 @@ import threading
 from typing import Callable, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QModelIndex, QObject, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAbstractTextDocumentLayout, QIcon, QPalette, QStandardItem, \
-    QStandardItemModel, QTextDocument
+from PyQt6.QtGui import QAbstractTextDocumentLayout, QIcon, QKeySequence, QPalette, \
+    QShortcut, QStandardItem, QStandardItemModel, QTextDocument
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QStyle, \
     QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QTreeView, QVBoxLayout, \
     QWidget
@@ -40,7 +40,8 @@ class _Worker(QObject):
 
 class DeepSearchPanel(QWidget):
     searchFinished = pyqtSignal()
-    resultActivated = pyqtSignal(tuple, tuple)  # objects, field path
+    resultSelected = pyqtSignal(tuple, tuple)  # objects, field path (() = object)
+    resultActivated = pyqtSignal(tuple, tuple)  # double click or Enter
 
     def __init__(self, packs: Callable[[], List[Package]], parent: QWidget = None):
         super().__init__(parent)
@@ -67,8 +68,16 @@ class DeepSearchPanel(QWidget):
         self.resultsView.setModel(QStandardItemModel(self.resultsView))
         self.resultsView.setItemDelegate(_HtmlDelegate(self.resultsView))
         self.resultsView.setEditTriggers(QTreeView.EditTrigger.NoEditTriggers)
-        self.resultsView.activated.connect(self._onActivated)
-        self.resultsView.clicked.connect(self._onActivated)
+        self.resultsView.clicked.connect(
+            lambda index: self._emitHit(index, self.resultSelected))
+        # Not 'activated': on macOS that is Cmd+O, not double click or Enter
+        self.resultsView.doubleClicked.connect(
+            lambda index: self._emitHit(index, self.resultActivated))
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            QShortcut(QKeySequence(key), self.resultsView,
+                      context=Qt.ShortcutContext.WidgetShortcut,
+                      activated=lambda: self._emitHit(self.resultsView.currentIndex(),
+                                                      self.resultActivated))
 
         # Typing restarts the timer: one search after a pause, not one per key
         self.searchTimer = QTimer(self, singleShot=True, interval=300,
@@ -174,6 +183,7 @@ class DeepSearchPanel(QWidget):
             objItem = QStandardItem(self._icon(obj),
                                     " › ".join(_name(o) for o in objHits.objects[1:])
                                     or _name(pack))
+            objItem.setData((objHits.objects, ()), HIT_ROLE)
             fileItems[id(pack)].appendRow(objItem)
             for hit in objHits.fields:
                 fieldItem = QStandardItem(f"{fieldLabel(hit.field)}: {hit.text}")
@@ -191,10 +201,11 @@ class DeepSearchPanel(QWidget):
             self._icons[short] = getCharsIcon(short)
         return self._icons[short]
 
-    def _onActivated(self, index: QModelIndex) -> None:
+    @staticmethod
+    def _emitHit(index: QModelIndex, signal) -> None:
         hit = index.data(HIT_ROLE)
         if hit:
-            self.resultActivated.emit(*hit)
+            signal.emit(*hit)
 
 
 def _plural(count: int, word: str) -> str:
