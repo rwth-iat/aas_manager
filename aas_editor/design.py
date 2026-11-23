@@ -24,9 +24,10 @@ from PyQt6.QtWidgets import QFrame, QWidget, QHBoxLayout
 from aas_editor.models import PacksTable, StandardTable, PackTreeViewItem
 from aas_editor.settings import EXTENDED_COLUMNS_IN_PACK_TABLE, APP_LOGO
 from aas_editor.settings.app_settings import TOOLBARS_HEIGHT, ATTRIBUTE_COLUMN, AppSettings, \
-    DEFAULT_COLUMNS_IN_PACKS_TABLE, WINDOW_TITLE
+    DEFAULT_COLUMNS_IN_PACKS_TABLE, WINDOW_TITLE, PACKAGE_ROLE
 from aas_editor.widgets import ToolBar, TabWidget, SearchBar
 from aas_editor.treeviews.treeview_pack import PackTreeView
+from aas_editor.widgets.deep_search_panel import DeepSearchPanel
 
 
 class Ui_MainWindow(object):
@@ -49,8 +50,21 @@ class Ui_MainWindow(object):
                                        parent=self.mainLayoutWidget, closable=True)
         self.toolBarWidget = self.setupToolbar(widgetsInside=(self.toolBar, self.searchBarPack))
 
-        self.mainVerticalLayout.addWidget(self.toolBarWidget)
-        self.mainVerticalLayout.addWidget(self.mainTreeView)
+        # Left pane: file tree and search in all fields, like the VS Code sidebar
+        self.filesPage = QWidget()
+        filesLayout = QtWidgets.QVBoxLayout(self.filesPage)
+        filesLayout.setContentsMargins(0, 0, 0, 0)
+        filesLayout.setSpacing(5)
+        filesLayout.addWidget(self.toolBarWidget)
+        filesLayout.addWidget(self.mainTreeView)
+        model = self.packTreeModel
+        self.deepSearchPanel = DeepSearchPanel(packs=lambda: [
+            model.index(row, 0).data(PACKAGE_ROLE) for row in range(model.rowCount())])
+        self.leftTabWidget = QtWidgets.QTabWidget(self.mainLayoutWidget,
+                                                  documentMode=True)
+        self.leftTabWidget.addTab(self.filesPage, "Files")
+        self.leftTabWidget.addTab(self.deepSearchPanel, "Search")
+        self.mainVerticalLayout.addWidget(self.leftTabWidget)
 
         # Sub part
         self.subLayoutWidget = QtWidgets.QWidget(self.splitter)

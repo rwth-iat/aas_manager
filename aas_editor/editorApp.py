@@ -32,6 +32,7 @@ from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
 from aas_editor.utils.util import toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
+from aas_editor.settings.shortcuts import SC_SEARCH_ALL_FIELDS
 from aas_editor.treeviews.base import HeaderView
 
 
@@ -76,6 +77,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             self.openAASFile(fileToOpen)
         else:
             self.openLastSessionFiles()
+
+    def showDeepSearch(self) -> None:
+        self.leftTabWidget.setCurrentWidget(self.deepSearchPanel)
+        self.deepSearchPanel.focusSearch()
 
     def checkForUpdates(self, manual: bool = False) -> None:
         self._updateChecker = UpdateChecker(parent=self)
@@ -129,6 +134,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.reportBugAct = QAction("Report Bug", self,
                                     statusTip="Report an error found",
                                     triggered=lambda: webbrowser.open(REPORT_ERROR_LINK))
+
+        self.searchAllFieldsAct = QAction(
+            "Search in All Fields", self, shortcut=SC_SEARCH_ALL_FIELDS,
+            statusTip="Search in all fields of all objects of opened files",
+            triggered=self.showDeepSearch)
 
         self.checkForUpdatesAct = QAction("Check for Updates", self,
                                           statusTip="Check GitHub for a newer release",
@@ -201,6 +211,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuView.addAction(self.mainTabWidget.zoomOutAct)
 
         self.menuNavigate = QMenu("&Navigate", self.menubar)
+        self.menuNavigate.addAction(self.searchAllFieldsAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollToSrcAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollFromSrcAct)
 
@@ -261,6 +272,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.mainTreeView.openInNewWindowClicked.connect(self.mainTabWidget.openItemInNewWindow)
 
         self.packTreeModel.rowsRemoved.connect(self.mainTabWidget.removePackTab)
+        for signal in (self.packTreeModel.dataChanged, self.packTreeModel.rowsInserted,
+                       self.packTreeModel.rowsRemoved):
+            signal.connect(self.deepSearchPanel.markOutdated)
 
     def onCurrTabItemChanged(self, item: QModelIndex):
         if self.mainTreeView.autoScrollFromSrcAct.isChecked():
