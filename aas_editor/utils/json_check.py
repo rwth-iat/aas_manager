@@ -9,6 +9,7 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Check the JSON of one AAS object against the AAS 3.1 JSON schema, with
 problems located in the text; also the field at a text position and its help."""
+import difflib
 import functools
 import json
 import re
@@ -37,12 +38,28 @@ class Located:
 
 
 @dataclass
+class Fix:
+    title: str
+    start: int  # replace text[start:end] with replacement
+    end: int
+    replacement: str
+
+
+@dataclass
 class Problem:
     path: JsonPath
     message: str
     start: int
     end: int
     line: int  # 1-based
+    fix: Optional[Fix] = None
+
+
+@dataclass
+class Completion:
+    kind: str  # "key", "value" or "" (nothing to offer)
+    items: List[str]
+    start: int  # the typed part to replace: text[start:offset]
 
 
 def locate(text: str) -> Located:
@@ -177,12 +194,15 @@ def check(text: str) -> List[Problem]:
             span = located.values.get(path, located.values[()])
             if leaf.validator == "required":
                 span = (span[0], span[0] + 1)  # the object's opening brace
-            problems.setdefault((path, message), _problem(text, path, message, span))
-    for path, name, modelType in _unknownFields(data, ()):
-        message = f"{name}: not a field of {modelType}, it would be dropped"
+            problem = _problem(text, path, message, span)
+            problem.fix = _fixFor(leaf, path, text, located, modelType)
+            problems.setdefault((path, message), problem)
+    for path, name, objType in _unknownFields(data, ()):
+        message = f"{name}: not a field of {objType}, it would be dropped"
         span = located.keys[(*path, name)]
-        problems.setdefault(((*path, name), message),
-                            _problem(text, (*path, name), message, span))
+        problem = _problem(text, (*path, name), message, span)
+        problem.fix = _renameFix(name, objType, span)
+        problems.setdefault(((*path, name), message), problem)
     return sorted(problems.values(), key=lambda p: p.start)
 
 
@@ -354,3 +374,291 @@ def _basyxDoc(modelType: str, name: str) -> Optional[str]:
         if doc:
             return doc
     return None
+
+
+# Schema along a path
+
+def _refName(schema: dict, modelType: Optional[str]) -> Optional[str]:
+    """Definition of an object schema; for a choice, the object's modelType."""
+    ref = schema.get("$ref", "")
+    if not ref:
+        return None
+    name = ref.rsplit("/", 1)[-1]
+    if name.endswith("_choice"):
+        return modelType if modelType in _choiceTypes(name) else None
+    return name
+
+
+def _choiceTypes(choice: str) -> List[str]:
+    return _choices().get(choice, [])
+
+
+@functools.lru_cache(maxsize=None)
+def _choices() -> Dict[str, List[str]]:
+    """Types of each choice, e.g. SubmodelElement_choice: Property, Range...
+    From the file: the loaded schema has them as a modelType dispatch."""
+    raw = json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))["definitions"]
+    return {name: [ref["$ref"].rsplit("/", 1)[-1] for ref in d["oneOf"]]
+            for name, d in raw.items() if name.endswith("_choice")}
+
+
+def _schemaAt(rootType: str, path: JsonPath,
+              modelTypes: Dict[JsonPath, str]) -> Tuple[dict, Optional[str]]:
+    """Schema of the value at path and, for an object, its definition name."""
+    schema: dict = {"$ref": f"#/definitions/{rootType}"}
+    for i, part in enumerate(path):
+        if isinstance(part, int):
+            schema = schema.get("items", {})
+            continue
+        name = _refName(schema, modelTypes.get(path[:i]))
+        if name is None or name not in _definitions():
+            return {}, None
+        schema = _properties(name)[0].get(part, {})
+    return schema, _refName(schema, modelTypes.get(path))
+
+
+def _choiceAt(rootType: str, path: JsonPath, modelTypes) -> Optional[str]:
+    """The choice (e.g. any submodel element) an object at path is one of."""
+    schema, _ = _schemaAt(rootType, path, modelTypes)
+    name = schema.get("$ref", "").rsplit("/", 1)[-1]
+    return name if name.endswith("_choice") else None
+
+
+def _enum(schema: dict) -> List[str]:
+    while "$ref" in schema:
+        schema = _definitions().get(schema["$ref"].rsplit("/", 1)[-1], {})
+    if "enum" in schema:
+        return list(schema["enum"])
+    return [schema["const"]] if "const" in schema else []
+
+
+# Completion
+
+@dataclass
+class _Frame:
+    kind: str  # "obj" or "arr"
+    start: int
+    key: Optional[str] = None
+    index: int = 0
+    expect: str = "key"  # obj: key, colon, value, comma; arr: value, comma
+
+
+def completions(text: str, offset: int, rootType: str) -> Completion:
+    """What may be typed at offset: field names or listed values.
+    Works on half-written JSON: only the text before offset is parsed."""
+    frames, stringStart = _scan(text, offset)
+    nothing = Completion("", [], offset)
+    if not frames:
+        return nothing
+    frame = frames[-1]
+    path = tuple(f.key if f.kind == "obj" else f.index for f in frames[:-1])
+    modelTypes = {}
+    for depth, f in enumerate(frames):
+        if f.kind == "obj":
+            prefixPath = tuple(g.key if g.kind == "obj" else g.index
+                               for g in frames[:depth])
+            found = _objectFields(text, f.start).get("modelType")
+            if found:
+                modelTypes[prefixPath] = found
+    start = stringStart if stringStart is not None else offset
+    typed = text[stringStart + 1:offset] if stringStart is not None else ""
+    if frame.kind == "obj" and frame.expect == "key":
+        _, name = _schemaAt(rootType, path, modelTypes)
+        if name is None:
+            return nothing
+        properties, required = _properties(name)
+        present = set(_objectFields(text, frame.start))
+        names = [n for n in properties if n not in present]
+        names = sorted(names, key=lambda n: n not in required)  # stable: schema order
+        return Completion("key", _matching(names, typed), start)
+    if frame.expect != "value":
+        return nothing
+    valuePath = (*path, frame.key) if frame.kind == "obj" else (*path, frame.index)
+    if frame.kind == "obj" and frame.key == "modelType":
+        choice = _choiceAt(rootType, path, modelTypes)
+        if choice:
+            return Completion("value", _matching(_choiceTypes(choice), typed), start)
+    schema, _ = _schemaAt(rootType, valuePath, modelTypes)
+    return Completion("value", _matching(_enum(schema), typed), start)
+
+
+def _matching(names: List[str], typed: str) -> List[str]:
+    """Names starting with the typed text first, then containing it."""
+    typed = typed.lower()
+    first = [n for n in names if n.lower().startswith(typed)]
+    return first + [n for n in names if typed in n.lower() and n not in first]
+
+
+def _scan(text: str, offset: int) -> Tuple[List[_Frame], Optional[int]]:
+    """Containers open at offset; and the start of the string offset is in."""
+    frames: List[_Frame] = []
+    i = 0
+    while i < offset:
+        char = text[i]
+        if char == '"':
+            end = _stringEnd(text, i)
+            if end is None or end > offset:  # the cursor is in this string
+                return frames, i
+            if frames:
+                frame = frames[-1]
+                if frame.kind == "obj" and frame.expect == "key":
+                    frame.key, frame.expect = json.loads(text[i:end]), "colon"
+                else:
+                    frame.expect = "comma"
+            i = end
+            continue
+        if char in "{[":
+            frames.append(_Frame("obj" if char == "{" else "arr", i,
+                                 expect="key" if char == "{" else "value"))
+        elif char in "}]":
+            if frames:
+                frames.pop()
+            if frames:
+                frames[-1].expect = "comma"
+        elif char == ":" and frames:
+            frames[-1].expect = "value"
+        elif char == "," and frames:
+            frame = frames[-1]
+            if frame.kind == "obj":
+                frame.expect = "key"
+            else:
+                frame.index += 1
+                frame.expect = "value"
+        elif not char.isspace() and frames:  # number, true, false, null
+            match = re.compile(r"[^\s,}\]]+").match(text, i)
+            i = min(match.end(), offset)
+            frames[-1].expect = "comma"
+            continue
+        i += 1
+    return frames, None
+
+
+def _stringEnd(text: str, start: int) -> Optional[int]:
+    i = start + 1
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == '"':
+            return i + 1
+        if text[i] == "\n":
+            return None  # unterminated on this line
+        i += 1
+    return None
+
+
+def _objectFields(text: str, start: int) -> Dict[str, Optional[str]]:
+    """Field names of the object starting at start; string values kept."""
+    fields: Dict[str, Optional[str]] = {}
+    depth, i, key, expectKey = 0, start, None, False
+    while i < len(text):
+        char = text[i]
+        if char == '"':
+            end = _stringEnd(text, i)
+            if end is None:
+                break
+            if depth == 1:
+                try:
+                    value = json.loads(text[i:end])
+                except ValueError:
+                    value = None
+                if expectKey:
+                    key, expectKey = value, False
+                    fields[key] = None
+                elif key is not None:
+                    fields[key] = value
+            i = end
+            continue
+        if char in "{[":
+            depth += 1
+            if depth == 1:
+                expectKey = True
+        elif char in "}]":
+            depth -= 1
+            if depth == 0:
+                break
+        elif char == "," and depth == 1:
+            expectKey, key = True, None
+        i += 1
+    return fields
+
+
+# Fixes
+
+def _fixFor(error: ValidationError, path: JsonPath, text: str, located: Located,
+            rootType: str) -> Optional[Fix]:
+    if error.validator == "required":
+        return _insertFix(error, path, text, located, rootType)
+    if error.validator == "enum" and path in located.values:
+        close = difflib.get_close_matches(str(error.instance), error.validator_value,
+                                          n=1, cutoff=0.4)
+        if close:
+            start, end = located.values[path]
+            return Fix(f"Change to '{close[0]}'", start, end, json.dumps(close[0]))
+    if error.validator == "pattern" and path and path[-1] == "idShort" \
+            and isinstance(error.instance, str) and path in located.values:
+        idShort = re.sub(r"[^a-zA-Z0-9_-]", "_", error.instance).rstrip("-") or "x"
+        idShort = idShort if idShort[0].isalpha() else f"x{idShort}"
+        start, end = located.values[path]
+        return Fix(f"Change to '{idShort}'", start, end, json.dumps(idShort))
+    return None
+
+
+def _insertFix(error, path: JsonPath, text: str, located: Located,
+               rootType: str) -> Optional[Fix]:
+    missing = re.match(r"'(.+?)' is a required property", error.message)
+    if not missing or path not in located.values:
+        return None
+    name = missing.group(1)
+    modelTypes = {p: d["modelType"] for p, d in _objectsWithModelType(located.data, ())}
+    _, objType = _schemaAt(rootType, path, modelTypes)
+    if objType is None:
+        return None
+    value = _default(_properties(objType)[0].get(name, {}))
+    children = [span for key, span in located.keys.items()
+                if key[:-1] == path and len(key) == len(path) + 1]
+    field = f'"{name}": {json.dumps(value, ensure_ascii=False)}'
+    if not children:
+        start = located.values[path][0] + 1
+        return Fix(f"Add '{name}'", start, start, field)
+    first = min(start for start, _ in children)
+    lineStart = text.rfind("\n", 0, first) + 1
+    indent = text[lineStart:first]
+    separator = f",\n{indent}" if not indent.strip() and lineStart else ", "
+    return Fix(f"Add '{name}'", first, first, f"{field}{separator}")
+
+
+def _objectsWithModelType(data, path: JsonPath):
+    if isinstance(data, dict):
+        if isinstance(data.get("modelType"), str):
+            yield path, data
+        for key, value in data.items():
+            yield from _objectsWithModelType(value, (*path, key))
+    elif isinstance(data, list):
+        for index, value in enumerate(data):
+            yield from _objectsWithModelType(value, (*path, index))
+
+
+def _default(schema: dict):
+    """An empty or typical value for a newly added field."""
+    values = _enum(schema)
+    if values:
+        return "xs:string" if "xs:string" in values else values[0]
+    while "$ref" in schema:
+        schema = _definitions().get(schema["$ref"].rsplit("/", 1)[-1], {})
+        if "properties" in schema or "allOf" in schema and \
+                any("properties" in part for part in schema["allOf"]):
+            return {}
+    if schema.get("type") == "array":
+        return []
+    return ""
+
+
+def _renameFix(name: str, objType: str, span: Span) -> Optional[Fix]:
+    known = list(_properties(objType)[0])
+    byLower = {n.lower(): n for n in known}
+    close = byLower.get(name.lower()) or next(
+        iter(difflib.get_close_matches(name, known, n=1, cutoff=0.7)), None)
+    if close is None:
+        return None
+    return Fix(f"Rename to '{close}'", span[0], span[1], json.dumps(close))

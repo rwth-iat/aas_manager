@@ -145,3 +145,95 @@ def test_unknown_field_in_nested_element() -> None:
     source, problems = check(submodel)
     [problem] = problems
     assert problem.path == ("submodelElements", 0, "kind")
+
+
+def complete(source: str, rootType: str = "Property"):
+    """Completions at the "|" in source."""
+    from aas_editor.utils.json_check import completions
+
+    offset = source.index("|")
+    return completions(source.replace("|", "", 1), offset, rootType)
+
+
+class TestCompletions:
+    def test_field_names_of_object_required_first(self) -> None:
+        result = complete('{\n  "idShort": "x",\n  |\n}')
+        assert result.kind == "key"
+        assert set(result.items[:2]) == {"modelType", "valueType"}  # required
+        assert "value" in result.items and "semanticId" in result.items
+        assert "idShort" not in result.items  # already there
+
+    def test_typed_prefix_inside_quotes(self) -> None:
+        source = '{\n  "idShort": "x",\n  "val|\n}'
+        result = complete(source)
+        assert result.kind == "key"
+        assert result.items[:2] == ["valueType", "value"]
+        assert result.start == source.index('"val')  # replaces from the quote
+
+    def test_values_of_listed_field(self) -> None:
+        result = complete('{"idShort": "x", "valueType": "xs:st|"}')
+        assert result.kind == "value"
+        assert result.items[0] == "xs:string"
+
+    def test_element_in_list_uses_its_model_type(self) -> None:
+        source = '{"id": "urn:sm", "modelType": "Submodel", "submodelElements": [' \
+                 '{"modelType": "Range", |}]}'
+        result = complete(source, "Submodel")
+        assert "min" in result.items and "max" in result.items
+        assert "submodelElements" not in result.items
+
+    def test_model_type_of_new_element(self) -> None:
+        source = '{"modelType": "Submodel", "submodelElements": [{"modelType": "|'
+        result = complete(source, "Submodel")
+        assert result.kind == "value"
+        assert {"Property", "Range", "SubmodelElementCollection"} <= set(result.items)
+        assert "Submodel" not in result.items
+
+    def test_nested_objects_without_model_type(self) -> None:
+        source = '{"idShort": "x", "semanticId": {"type": "|'
+        result = complete(source)
+        assert result.items == ["ExternalReference", "ModelReference"]
+        source = '{"idShort": "x", "semanticId": {"keys": [{|'
+        result = complete(source)
+        assert result.items[:2] == ["type", "value"]
+
+    def test_nothing_after_a_value(self) -> None:
+        assert complete('{"idShort": "x"|}').items == []
+
+
+def fixed(data) -> str:
+    """Apply the fix of the only problem; return the new text."""
+    source, problems = check(data)
+    [problem] = problems
+    fix = problem.fix
+    assert fix is not None
+    return source[:fix.start] + fix.replacement + source[fix.end:]
+
+
+class TestFixes:
+    def test_insert_missing_required_field(self) -> None:
+        data = dict(PROPERTY)
+        del data["valueType"]
+        new = fixed(data)
+        assert json.loads(new)["valueType"] == "xs:string"
+        assert check(new)[1] == []
+
+    def test_closest_allowed_value(self) -> None:
+        new = fixed({"id": "urn:sm", "modelType": "Submodel", "kind": "Templat"})
+        assert json.loads(new)["kind"] == "Template"
+
+    def test_rename_unknown_field_to_closest(self) -> None:
+        new = fixed(dict(PROPERTY, semanticID={"type": "ExternalReference",
+                                               "keys": [{"type": "GlobalReference",
+                                                         "value": "urn:x"}]}))
+        assert "semanticId" in json.loads(new) and check(new)[1] == []
+
+    def test_valid_id_short(self) -> None:
+        new = fixed(dict(PROPERTY, idShort="1 bad-"))
+        assert check(new)[1] == []
+
+    def test_fix_in_empty_nested_object(self) -> None:
+        submodel = {"id": "urn:sm", "modelType": "Submodel",
+                    "submodelElements": [{"idShort": "p", "modelType": "Property"}]}
+        new = fixed(submodel)
+        assert json.loads(new)["submodelElements"][0]["valueType"] == "xs:string"

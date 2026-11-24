@@ -10,24 +10,27 @@
 """JSON tab of the item pane: the object as AAS JSON, editable."""
 import json
 import re
+import sys
 from typing import List, Optional
 
 from basyx.aas.adapter.json import AASFromJsonDecoder, AASToJsonEncoder
 from PyQt6.Qsci import QsciScintilla
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent
+from PyQt6.QtGui import QColor, QKeyEvent, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QListWidget, \
-    QListWidgetItem, QPushButton, QToolButton, QToolTip, QVBoxLayout, QWidget
+    QListWidgetItem, QMenu, QPushButton, QToolButton, QToolTip, QVBoxLayout, QWidget
 
 from aas_editor.settings.icons import CASE_ICON, CLOSE_ICON, NEXT_ICON, PREV_ICON, \
     REGEX_ICON
-from aas_editor.utils.json_check import Located, Problem, check, fieldInfo, locate, \
-    pathAt, pathLabel
+from aas_editor.utils.json_check import Completion, Fix, Located, Problem, check, \
+    completions, fieldInfo, locate, pathAt, pathLabel
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets.editWidgets import LineEdit
 from aas_editor.widgets.jsonEditor import JSONEditor
 
 LIVE_CHECK_LIMIT = 1_000_000  # characters; larger objects take seconds to check
+# Control+Space; on macOS Qt's "Ctrl" is Cmd, and Cmd+Space opens Spotlight
+COMPLETION_KEYS = "Meta+Space" if sys.platform == "darwin" else "Ctrl+Space"
 
 
 class JsonView(QWidget):
@@ -47,6 +50,7 @@ class JsonView(QWidget):
         self.editor.textChanged.connect(self._updateButtons)
         self._initFindBar()
         self._initCheck()
+        self._initCompletion()
 
         buttons = QHBoxLayout()
         buttons.addWidget(self.errorLabel, 1)
@@ -74,6 +78,9 @@ class JsonView(QWidget):
         self.problemList = QListWidget(self)
         self.problemList.setMaximumHeight(90)
         self.problemList.itemClicked.connect(self._goToProblem)
+        self.problemList.itemDoubleClicked.connect(self._fixProblem)
+        self.problemList.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.problemList.customContextMenuRequested.connect(self._problemMenu)
         self.problemList.hide()
         # Check after a pause in typing, not on every key
         self.checkTimer = QTimer(self, singleShot=True, interval=400,
@@ -116,6 +123,10 @@ class JsonView(QWidget):
             editor.markerAdd(problem.line - 1, self.PROBLEM_MARKER)
             item = QListWidgetItem(f"Line {problem.line}: {problem.message}")
             item.setData(Qt.ItemDataRole.UserRole, start)
+            if problem.fix is not None:
+                item.setData(Qt.ItemDataRole.UserRole + 1, problem.fix)
+                item.setText(f"{item.text()}  ✎")
+                item.setToolTip(f"Double-click: {problem.fix.title}")
             self.problemList.addItem(item)
         self.problemList.setVisible(bool(self._problems))
         self._updateBreadcrumb()
@@ -142,6 +153,78 @@ class JsonView(QWidget):
             return
         self.editor.SendScintilla(self.editor.SCI_GOTOPOS, position)
         self.editor.setFocus()
+
+    def _fixProblem(self, item: QListWidgetItem) -> None:
+        fix: Optional[Fix] = item.data(Qt.ItemDataRole.UserRole + 1)
+        if fix is not None:
+            self._replace(fix.start, fix.end, fix.replacement)
+            self.runCheck()
+
+    def _problemMenu(self, point: QPoint) -> None:
+        item = self.problemList.itemAt(point)
+        if item is None:
+            return
+        menu = QMenu(self)
+        menu.addAction("Go to", lambda: self._goToProblem(item))
+        fix = item.data(Qt.ItemDataRole.UserRole + 1)
+        if fix is not None:
+            menu.addAction(f"Fix: {fix.title}", lambda: self._fixProblem(item))
+        menu.exec(self.problemList.mapToGlobal(point))
+
+    def _replace(self, start: int, end: int, replacement: str) -> None:
+        """Replace text[start:end] (characters) as one undoable edit."""
+        text = self.editor.text()
+        startByte = len(text[:start].encode())
+        endByte = startByte + len(text[start:end].encode())
+        self.editor.SendScintilla(self.editor.SCI_SETSEL, startByte, endByte)
+        self.editor.replaceSelectedText(replacement)
+
+    # Completion
+
+    def _initCompletion(self) -> None:
+        self._completion: Optional[Completion] = None
+        QShortcut(QKeySequence(COMPLETION_KEYS), self.editor,
+                  activated=self.showCompletions,
+                  context=Qt.ShortcutContext.WidgetShortcut)
+        self.editor.SCN_CHARADDED.connect(self._onCharAdded)
+        self.editor.userListActivated.connect(self._insertCompletion)
+
+    def _onCharAdded(self, char: int) -> None:
+        if char == ord('"'):
+            self.showCompletions()
+
+    def _rootType(self) -> Optional[str]:
+        if self.obj is not None:
+            return type(self.obj).__name__
+        match = re.search(r'"modelType"\s*:\s*"(\w+)"', self.editor.text())
+        return match.group(1) if match else None
+
+    def showCompletions(self) -> None:
+        """Field names or listed values that fit at the cursor."""
+        rootType = self._rootType()
+        if rootType is None:
+            return
+        offset = self._cursorOffset()
+        self._completion = completions(self.editor.text(), offset, rootType)
+        if self._completion.items:
+            self.editor.showUserList(1, self._completion.items)
+
+    def _insertCompletion(self, listId: int, choice: str) -> None:
+        completion = self._completion
+        if completion is None or listId != 1:
+            return
+        text = self.editor.text()
+        end = self._cursorOffset()
+        inString = text[completion.start:completion.start + 1] == '"'
+        if inString and text[end:end + 1] == '"':
+            end += 1  # the closing quote of the string being typed
+        replacement = f'"{choice}": ' if completion.kind == "key" \
+            else json.dumps(choice)
+        self._replace(completion.start, end, replacement)
+        self._completion = None
+
+    def _cursorOffset(self) -> int:
+        return self._charOffset(self.editor.SendScintilla(self.editor.SCI_GETCURRENTPOS))
 
     def _charOffset(self, bytePosition: int) -> int:
         """QScintilla positions count UTF-8 bytes; the checks count characters."""

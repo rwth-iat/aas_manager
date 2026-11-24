@@ -330,3 +330,51 @@ class TestSchemaCheck:
         assert view.editor.markersAtLine(1) == 0
         view.problemList.itemClicked.emit(offer)
         assert "idShort" in view.problemList.item(0).text()
+
+
+class TestCompleteAndFix:
+    @pytest.fixture
+    def view(self, qapp):
+        from aas_editor.widgets.json_view import JsonView
+
+        view = JsonView()
+        view.resize(600, 400)
+        view.show()
+        return view
+
+    def cursorAt(self, view, text: str) -> None:
+        """Set text with '|' marking the cursor."""
+        view.editor.setText(text.replace("|", ""))
+        position = len(text[:text.index("|")].encode())
+        view.editor.SendScintilla(view.editor.SCI_GOTOPOS, position)
+
+    def test_ctrl_space_lists_fields_and_inserts_choice(self, view) -> None:
+        self.cursorAt(view, '{\n  "modelType": "Property",\n  "idShort": "x",\n  |\n}')
+        view.showCompletions()
+        assert view.editor.isListActive()
+        view.editor.userListActivated.emit(1, "valueType")
+        assert '  "valueType": \n}' in view.editor.text()
+
+    def test_completion_replaces_typed_part_and_closing_quote(self, view) -> None:
+        self.cursorAt(view, '{"modelType": "Property", "idShort": "x", '
+                            '"valueType": "xs:st|"}')
+        view.showCompletions()
+        view.editor.userListActivated.emit(1, "xs:string")
+        assert json.loads(view.editor.text())["valueType"] == "xs:string"
+
+    def test_typing_a_quote_opens_the_list(self, view) -> None:
+        self.cursorAt(view, '{"modelType": "Property", "idShort": "x", "valueType": "|')
+        view.editor.SCN_CHARADDED.emit(ord('"'))
+        assert view.editor.isListActive()
+
+    def test_double_click_applies_fix(self, view) -> None:
+        view.editor.setText(json.dumps({"modelType": "Property", "idShort": "x"},
+                                       indent=2))
+        view.runCheck()
+        item = view.problemList.item(0)
+        assert "valueType" in item.text() and "Add 'valueType'" in item.toolTip()
+        view.problemList.itemDoubleClicked.emit(item)
+        assert json.loads(view.editor.text())["valueType"] == "xs:string"
+        assert view.problemList.count() == 0
+        view.editor.undo()  # a normal edit
+        assert "valueType" not in view.editor.text()
