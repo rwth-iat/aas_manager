@@ -288,6 +288,13 @@ class ItemPane(QWidget):
 
     # JSON tab
 
+    def showJsonAt(self, path: tuple) -> None:
+        """The JSON tab with the cursor on a field of the object."""
+        if not self.viewTabs.isTabEnabled(self.viewTabs.indexOf(self.jsonPage)):
+            return
+        self.viewTabs.setCurrentWidget(self.jsonPage)
+        self.jsonView.goToPath(path)
+
     def _resolveUnappliedJson(self) -> None:
         """Leaving an object with unapplied JSON: apply it or drop it."""
         if not self.jsonView.isDirty() or self.jsonView.obj is None:

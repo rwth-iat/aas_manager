@@ -28,6 +28,7 @@ from aas_editor.settings.app_settings import TOOLBARS_HEIGHT, AppSettings, \
 from aas_editor.widgets import ToolBar, ItemPane
 from aas_editor.treeviews.treeview_pack import PackTreeView
 from aas_editor.widgets.deep_search_panel import DeepSearchPanel
+from aas_editor.widgets.problems_panel import ProblemsPanel
 
 
 class Ui_MainWindow(object):
@@ -56,12 +57,18 @@ class Ui_MainWindow(object):
         filesLayout.addWidget(self.toolBarWidget)
         filesLayout.addWidget(self.mainTreeView)
         model = self.packTreeModel
-        self.deepSearchPanel = DeepSearchPanel(packs=lambda: [
-            model.index(row, 0).data(PACKAGE_ROLE) for row in range(model.rowCount())])
+
+        def openPacks():
+            return [model.index(row, 0).data(PACKAGE_ROLE)
+                    for row in range(model.rowCount())]
+
+        self.deepSearchPanel = DeepSearchPanel(packs=openPacks)
+        self.problemsPanel = ProblemsPanel(packs=openPacks)
         self.leftTabWidget = QtWidgets.QTabWidget(self.mainLayoutWidget,
                                                   documentMode=True)
         self.leftTabWidget.addTab(self.filesPage, "Files")
         self.leftTabWidget.addTab(self.deepSearchPanel, "Search")
+        self.leftTabWidget.addTab(self.problemsPanel, "Problems")
         self.mainVerticalLayout.addWidget(self.leftTabWidget)
 
         # Sub part

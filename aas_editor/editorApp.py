@@ -32,7 +32,8 @@ from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
 from aas_editor.utils.util import toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
-from aas_editor.settings.shortcuts import SC_SEARCH, SC_SEARCH_ALL_FIELDS
+from aas_editor.settings.shortcuts import SC_CHECK_FILES, SC_SEARCH, \
+    SC_SEARCH_ALL_FIELDS
 from aas_editor.widgets.search import searchBarAround
 from aas_editor.widgets.tab import ItemPane
 from aas_editor.treeviews.base import HeaderView
@@ -104,6 +105,21 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.mainTreeView.scrollTo(index)
         self.mainTreeView.setFocus()
         self.itemPane.openItem(index)
+
+    def showProblems(self) -> None:
+        self.leftTabWidget.setCurrentWidget(self.problemsPanel)
+        self.problemsPanel.check()
+
+    def goToProblem(self, objects: tuple, field: tuple) -> None:
+        """Double click on a problem: the object in the tree, its JSON at the
+        field. The problem list stays, to work through it."""
+        index = self._searchResultIndex(objects)
+        if not index.isValid():
+            return
+        self.mainTreeView.setCurrentIndex(index)
+        self.mainTreeView.scrollTo(index)
+        self.itemPane.openItem(index)
+        self.itemPane.showJsonAt(field)
 
     def showDeepSearch(self) -> None:
         self.leftTabWidget.setCurrentWidget(self.deepSearchPanel)
@@ -187,6 +203,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                                statusTip="Search in all fields, or in the item tab "
                                          "being worked in",
                                triggered=self.find)
+        self.checkFilesAct = QAction(
+            "Check Files", self, shortcut=SC_CHECK_FILES,
+            statusTip="Check all open files against the AAS 3.1 schema",
+            triggered=self.showProblems)
         self.searchAllFieldsAct = QAction(
             "Search in All Fields", self, shortcut=SC_SEARCH_ALL_FIELDS,
             statusTip="Search in all fields of all objects of opened files",
@@ -269,6 +289,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuNavigate = QMenu("&Navigate", self.menubar)
         self.menuNavigate.addAction(self.findAct)
         self.menuNavigate.addAction(self.searchAllFieldsAct)
+        self.menuNavigate.addAction(self.checkFilesAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollToSrcAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollFromSrcAct)
 
@@ -329,6 +350,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         for signal in (self.packTreeModel.dataChanged, self.packTreeModel.rowsInserted,
                        self.packTreeModel.rowsRemoved):
             signal.connect(self.deepSearchPanel.markOutdated)
+            signal.connect(self.problemsPanel.markOutdated)
+        self.problemsPanel.resultSelected.connect(self.previewSearchResult)
+        self.problemsPanel.resultActivated.connect(self.goToProblem)
         self.deepSearchPanel.resultSelected.connect(self.previewSearchResult)
         self.deepSearchPanel.resultActivated.connect(self.goToSearchResult)
 

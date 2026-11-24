@@ -23,6 +23,8 @@ SC_ZOOM_OUT = QKeySequence.StandardKey.ZoomOut
 SC_BACK = QKeySequence.StandardKey.Back
 SC_FORWARD = QKeySequence.StandardKey.Forward
 SC_SEARCH = QKeySequence.StandardKey.Find
+SC_CHECK_FILES = QKeySequence(Qt.KeyboardModifier.ControlModifier
+                              | Qt.KeyboardModifier.ShiftModifier | Qt.Key.Key_M)
 SC_SEARCH_ALL_FIELDS = QKeySequence(Qt.KeyboardModifier.ControlModifier
                                     | Qt.KeyboardModifier.ShiftModifier | Qt.Key.Key_F)
 SC_OPEN = QKeySequence.StandardKey.Open

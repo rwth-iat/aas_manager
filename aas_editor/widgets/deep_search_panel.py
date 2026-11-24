@@ -161,12 +161,12 @@ class DeepSearchPanel(QWidget):
         if not result.objects:
             return "No results"
         files = len({objHits.objects[0] for objHits in result.objects})
-        text = f"{_plural(result.count, 'result')} in " \
-               f"{_plural(len(result.objects), 'object')}"
+        text = f"{plural(result.count, 'result')} in " \
+               f"{plural(len(result.objects), 'object')}"
         if files > 1:
-            text = f"{text}, {_plural(files, 'file')}"
+            text = f"{text}, {plural(files, 'file')}"
         if result.truncated:
-            text = f"Showing first {_plural(result.count, 'result')}: refine the " \
+            text = f"Showing first {plural(result.count, 'result')}: refine the " \
                    f"search ({text})"
         return text
 
@@ -180,9 +180,8 @@ class DeepSearchPanel(QWidget):
                 model.appendRow(fileItem)
                 fileItems[id(pack)] = fileItem
             obj = objHits.objects[-1]
-            objItem = QStandardItem(self._icon(obj),
-                                    " › ".join(_name(o) for o in objHits.objects[1:])
-                                    or _name(pack))
+            path = " › ".join(objectName(o) for o in objHits.objects[1:])
+            objItem = QStandardItem(self._icon(obj), path or objectName(pack))
             objItem.setData((objHits.objects, ()), HIT_ROLE)
             fileItems[id(pack)].appendRow(objItem)
             for hit in objHits.fields:
@@ -208,11 +207,12 @@ class DeepSearchPanel(QWidget):
             signal.emit(*hit)
 
 
-def _plural(count: int, word: str) -> str:
+def plural(count: int, word: str) -> str:
     return f"{count:,} {word}{'' if count == 1 else 's'}".replace(",", " ")
 
 
-def _name(obj) -> str:
+def objectName(obj) -> str:
+    """idShort, id or file name: how results name an object."""
     if isinstance(obj, (Package, StoredFile)):
         return obj.name
     return getattr(obj, "id_short", None) or getattr(obj, "id", None) or str(obj)

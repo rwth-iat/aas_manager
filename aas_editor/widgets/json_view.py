@@ -154,6 +154,17 @@ class JsonView(QWidget):
         self.editor.SendScintilla(self.editor.SCI_GOTOPOS, position)
         self.editor.setFocus()
 
+    def goToPath(self, path: tuple) -> None:
+        """Put the cursor on a field: its key, else its value, else the start."""
+        text = self.editor.text()
+        try:
+            located = locate(text)
+        except ValueError:
+            return
+        start = located.keys.get(path, located.values.get(path, (0, 0)))[0]
+        self.editor.SendScintilla(self.editor.SCI_GOTOPOS, len(text[:start].encode()))
+        self.editor.setFocus()
+
     def _fixProblem(self, item: QListWidgetItem) -> None:
         fix: Optional[Fix] = item.data(Qt.ItemDataRole.UserRole + 1)
         if fix is not None:

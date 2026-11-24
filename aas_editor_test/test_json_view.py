@@ -378,3 +378,26 @@ class TestCompleteAndFix:
         assert view.problemList.count() == 0
         view.editor.undo()  # a normal edit
         assert "valueType" not in view.editor.text()
+
+
+def test_go_to_field_path(qapp) -> None:
+    from aas_editor.widgets.json_view import JsonView
+
+    view = JsonView()
+    text = json.dumps({"modelType": "Property", "idShort": "x",
+                       "qualifiers": [{"type": "a"}, {"type": "b"}]}, indent=2)
+    view.editor.setText(text)
+    view.goToPath(("qualifiers", 1, "type"))
+    position = view.editor.SendScintilla(view.editor.SCI_GETCURRENTPOS)
+    assert text.encode()[position:].startswith(b'"type": "b"')
+    view.goToPath(())
+    assert view.editor.SendScintilla(view.editor.SCI_GETCURRENTPOS) == 0
+
+
+def test_item_pane_shows_json_at_field(pane, pack) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    pane.showJsonAt(("value",))
+    assert pane.viewTabs.currentWidget() is pane.jsonPage
+    editor = pane.jsonView.editor
+    position = editor.SendScintilla(editor.SCI_GETCURRENTPOS)
+    assert editor.text().encode()[position:].startswith(b'"value"')
