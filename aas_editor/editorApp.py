@@ -106,6 +106,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.mainTreeView.setFocus()
         self.itemPane.openItem(index)
 
+    def showUnreadableFile(self, check, readerError: str) -> None:
+        """A file the reader refused: its schema problems in the Problems tab."""
+        self.problemsPanel.showFileCheck(check, readerError)
+        self.leftTabWidget.setCurrentWidget(self.problemsPanel)
+
     def showProblems(self) -> None:
         self.leftTabWidget.setCurrentWidget(self.problemsPanel)
         self.problemsPanel.check()
@@ -352,6 +357,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             signal.connect(self.deepSearchPanel.markOutdated)
             signal.connect(self.problemsPanel.markOutdated)
         self.problemsPanel.resultSelected.connect(self.previewSearchResult)
+        self.mainTreeView.fileChecked.connect(self.showUnreadableFile)
         self.problemsPanel.resultActivated.connect(self.goToProblem)
         self.deepSearchPanel.resultSelected.connect(self.previewSearchResult)
         self.deepSearchPanel.resultActivated.connect(self.goToSearchResult)

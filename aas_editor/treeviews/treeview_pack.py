@@ -167,7 +167,9 @@ class PackTreeView(TreeView):
     EMPTY_VIEW_ICON = OPEN_DRAG_ICON
     # Emitted from pool threads; queued to the GUI thread as the view lives there
     packRead = pyqtSignal(str, object)
-    packReadFailed = pyqtSignal(str, bool, str)
+    packReadFailed = pyqtSignal(str, bool, str, object)  # ..., FileCheck or None
+    # FileCheck of a file the reader refused, and the reader's error
+    fileChecked = pyqtSignal(object, str)
 
     def __init__(self, parent=None, **kwargs):
         self.scanFolderForExistFiles()
@@ -635,7 +637,9 @@ class PackTreeView(TreeView):
             try:
                 pack = Package(file, failsafe=failsafe)
             except BaseException:  # anything else would leave the file loading forever
-                self.packReadFailed.emit(file, failsafe, traceback.format_exc())
+                tb = traceback.format_exc()
+                self.packReadFailed.emit(file, failsafe, tb,
+                                         None if failsafe else _checkUnreadable(file))
             else:
                 self.packRead.emit(file, pack)
 
@@ -671,7 +675,9 @@ class PackTreeView(TreeView):
         if onOpened is not None:
             onOpened(pack)
 
-    def _onPackReadFailed(self, file: str, failsafe: bool, tb: str) -> None:
+    def _onPackReadFailed(self, file: str, failsafe: bool, tb: str, check) -> None:
+        if check is not None:
+            self.fileChecked.emit(check, tb.strip().splitlines()[-1])
         if failsafe:
             self._finishLoad(file)
             self.removeFromRecentFiles(file)
@@ -682,10 +688,9 @@ class PackTreeView(TreeView):
         msgBox = QMessageBox()
         msgBox.setIcon(QMessageBox.Icon.Warning)
         msgBox.setText(f"Error while reading package:\n{file}")
-        msgBox.setInformativeText(
-            "The file might not align with the official schema. "
-            "Verify with the Tools/compliance tool for specifics. \n\n"
-            "Proceeding may result in missing or incorrect objects. Continue anyway?")
+        msgBox.setInformativeText(f"{_checkSummary(check)}\n\n"
+                                  "Proceeding may result in missing or incorrect "
+                                  "objects. Continue anyway?")
         msgBox.setStandardButtons(
             QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes)
         msgBox.setDefaultButton(QMessageBox.StandardButton.Yes)
@@ -1035,3 +1040,26 @@ def _sameObject(a, b) -> bool:
     if isinstance(a, StoredFile) and isinstance(b, StoredFile):
         return a.name == b.name
     return a is b
+
+
+def _checkUnreadable(file: str):
+    """Why basyx could not read the file: check it against the AAS schema."""
+    from aas_editor.utils.file_check import checkFile
+
+    try:
+        return checkFile(Path(file))
+    except Exception:  # noqa: BLE001  the check must never stop the loading
+        logging.exception(f"Checking unreadable file failed: {file}")
+        return None
+
+
+def _checkSummary(check) -> str:
+    if check is None or check.error:
+        reason = f" ({check.error})" if check is not None else ""
+        return f"The file might not align with the official schema{reason}."
+    count = len(check.problems)
+    if not count:
+        return "The file follows the AAS 3.1 schema; the reader still refused it " \
+               "(details below and in the Problems tab)."
+    return f"{count} problem{'' if count == 1 else 's'} found against the AAS 3.1 " \
+           f"schema, listed in the Problems tab."

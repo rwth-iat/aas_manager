@@ -9,16 +9,22 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Problems panel: all open files checked against the AAS 3.1 schema."""
 import threading
-from typing import Callable, Dict, List
+from pathlib import Path
+from typing import Callable, Dict, List, Tuple
 
-from PyQt6.QtCore import QModelIndex, QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QKeySequence, QShortcut, QStandardItem, QStandardItemModel
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTreeView, QVBoxLayout, \
-    QWidget
+from PyQt6.QtCore import QModelIndex, QObject, QPoint, Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut, QStandardItem, \
+    QStandardItemModel
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QPushButton, \
+    QTreeView, QVBoxLayout, QWidget
 
 from aas_editor.models.validation import ObjectProblems, validate
 from aas_editor.package import Package
+from aas_editor.utils.file_check import FileCheck
 from aas_editor.widgets.deep_search_panel import HIT_ROLE, objectName, plural
+
+
+FILE_ROLE = Qt.ItemDataRole.UserRole + 1003  # file of an unreadable-file entry
 
 
 class _Worker(QObject):
@@ -36,6 +42,8 @@ class ProblemsPanel(QWidget):
         self._generation = 0
         self._worker = _Worker(self)
         self._worker.finished.connect(self._showResult)
+        # Files that could not be opened, with what the reader said
+        self._fileChecks: Dict[Path, Tuple[FileCheck, str]] = {}
 
         self.checkBtn = QPushButton("Check files", self, clicked=self.check,
                                     toolTip="Check all open files against the AAS 3.1 "
@@ -47,6 +55,8 @@ class ProblemsPanel(QWidget):
         self.resultsView = QTreeView(self, headerHidden=True, uniformRowHeights=True)
         self.resultsView.setModel(QStandardItemModel(self.resultsView))
         self.resultsView.setEditTriggers(QTreeView.EditTrigger.NoEditTriggers)
+        self.resultsView.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.resultsView.customContextMenuRequested.connect(self._contextMenu)
         self.resultsView.clicked.connect(
             lambda index: self._emitHit(index, self.resultSelected))
         # Not 'activated': on macOS that is Cmd+O, not double click or Enter
@@ -95,6 +105,7 @@ class ProblemsPanel(QWidget):
             return
         model: QStandardItemModel = self.resultsView.model()
         model.clear()
+        self._addFileChecks()
         if isinstance(result, Exception):
             self.summaryLabel.setText(f"Check failed, files changed: {result}")
         else:
@@ -124,6 +135,69 @@ class ProblemsPanel(QWidget):
                 problemItem.setToolTip(message)
                 problemItem.setData((found.objects, field), HIT_ROLE)
                 objectItem.appendRow(problemItem)
+
+    # Files that could not be opened
+
+    def showFileCheck(self, check: FileCheck, readerError: str) -> None:
+        """List a file the reader refused, with its problems, on top."""
+        self._fileChecks[check.file] = (check, readerError)
+        self._refreshFileChecks()
+        count = len(check.problems)
+        self.summaryLabel.setText(f"{check.file.name} could not be opened: "
+                                  f"{plural(count, 'problem')} against the schema")
+
+    def removeFileCheck(self, file: Path) -> None:
+        self._fileChecks.pop(Path(file), None)
+        self._refreshFileChecks()
+
+    def copyFileCheck(self, file: Path) -> None:
+        check, readerError = self._fileChecks[Path(file)]
+        lines = [str(check.file), *self._fileCheckRows(check, readerError)]
+        QApplication.clipboard().setText("\n".join(lines))
+
+    def _refreshFileChecks(self) -> None:
+        model: QStandardItemModel = self.resultsView.model()
+        for row in reversed(range(model.rowCount())):
+            if model.index(row, 0).data(FILE_ROLE) is not None:
+                model.removeRow(row)
+        self._addFileChecks()
+        self.resultsView.expandAll()
+
+    def _addFileChecks(self) -> None:
+        model: QStandardItemModel = self.resultsView.model()
+        for row, (check, readerError) in enumerate(self._fileChecks.values()):
+            fileItem = QStandardItem(f"{check.file.name}: could not be opened")
+            fileItem.setToolTip(f"{check.file}\n"
+                                "Right-click: copy, open the file, remove")
+            fileItem.setData(str(check.file), FILE_ROLE)
+            for text in self._fileCheckRows(check, readerError):
+                child = QStandardItem(text)
+                child.setToolTip(text)
+                child.setData(str(check.file), FILE_ROLE)
+                fileItem.appendRow(child)
+            model.insertRow(row, fileItem)
+
+    @staticmethod
+    def _fileCheckRows(check: FileCheck, readerError: str) -> List[str]:
+        rows = [f"Reader: {readerError}"]
+        if check.part:
+            rows.append(f"Checked part: {check.part}")
+        if check.error:
+            rows.append(check.error)
+        elif not check.problems:
+            rows.append("No problems against the AAS 3.1 schema")
+        return rows + [problem.text() for problem in check.problems]
+
+    def _contextMenu(self, point: QPoint) -> None:
+        file = self.resultsView.indexAt(point).data(FILE_ROLE)
+        if file is None:
+            return
+        menu = QMenu(self)
+        menu.addAction("Copy the list", lambda: self.copyFileCheck(Path(file)))
+        menu.addAction("Open the file in its app", lambda: QDesktopServices.openUrl(
+            QUrl.fromLocalFile(file)))
+        menu.addAction("Remove from the list", lambda: self.removeFileCheck(Path(file)))
+        menu.exec(self.resultsView.viewport().mapToGlobal(point))
 
     @staticmethod
     def _emitHit(index: QModelIndex, signal) -> None:

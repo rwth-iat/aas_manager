@@ -144,3 +144,43 @@ class TestProblemsPanel:
         runCheck(qapp, panel)
         panel.markOutdated()
         assert not panel.outdatedBtn.isHidden()
+
+
+class TestUnreadableFileInPanel:
+    def fileCheck(self, tmp_path):
+        from aas_editor.utils.file_check import FileCheck, FileProblem
+
+        return FileCheck(tmp_path / "broken.json", [
+            FileProblem(9, "assetAdministrationShells[0]", "'x' is required"),
+            FileProblem(12, "submodels[0] › idShort", "must not be empty")])
+
+    def fileRows(self, panel):
+        model = panel.resultsView.model()
+        top = model.index(0, 0)
+        rows = [model.index(r, 0, top).data() for r in range(model.rowCount(top))]
+        return top.data(), rows
+
+    def test_listed_on_top_with_reader_error(self, qapp, panel, tmp_path) -> None:
+        panel.showFileCheck(self.fileCheck(tmp_path), "ValueError: bad file")
+        title, rows = self.fileRows(panel)
+        assert title == "broken.json: could not be opened"
+        assert rows == ["Reader: ValueError: bad file",
+                        "Line 9: assetAdministrationShells[0]: 'x' is required",
+                        "Line 12: submodels[0] › idShort: must not be empty"]
+
+    def test_stays_after_a_check_and_can_be_removed(
+            self, qapp, panel, tmp_path) -> None:
+        panel.showFileCheck(self.fileCheck(tmp_path), "ValueError: bad file")
+        runCheck(qapp, panel)
+        assert self.fileRows(panel)[0] == "broken.json: could not be opened"
+        panel.removeFileCheck(tmp_path / "broken.json")
+        assert panel.resultsView.model().rowCount() == 0
+
+    def test_copy_puts_the_list_on_the_clipboard(self, qapp, panel, tmp_path) -> None:
+        from PyQt6.QtWidgets import QApplication
+
+        panel.showFileCheck(self.fileCheck(tmp_path), "ValueError: bad file")
+        panel.copyFileCheck(tmp_path / "broken.json")
+        copied = QApplication.clipboard().text()
+        assert copied.startswith(str(tmp_path / "broken.json"))
+        assert "Line 12: submodels[0] › idShort: must not be empty" in copied

@@ -186,8 +186,22 @@ def check(text: str) -> List[Problem]:
         message = f"Unknown modelType '{modelType}'" if modelType \
             else "'modelType' is required"
         return [_problem(text, ("modelType",), message, span)]
+    return _problemsOf(text, located, _validator(modelType), modelType)
+
+
+def checkEnvironment(text: str) -> List[Problem]:
+    """Problems of a whole AAS JSON file (environment), in text order."""
+    try:
+        located = locate(text)
+    except json.JSONDecodeError as e:
+        return [Problem((), f"Invalid JSON: {e.msg}", e.pos, e.pos + 1, e.lineno)]
+    return _problemsOf(text, located, _validator("Environment"), "Environment")
+
+
+def _problemsOf(text: str, located: Located, validator: Draft201909Validator,
+                rootType: str) -> List[Problem]:
     problems: Dict[Tuple[JsonPath, str], Problem] = {}
-    for error in _validator(modelType).iter_errors(data):
+    for error in validator.iter_errors(located.data):
         for leaf in _leafErrors(error):
             path = tuple(leaf.absolute_path)
             message = _message(leaf, path)
@@ -195,9 +209,9 @@ def check(text: str) -> List[Problem]:
             if leaf.validator == "required":
                 span = (span[0], span[0] + 1)  # the object's opening brace
             problem = _problem(text, path, message, span)
-            problem.fix = _fixFor(leaf, path, text, located, modelType)
+            problem.fix = _fixFor(leaf, path, text, located, rootType)
             problems.setdefault((path, message), problem)
-    for path, name, objType in _unknownFields(data, ()):
+    for path, name, objType in _unknownFields(located.data, ()):
         message = f"{name}: not a field of {objType}, it would be dropped"
         span = located.keys[(*path, name)]
         problem = _problem(text, (*path, name), message, span)
@@ -220,6 +234,7 @@ def _unknownFields(data, path: JsonPath) -> Iterator[Tuple[JsonPath, str, str]]:
     elif isinstance(data, list):
         for index, value in enumerate(data):
             yield from _unknownFields(value, (*path, index))
+
 
 
 def _problem(text: str, path: JsonPath, message: str, span: Span) -> Problem:

@@ -263,3 +263,32 @@ class TestReadCrashSafety:
             "print('SHOWN', len(shown))\n")
         assert result.returncode == 0, result.stderr[-2000:]
         assert "SHOWN 2" in result.stdout
+
+
+class TestCheckUnreadableFile:
+    def test_failed_open_checks_the_file_and_reports(
+        self, qapp, tmp_path: Path, monkeypatch
+    ) -> None:
+        import json
+
+        sample = Path(__file__).parent / "aas_files" / \
+            "IDTA 02002-1-0_Template_ContactInformation.json"
+        data = json.loads(sample.read_text())
+        data["assetAdministrationShells"][0]["assetInformation"]["assetKind"] = "Typ"
+        broken = tmp_path / "broken.json"
+        broken.write_text(json.dumps(data, indent=2))
+        asked = []
+        monkeypatch.setattr(
+            QMessageBox, "exec",
+            lambda box: asked.append(box.informativeText())
+            or QMessageBox.StandardButton.Cancel)
+        view = newPackTreeView()
+        checks = []
+        view.fileChecked.connect(lambda check, error: checks.append((check, error)))
+        view.openPack(str(broken))
+        assert waitUntil(qapp, lambda: not view.loadingFiles())
+        [(check, readerError)] = checks
+        assert check.file == broken
+        assert any("assetKind" in p.text() for p in check.problems)
+        assert readerError  # what basyx said
+        assert "1 problem found" in asked[0] and "Problems tab" in asked[0]
