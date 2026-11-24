@@ -16,6 +16,7 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
+from pathlib import Path
 from typing import List, Optional
 
 from PyQt6.QtWebEngineCore import QWebEngineSettings, QWebEngineProfile
@@ -36,6 +37,7 @@ from aas_editor.widgets import SearchBar, ToolBar
 from aas_editor.widgets import LineEdit
 from aas_editor.views import ItemView, specificViews
 from aas_editor.widgets.json_view import JsonView
+from aas_editor.widgets.repair_view import RepairView
 from basyx.aas.model import Referable
 
 class PathBar(QWidget):
@@ -152,6 +154,9 @@ class ItemPane(QWidget):
 
         self.jsonView = JsonView(self)
         self.jsonView.applyRequested.connect(self._applyJson)
+        self.repairView = RepairView(self)
+        self.repairView.closed.connect(
+            lambda: self.paneStack.setCurrentWidget(self.normalPage))
 
         # Specific tab: the best matching view; a choice if several match
         self.specificChoice = QComboBox(self, toolTip="Views for this object")
@@ -277,14 +282,35 @@ class ItemPane(QWidget):
             self.openEmptyItem()
 
     def canFind(self) -> bool:
-        return self.viewTabs.currentWidget() in (self.detailPage, self.jsonPage)
+        return self.isRepairing() \
+            or self.viewTabs.currentWidget() in (self.detailPage, self.jsonPage)
 
     def find(self) -> None:
         """Ctrl+F: the search bar of the Detail tab or the JSON tab's find bar."""
-        if self.viewTabs.currentWidget() is self.jsonPage:
+        if self.isRepairing():
+            self.repairView.view.showFind()
+        elif self.viewTabs.currentWidget() is self.jsonPage:
             self.jsonView.showFind()
         elif self.viewTabs.currentWidget() is self.detailPage:
             self.searchBar.showFocused()
+
+    # Repairing a file that cannot be opened: its text instead of the views
+
+    def isRepairing(self) -> bool:
+        return self.paneStack.currentWidget() is self.repairView
+
+    def repairFile(self, file: Path) -> bool:
+        """Show the file's text for repair; False if it cannot be shown."""
+        if self.isRepairing() and not self.repairView.closeRepair():
+            return False
+        try:
+            self.repairView.openFile(file)
+        except ValueError as e:
+            QMessageBox.warning(self, "Cannot repair", str(e))
+            return False
+        self.paneStack.setCurrentWidget(self.repairView)
+        self.repairView.view.editor.setFocus()
+        return True
 
     # JSON tab
 
@@ -486,9 +512,18 @@ class ItemPane(QWidget):
         pathBarLayout.addWidget(self.objTypeLine)
         pathBarWidget.setFixedHeight(TOOLBARS_HEIGHT)
 
-        layout = QVBoxLayout(self)
+        self.normalPage = QWidget()
+        layout = QVBoxLayout(self.normalPage)
         layout.setObjectName("tabLayout")
         layout.addWidget(self.viewTabs)
         layout.addWidget(pathBarWidget)
         layout.setSpacing(2)
         layout.setContentsMargins(0, 2, 0, 2)
+
+        # The repair editor replaces the views while a file is repaired
+        self.paneStack = QStackedWidget(self)
+        self.paneStack.addWidget(self.normalPage)
+        self.paneStack.addWidget(self.repairView)
+        paneLayout = QVBoxLayout(self)
+        paneLayout.setContentsMargins(0, 0, 0, 0)
+        paneLayout.addWidget(self.paneStack)
