@@ -286,7 +286,10 @@ class BasicTreeView(QTreeView):
 
     def setWindowModified(self, a0: bool) -> None:
         window = self.window()
-        window.setWindowModified(a0)
+        if window is self:  # no window around the view: it is its own window
+            super().setWindowModified(a0)
+        else:
+            window.setWindowModified(a0)
 
     def markPackChanged(self, index: QModelIndex = None) -> None:
         """Mark the package behind the given index as modified.

@@ -111,6 +111,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.problemsPanel.showFileCheck(check, readerError)
         self.leftTabWidget.setCurrentWidget(self.problemsPanel)
 
+    def showDroppedObjects(self, pack) -> None:
+        """Tolerant reading left objects out: list them, they are lost on save."""
+        self.problemsPanel.showDropped(pack)
+        self.leftTabWidget.setCurrentWidget(self.problemsPanel)
+
     def showProblems(self) -> None:
         self.leftTabWidget.setCurrentWidget(self.problemsPanel)
         self.problemsPanel.check()
@@ -358,6 +363,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             signal.connect(self.problemsPanel.markOutdated)
         self.problemsPanel.resultSelected.connect(self.previewSearchResult)
         self.mainTreeView.fileChecked.connect(self.showUnreadableFile)
+        self.mainTreeView.packOpenedTolerantly.connect(self.showDroppedObjects)
+        self.mainTreeView.droppedObjectsSaved.connect(
+            lambda file: self.problemsPanel.removeFileCheck(Path(file)))
         self.problemsPanel.resultActivated.connect(self.goToProblem)
         self.deepSearchPanel.resultSelected.connect(self.previewSearchResult)
         self.deepSearchPanel.resultActivated.connect(self.goToSearchResult)

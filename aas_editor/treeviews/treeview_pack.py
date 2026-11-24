@@ -170,6 +170,8 @@ class PackTreeView(TreeView):
     packReadFailed = pyqtSignal(str, bool, str, object)  # ..., FileCheck or None
     # FileCheck of a file the reader refused, and the reader's error
     fileChecked = pyqtSignal(object, str)
+    packOpenedTolerantly = pyqtSignal(object)  # Package with dropped objects
+    droppedObjectsSaved = pyqtSignal(str)  # file saved without its dropped objects
 
     def __init__(self, parent=None, **kwargs):
         self.scanFolderForExistFiles()
@@ -672,6 +674,8 @@ class PackTreeView(TreeView):
         onOpened = self._finishLoad(file)
         self.updateRecentFiles(pack.file.absolute().as_posix())
         self.add_pack_to_tree(pack)
+        if pack.dropped:
+            self.packOpenedTolerantly.emit(pack)
         if onOpened is not None:
             onOpened(pack)
 
@@ -737,8 +741,19 @@ class PackTreeView(TreeView):
     def savePack(self, pack: Package = None, file: str = None) -> bool:
         pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
         originalFile = pack.file  # write(file) may change pack.file on Save-As
+        overwrites = file is None or Path(file).absolute() == pack.file.absolute()
+        if pack.dropped and overwrites:
+            answer = self._askSaveWithoutDropped(pack)
+            if answer == QMessageBox.StandardButton.Yes:
+                return self.savePackAsWithDialog(pack=pack)
+            if answer != QMessageBox.StandardButton.Save:
+                return False
         try:
             pack.write(file)
+            if pack.dropped:  # the original is overwritten or left as it was
+                pack.dropped = []
+                if overwrites:
+                    self.droppedObjectsSaved.emit(originalFile.absolute().as_posix())
             pack.changed = False
             pack.delete_recovery(RECOVERY_DIR, for_file=originalFile)
             self.updateRecentFiles(pack.file.absolute().as_posix())
@@ -749,6 +764,23 @@ class PackTreeView(TreeView):
         except AttributeError as e:
             widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"No chosen package to save: {e}").exec()
         return False
+
+    def _askSaveWithoutDropped(self, pack: Package) -> QMessageBox.StandardButton:
+        count = len(pack.dropped)
+        objects = f"{count} object{'' if count == 1 else 's'}"
+        buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Save \
+            | QMessageBox.StandardButton.Cancel
+        box = QMessageBox(QMessageBox.Icon.Warning, "Objects would be lost",
+                          f"{objects} of {pack.file.name} could not be read when "
+                          f"opening it tolerantly and would be lost when saving over "
+                          f"the file.", buttons, self)
+        box.setInformativeText("Save as a copy to keep the original file, or save "
+                               "anyway.")
+        box.setDetailedText("\n".join(d.text() for d in pack.dropped))
+        box.button(QMessageBox.StandardButton.Yes).setText("Save as Copy…")
+        box.button(QMessageBox.StandardButton.Save).setText("Save Anyway")
+        box.setDefaultButton(QMessageBox.StandardButton.Yes)
+        return box.exec()
 
     def savePackInTypeWithDialog(self, filetype=None, pack: Package = None) -> bool:
         pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack

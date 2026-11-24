@@ -42,8 +42,9 @@ class ProblemsPanel(QWidget):
         self._generation = 0
         self._worker = _Worker(self)
         self._worker.finished.connect(self._showResult)
-        # Files that could not be opened, with what the reader said
-        self._fileChecks: Dict[Path, Tuple[FileCheck, str]] = {}
+        self._checked = False  # whether open files were checked
+        # Files that could not be opened or lost objects: (file, kind) -> title, rows
+        self._fileEntries: Dict[Tuple[Path, str], Tuple[str, List[str]]] = {}
 
         self.checkBtn = QPushButton("Check files", self, clicked=self.check,
                                     toolTip="Check all open files against the AAS 3.1 "
@@ -79,7 +80,7 @@ class ProblemsPanel(QWidget):
 
     def markOutdated(self) -> None:
         """Files were edited after the check: offer to check again."""
-        if self.summaryLabel.text():  # a check ran
+        if self._checked:
             self.outdatedBtn.show()
 
     def check(self) -> None:
@@ -103,6 +104,7 @@ class ProblemsPanel(QWidget):
     def _showResult(self, generation: int, result) -> None:
         if generation != self._generation:
             return
+        self._checked = True
         model: QStandardItemModel = self.resultsView.model()
         model.clear()
         self._addFileChecks()
@@ -140,22 +142,41 @@ class ProblemsPanel(QWidget):
 
     def showFileCheck(self, check: FileCheck, readerError: str) -> None:
         """List a file the reader refused, with its problems, on top."""
-        self._fileChecks[check.file] = (check, readerError)
-        self._refreshFileChecks()
-        count = len(check.problems)
+        self._fileEntries[(check.file, "check")] = (
+            f"{check.file.name}: {plural(len(check.problems), 'problem')} against "
+            f"the AAS 3.1 schema (normal opening failed)",
+            self._fileCheckRows(check, readerError))
+        self._refreshFileEntries()
         self.summaryLabel.setText(f"{check.file.name} could not be opened: "
-                                  f"{plural(count, 'problem')} against the schema")
+                                  f"{plural(len(check.problems), 'problem')} against the "
+                                  f"schema")
+
+    def showDropped(self, pack) -> None:
+        """List what tolerant reading left out of a file: lost when saving over it."""
+        count = len(pack.dropped)
+        self._fileEntries[(Path(pack.file), "dropped")] = (
+            f"{Path(pack.file).name}: opened in tolerant mode, "
+            f"{plural(count, 'object')} dropped",
+            [dropped.text() for dropped in pack.dropped])
+        self._refreshFileEntries()
+        name = Path(pack.file).name
+        self.summaryLabel.setText(f"{plural(count, 'object')} of {name} could not be "
+                                  f"read and are missing")
 
     def removeFileCheck(self, file: Path) -> None:
-        self._fileChecks.pop(Path(file), None)
-        self._refreshFileChecks()
+        """Remove all entries of a file."""
+        for key in [k for k in self._fileEntries if k[0] == Path(file)]:
+            del self._fileEntries[key]
+        self._refreshFileEntries()
 
     def copyFileCheck(self, file: Path) -> None:
-        check, readerError = self._fileChecks[Path(file)]
-        lines = [str(check.file), *self._fileCheckRows(check, readerError)]
+        lines = [str(file)]
+        for (entryFile, _), (title, rows) in self._fileEntries.items():
+            if entryFile == Path(file):
+                lines += [title, *rows]
         QApplication.clipboard().setText("\n".join(lines))
 
-    def _refreshFileChecks(self) -> None:
+    def _refreshFileEntries(self) -> None:
         model: QStandardItemModel = self.resultsView.model()
         for row in reversed(range(model.rowCount())):
             if model.index(row, 0).data(FILE_ROLE) is not None:
@@ -165,15 +186,16 @@ class ProblemsPanel(QWidget):
 
     def _addFileChecks(self) -> None:
         model: QStandardItemModel = self.resultsView.model()
-        for row, (check, readerError) in enumerate(self._fileChecks.values()):
-            fileItem = QStandardItem(f"{check.file.name}: could not be opened")
-            fileItem.setToolTip(f"{check.file}\n"
-                                "Right-click: copy, open the file, remove")
-            fileItem.setData(str(check.file), FILE_ROLE)
-            for text in self._fileCheckRows(check, readerError):
+        # What was lost first: it matters more than why
+        entries = sorted(self._fileEntries.items(), key=lambda e: e[0][1] != "dropped")
+        for row, ((file, _), (title, rows)) in enumerate(entries):
+            fileItem = QStandardItem(title)
+            fileItem.setToolTip(f"{file}\nRight-click: copy, open the file, remove")
+            fileItem.setData(str(file), FILE_ROLE)
+            for text in rows:
                 child = QStandardItem(text)
                 child.setToolTip(text)
-                child.setData(str(check.file), FILE_ROLE)
+                child.setData(str(file), FILE_ROLE)
                 fileItem.appendRow(child)
             model.insertRow(row, fileItem)
 

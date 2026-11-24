@@ -163,7 +163,8 @@ class TestUnreadableFileInPanel:
     def test_listed_on_top_with_reader_error(self, qapp, panel, tmp_path) -> None:
         panel.showFileCheck(self.fileCheck(tmp_path), "ValueError: bad file")
         title, rows = self.fileRows(panel)
-        assert title == "broken.json: could not be opened"
+        assert title == "broken.json: 2 problems against the AAS 3.1 schema " \
+                        "(normal opening failed)"
         assert rows == ["Reader: ValueError: bad file",
                         "Line 9: assetAdministrationShells[0]: 'x' is required",
                         "Line 12: submodels[0] › idShort: must not be empty"]
@@ -172,7 +173,7 @@ class TestUnreadableFileInPanel:
             self, qapp, panel, tmp_path) -> None:
         panel.showFileCheck(self.fileCheck(tmp_path), "ValueError: bad file")
         runCheck(qapp, panel)
-        assert self.fileRows(panel)[0] == "broken.json: could not be opened"
+        assert self.fileRows(panel)[0].startswith("broken.json: 2 problems")
         panel.removeFileCheck(tmp_path / "broken.json")
         assert panel.resultsView.model().rowCount() == 0
 
@@ -184,3 +185,43 @@ class TestUnreadableFileInPanel:
         copied = QApplication.clipboard().text()
         assert copied.startswith(str(tmp_path / "broken.json"))
         assert "Line 12: submodels[0] › idShort: must not be empty" in copied
+
+
+class TestDroppedInPanel:
+    def test_tolerant_open_listed_and_removed_after_save(
+            self, qapp, panel, tmp_path) -> None:
+        from aas_editor.package import DroppedObject
+
+        class FakePack:
+            file = tmp_path / "broken.json"
+            dropped = [DroppedObject("SubmodelElementCollection", "Contact", None,
+                                     "bad"),
+                       DroppedObject("submodelElementList", None, 634, "no type")]
+
+        panel.showDropped(FakePack())
+        model = panel.resultsView.model()
+        top = model.index(0, 0)
+        assert top.data() == "broken.json: opened in tolerant mode, 2 objects dropped"
+        assert [model.index(r, 0, top).data() for r in range(model.rowCount(top))] == \
+            ["SubmodelElementCollection 'Contact': bad",
+             "Line 634: submodelElementList: no type"]
+        panel.removeFileCheck(FakePack.file)
+        assert model.rowCount() == 0
+
+
+def test_no_check_again_offer_before_a_check(qapp, panel) -> None:
+    panel.markOutdated()
+    assert panel.outdatedBtn.isHidden()
+
+
+def test_dropped_entry_comes_before_schema_problems(qapp, panel, tmp_path) -> None:
+    from aas_editor.package import DroppedObject
+    from aas_editor.utils.file_check import FileCheck
+
+    class FakePack:
+        file = tmp_path / "broken.json"
+        dropped = [DroppedObject("Property", "P", None, "bad")]
+
+    panel.showFileCheck(FileCheck(FakePack.file), "ValueError")
+    panel.showDropped(FakePack())
+    assert "dropped" in panel.resultsView.model().index(0, 0).data()

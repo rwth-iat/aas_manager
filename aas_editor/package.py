@@ -13,9 +13,12 @@ import io
 import json
 import logging
 import os
+import re
+import threading
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Union, Iterable, Optional
+from typing import List, Union, Iterable, Optional
 import mimetypes
 
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter
@@ -28,12 +31,66 @@ from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
 from aas_editor.settings.app_settings import AppSettings
 
 
+@dataclass
+class DroppedObject:
+    """An object the tolerant reader skipped: it is not in the package."""
+    type: str
+    idShort: Optional[str]
+    line: Optional[int]
+    reason: str
+
+    def text(self) -> str:
+        line = f"Line {self.line}: " if self.line else ""
+        name = f" '{self.idShort}'" if self.idShort else ""
+        return f"{line}{self.type}{name}: {self.reason}"
+
+
+class _DroppedCollector(logging.Handler):
+    """Collects what basyx skips while reading tolerantly, in this thread only:
+    several files may be read at the same time."""
+    XML = re.compile(r"(?P<reason>.*?)\s*-> Failed to construct (?:\w+:)?(?P<type>\w+) "
+                     r"on line (?P<line>\d+)", re.S)
+    JSON = re.compile(r"Error while trying to convert JSON object into (?P<type>\w+): "
+                      r"(?P<reason>.*?) >>> (?P<data>.*)", re.S)
+
+    def __init__(self):
+        super().__init__(level=logging.WARNING)
+        self.thread = threading.get_ident()
+        self.dropped: List[DroppedObject] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread != self.thread:
+            return
+        message = record.getMessage()
+        if message.startswith("Expected a "):
+            return  # follows the error of the same object
+        match = self.XML.match(message)
+        if match:
+            self.dropped.append(DroppedObject(match["type"], None, int(match["line"]),
+                                              self._reason(match["reason"])))
+            return
+        match = self.JSON.match(message)
+        if match:
+            idShort = re.search(r"'idShort': '([^']*)'", match["data"])
+            self.dropped.append(DroppedObject(match["type"], idShort and idShort[1],
+                                              None, self._reason(match["reason"])))
+            return
+        self.dropped.append(DroppedObject("Object", None, None, message[:300]))
+
+    @staticmethod
+    def _reason(reason: str) -> str:
+        reason = re.sub(r"^\w+(Error|Violation|Exception): ", "", reason.strip())
+        return reason.splitlines()[0][:300] if reason else "unknown reason"
+
+
 class Package:
     def __init__(self, file: Union[str, Path] = "", failsafe=False):
         """:raise TypeError if file has wrong file type"""
         self.objStore = SetIdentifiableStore()
         self.fileStore = DictSupplementaryFileContainer()
         self.file = file
+        # What tolerant reading skipped: missing here, lost when saving over the file
+        self.dropped: List[DroppedObject] = []
         if file:
             self._read(failsafe)
         for obj in self.objStore:
@@ -81,6 +138,18 @@ class Package:
         return self.file.as_posix()
 
     def _read(self, failsafe):
+        if not failsafe:
+            self._readFile(failsafe)
+            return
+        collector = _DroppedCollector()
+        logging.getLogger("basyx").addHandler(collector)
+        try:
+            self._readFile(failsafe)
+        finally:
+            logging.getLogger("basyx").removeHandler(collector)
+        self.dropped = collector.dropped
+
+    def _readFile(self, failsafe):
         fileType = self.file.suffix.lower().strip()
         if fileType == ".xml":
             read_aas_xml_file_into(self.objStore, self.file, failsafe=failsafe)
