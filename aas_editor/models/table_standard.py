@@ -245,21 +245,20 @@ class StandardTable(QAbstractItemModel):
             self.refreshing = False
 
     def _update(self, index: QModelIndex):
-        if self.hasChildren(index):
-            self.beginRemoveRows(index, 0, max(self.rowCount(index)-1, 0))
-            self.removeRows(0, self.rowCount(index), index)
-            self.endRemoveRows()
-            self.rowsRemoved.emit(index, 0, max(self.rowCount(index)-1, 0))
-            self.dataChanged.emit(index.siblingAtColumn(0),
-                                  index.model().index(self.rowCount(index) - 1, self.columnCount(index) - 1, index))
-
-        self.objByIndex(index).populate()
-        if self.hasChildren(index):
-            self.beginInsertRows(index, 0, max(self.rowCount(index)-1, 0))
-            self.endInsertRows()
-            self.rowsInserted.emit(index, 0, max(self.rowCount(index)-1, 0))
-            self.dataChanged.emit(index.siblingAtColumn(0),
-                                  index.model().index(self.rowCount(index) - 1, self.columnCount(index) - 1, index))
+        item = self.objByIndex(index)
+        if not getattr(item, "populated", True):
+            # Rows never built (never expanded): they get built from the new
+            # object when needed. Building them here would announce rows twice.
+            pass
+        else:
+            oldRows = len(item.children())
+            if oldRows:
+                self.removeRows(0, oldRows, index)  # announces the removal itself
+            item.populate()
+            newRows = len(item.children())
+            if newRows:
+                self.beginInsertRows(index, 0, newRows - 1)
+                self.endInsertRows()
         # The row itself; the last column must exist, or views ignore the signal
         lastColumn = self.columnCount(index.parent()) - 1
         self.dataChanged.emit(index.siblingAtColumn(0), index.siblingAtColumn(lastColumn))

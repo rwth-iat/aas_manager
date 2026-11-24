@@ -1,5 +1,6 @@
 # QtWebEngineWidgets must be imported before the QApplication exists (qapp fixture)
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import pytest
 from PyQt6.QtCore import QModelIndex
 
 
@@ -156,3 +157,50 @@ class TestRefreshKeepsSelection:
         assert len(list(new.submodel_element)) > 0  # the rows get rebuilt
         assert view.model().setData(index, new, Qt.ItemDataRole.EditRole)
         assert view.currentIndex().data(OBJECT_ROLE) is new  # not one of its children
+
+
+class TestRefreshRebuildsRowsOnce:
+    @pytest.mark.parametrize("expanded", [True, False])
+    def test_no_empty_rows_after_replacing_object_with_children(
+            self, qapp, json_file, expanded) -> None:
+        import copy
+
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.package import Package
+        from aas_editor.settings.app_settings import OBJECT_ROLE
+        from aas_editor_test.test_performance import newPackTreeView
+
+        view = newPackTreeView()
+        pack = Package(json_file)
+        view.add_pack_to_tree(pack)
+        submodel = next(iter(pack.submodels))
+        index = view.indexOfObjects((pack, submodel))
+        if expanded:  # rows built; else they are built on first expand
+            view.expandAll()
+            assert view.model().rowCount(index) == len(list(submodel.submodel_element))
+        children = len(list(submodel.submodel_element))
+        new = copy.deepcopy(submodel)
+        assert view.model().setData(index, new, Qt.ItemDataRole.EditRole)
+        index = view.indexOfObjects((pack, new))
+        proxy = view.model()
+        assert proxy.rowCount(index) == children
+        assert all(proxy.index(row, 0, index).data(OBJECT_ROLE) is not None
+                   for row in range(children))
+
+
+class TestTooltipOfMissingColumn:
+    def test_no_error_for_column_the_object_lacks(self, qapp, caplog) -> None:
+        import logging
+
+        from basyx.aas import model
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.models import StandardItem
+
+        item = StandardItem(model.Property("P", model.datatypes.String), parent=None)
+        with caplog.at_level(logging.ERROR):
+            tooltip = item.data(Qt.ItemDataRole.ToolTipRole, column=5,
+                                column_name="no_such_attribute")
+        assert not tooltip.isValid()  # no tooltip
+        assert caplog.records == []
