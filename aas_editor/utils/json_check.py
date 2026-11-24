@@ -203,6 +203,8 @@ def _problemsOf(text: str, located: Located, validator: Draft201909Validator,
     problems: Dict[Tuple[JsonPath, str], Problem] = {}
     for error in validator.iter_errors(located.data):
         for leaf in _leafErrors(error):
+            if leaf.validator == "pattern" and leaf.instance == "":
+                continue  # empty: reported once, by its minimum length
             path = tuple(leaf.absolute_path)
             message = _message(leaf, path)
             span = located.values.get(path, located.values[()])

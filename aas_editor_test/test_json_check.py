@@ -267,3 +267,11 @@ class TestFieldRule:
         assert fieldRule("Property", "no_such_field") is None
         assert fieldRule("NoSuchType", "id_short") is None
         assert fieldRule("Property", "value_type") is None  # a list, not text
+
+
+def test_empty_id_short_is_reported_once() -> None:
+    # Empty also breaks the format rule; one problem, without a rename fix
+    source, problems = check(dict(PROPERTY, idShort=""))
+    [problem] = problems
+    assert problem.message == "idShort: must not be empty"
+    assert problem.fix is None
