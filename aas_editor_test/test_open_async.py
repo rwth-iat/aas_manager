@@ -292,3 +292,58 @@ class TestCheckUnreadableFile:
         assert any("assetKind" in p.text() for p in check.problems)
         assert readerError  # what basyx said
         assert "1 problem found" in asked[0] and "Problems tab" in asked[0]
+
+
+class TestNoticeInsteadOfQuestion:
+    """With a listener (the main window) failures do not block with a question."""
+
+    def failing(self, monkeypatch) -> list:
+        asked = []
+        monkeypatch.setattr(QMessageBox, "exec",
+                            lambda box: asked.append(box.text())
+                            or QMessageBox.StandardButton.Cancel)
+        return asked
+
+    def test_failure_is_reported_without_question(
+        self, qapp, tmp_path: Path, monkeypatch
+    ) -> None:
+        asked = self.failing(monkeypatch)
+        broken = tmp_path / "broken.json"
+        broken.write_text("not json")
+        view = newPackTreeView()
+        failures = []
+        view.openFailed.connect(lambda file, tolerant, error:
+                                failures.append((file, tolerant, error)))
+        view.openPack(str(broken))
+        assert waitUntil(qapp, lambda: failures and not view.loadingFiles())
+        assert asked == []
+        [(file, tolerant, error)] = failures
+        assert file == str(broken) and tolerant is False and error
+
+    def test_open_tolerantly_on_request(
+        self, qapp, json_file: Path, monkeypatch
+    ) -> None:
+        slow = SlowPackage(monkeypatch, failFirst=True)
+        slow.release.set()
+        asked = self.failing(monkeypatch)
+        view = newPackTreeView()
+        failures = []
+        view.openFailed.connect(lambda *args: failures.append(args))
+        view.openPack(str(json_file))
+        assert waitUntil(qapp, lambda: failures and not view.loadingFiles())
+        view.openTolerantly(str(json_file))
+        assert waitUntil(qapp, lambda: openedFiles(view) == {json_file.absolute()})
+        assert asked == [] and [f for _, f in slow.calls] == [False, True]
+
+    def test_tolerant_failure_is_reported_too(
+        self, qapp, tmp_path: Path, monkeypatch
+    ) -> None:
+        asked = self.failing(monkeypatch)
+        broken = tmp_path / "broken.json"
+        broken.write_text("not json")
+        view = newPackTreeView()
+        failures = []
+        view.openFailed.connect(lambda file, tolerant, error: failures.append(tolerant))
+        view.openTolerantly(str(broken))
+        assert waitUntil(qapp, lambda: failures and not view.loadingFiles())
+        assert failures == [True] and asked == []

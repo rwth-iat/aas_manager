@@ -36,6 +36,7 @@ from aas_editor.settings.shortcuts import SC_CHECK_FILES, SC_SEARCH, \
     SC_SEARCH_ALL_FIELDS
 from aas_editor.widgets.search import searchBarAround
 from aas_editor.widgets.tab import ItemPane
+from aas_editor.widgets.notice_bar import NoticeBar
 from aas_editor.treeviews.base import HeaderView
 
 
@@ -47,6 +48,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
         widgets.groupBoxes.ModelReferenceGroupBox.CHOOSE_FRM_VIEW = self.mainTreeView
 
+        self._notices: dict = {}  # file -> NoticeBar
+        self._fileChecks: dict = {}  # file -> FileCheck of a file that failed to open
         # Ctrl+F: Search tab, or the item pane's search bar if worked in last
         self._lastSearchTarget = self.deepSearchPanel
         QApplication.instance().focusChanged.connect(self._rememberSearchTarget)
@@ -108,13 +111,52 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def showUnreadableFile(self, check, readerError: str) -> None:
         """A file the reader refused: its schema problems in the Problems tab."""
+        self._fileChecks[_key(check.file)] = check
         self.problemsPanel.showFileCheck(check, readerError)
-        self.leftTabWidget.setCurrentWidget(self.problemsPanel)
 
     def showDroppedObjects(self, pack) -> None:
         """Tolerant reading left objects out: list them, they are lost on save."""
         self.problemsPanel.showDropped(pack)
-        self.leftTabWidget.setCurrentWidget(self.problemsPanel)
+        count = len(pack.dropped)
+        self._showNotice(str(pack.file), f"{pack.file.name} was opened tolerantly: "
+                         f"{count} object{'' if count == 1 else 's'} could not be read "
+                         f"and would be lost when saving over the file.",
+                         ["Show problems"])
+
+    def showOpenFailed(self, file: str, tolerant: bool, readerError: str) -> None:
+        """A notice instead of a blocking question: the problems can be read first."""
+        name = Path(file).name
+        if tolerant:
+            self._showNotice(file, f"{name} could not be opened, not even tolerantly: "
+                             f"{readerError}", ["Show problems"])
+            return
+        check = self._fileChecks.get(_key(file))
+        count = len(check.problems) if check is not None else 0
+        reason = f"{count} problem{'' if count == 1 else 's'} against the AAS 3.1 " \
+                 f"schema" if count else readerError
+        self._showNotice(file, f"{name} could not be opened: {reason}.",
+                         ["Open tolerant", "Show problems"])
+
+    def _showNotice(self, file: str, text: str, actions: list) -> None:
+        file = _key(file)  # one notice per file, however its path was written
+        old = self._notices.pop(file, None)
+        if old is not None:
+            old.hide()
+            old.deleteLater()
+        notice = NoticeBar(text, actions, self.mainLayoutWidget)
+        notice.actionClicked.connect(lambda action: self._onNoticeAction(file, action))
+        notice.closed.connect(lambda: self._notices.pop(file, None))
+        self._notices[file] = notice
+        self.mainVerticalLayout.insertWidget(0, notice)
+
+    def _onNoticeAction(self, file: str, action: str) -> None:
+        if action == "Show problems":
+            self.leftTabWidget.setCurrentWidget(self.problemsPanel)
+        elif action == "Open tolerant":
+            notice = self._notices.pop(file)
+            notice.hide()
+            notice.deleteLater()
+            self.mainTreeView.openTolerantly(file)
 
     def showProblems(self) -> None:
         self.leftTabWidget.setCurrentWidget(self.problemsPanel)
@@ -364,6 +406,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.problemsPanel.resultSelected.connect(self.previewSearchResult)
         self.mainTreeView.fileChecked.connect(self.showUnreadableFile)
         self.mainTreeView.packOpenedTolerantly.connect(self.showDroppedObjects)
+        self.mainTreeView.openFailed.connect(self.showOpenFailed)
         self.mainTreeView.droppedObjectsSaved.connect(
             lambda file: self.problemsPanel.removeFileCheck(Path(file)))
         self.problemsPanel.resultActivated.connect(self.goToProblem)
@@ -589,3 +632,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         dialog.handoverExtracted.connect(self.mainTreeView.add_handover_to_file)
         dialog.exec()
 
+
+def _key(file) -> str:
+    return str(Path(file).absolute())

@@ -171,6 +171,9 @@ class PackTreeView(TreeView):
     # FileCheck of a file the reader refused, and the reader's error
     fileChecked = pyqtSignal(object, str)
     packOpenedTolerantly = pyqtSignal(object)  # Package with dropped objects
+    # A file could not be opened (normally, or tolerantly too); the reader's error.
+    # Without a listener the view asks with a message box instead.
+    openFailed = pyqtSignal(str, bool, str)
     droppedObjectsSaved = pyqtSignal(str)  # file saved without its dropped objects
 
     def __init__(self, parent=None, **kwargs):
@@ -614,10 +617,12 @@ class PackTreeView(TreeView):
                 return
 
     def openPack(self, file: str, *,
-                 onOpened: Optional[Callable[[Package], None]] = None) -> None:
+                 onOpened: Optional[Callable[[Package], None]] = None,
+                 failsafe: bool = False) -> None:
         """Read the file in a background thread, then add it to the tree.
 
         Returns at once; onOpened gets the package once it is in the tree.
+        failsafe: tolerant mode, skipping what cannot be read.
         """
         absFile = Path(file).absolute()
         if absFile in self._loading:
@@ -627,8 +632,11 @@ class PackTreeView(TreeView):
             return
         self._loading[absFile] = onOpened
         # str: session restore passes Path objects, the read signals carry str
-        self._readPackInBackground(str(file), failsafe=False)
+        self._readPackInBackground(str(file), failsafe=failsafe)
         self._updateLoadProgress()
+
+    def openTolerantly(self, file: str) -> None:
+        self.openPack(file, failsafe=True)
 
     def loadingFiles(self) -> set[Path]:
         return set(self._loading)
@@ -680,8 +688,15 @@ class PackTreeView(TreeView):
             onOpened(pack)
 
     def _onPackReadFailed(self, file: str, failsafe: bool, tb: str, check) -> None:
+        error = tb.strip().splitlines()[-1]
         if check is not None:
-            self.fileChecked.emit(check, tb.strip().splitlines()[-1])
+            self.fileChecked.emit(check, error)
+        if self.receivers(self.openFailed):  # the main window shows a notice
+            self._finishLoad(file)
+            if failsafe:
+                self.removeFromRecentFiles(file)
+            self.openFailed.emit(file, failsafe, error)
+            return
         if failsafe:
             self._finishLoad(file)
             self.removeFromRecentFiles(file)
