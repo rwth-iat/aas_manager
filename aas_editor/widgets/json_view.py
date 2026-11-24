@@ -13,16 +13,21 @@ import re
 from typing import List, Optional
 
 from basyx.aas.adapter.json import AASFromJsonDecoder, AASToJsonEncoder
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, \
-    QToolButton, QVBoxLayout, QWidget
+from PyQt6.Qsci import QsciScintilla
+from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QKeyEvent
+from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QListWidget, \
+    QListWidgetItem, QPushButton, QToolButton, QToolTip, QVBoxLayout, QWidget
 
 from aas_editor.settings.icons import CASE_ICON, CLOSE_ICON, NEXT_ICON, PREV_ICON, \
     REGEX_ICON
+from aas_editor.utils.json_check import Located, Problem, check, fieldInfo, locate, \
+    pathAt, pathLabel
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets.editWidgets import LineEdit
 from aas_editor.widgets.jsonEditor import JSONEditor
+
+LIVE_CHECK_LIMIT = 1_000_000  # characters; larger objects take seconds to check
 
 
 class JsonView(QWidget):
@@ -41,6 +46,7 @@ class JsonView(QWidget):
                                     toolTip="Replace the object with this JSON")
         self.editor.textChanged.connect(self._updateButtons)
         self._initFindBar()
+        self._initCheck()
 
         buttons = QHBoxLayout()
         buttons.addWidget(self.errorLabel, 1)
@@ -49,9 +55,122 @@ class JsonView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 2, 0, 0)
         layout.addWidget(self.findBar)
+        layout.addWidget(self.breadcrumb)
         layout.addWidget(self.editor)
+        layout.addWidget(self.problemList)
         layout.addLayout(buttons)
         self._updateButtons()
+
+    # Schema check (AAS 3.1), breadcrumb and hover help
+
+    PROBLEM_MARKER = 1
+    PROBLEM_INDICATOR = 8  # QScintilla's indicators 8..31 are free for apps
+
+    def _initCheck(self) -> None:
+        self._located: Optional[Located] = None
+        self._problems: List[Problem] = []
+        self.breadcrumb = QLabel(self, toolTip="Where the cursor is")
+        self.breadcrumb.setStyleSheet("color: gray;")
+        self.problemList = QListWidget(self)
+        self.problemList.setMaximumHeight(90)
+        self.problemList.itemClicked.connect(self._goToProblem)
+        self.problemList.hide()
+        # Check after a pause in typing, not on every key
+        self.checkTimer = QTimer(self, singleShot=True, interval=400,
+                                 timeout=self.runCheck)
+        self.editor.textChanged.connect(self.checkTimer.start)
+        self.editor.cursorPositionChanged.connect(lambda *_: self._updateBreadcrumb())
+
+        editor = self.editor
+        editor.markerDefine(QsciScintilla.MarkerSymbol.Circle, self.PROBLEM_MARKER)
+        editor.setMarkerBackgroundColor(QColor("#c0392b"), self.PROBLEM_MARKER)
+        editor.setMarginType(1, QsciScintilla.MarginType.SymbolMargin)
+        editor.setMarginWidth(1, 14)
+        editor.setMarginMarkerMask(1, 1 << self.PROBLEM_MARKER)
+        editor.SendScintilla(editor.SCI_INDICSETSTYLE, self.PROBLEM_INDICATOR,
+                             editor.INDIC_SQUIGGLE)
+        editor.SendScintilla(editor.SCI_INDICSETFORE, self.PROBLEM_INDICATOR,
+                             QColor("#e74c3c"))
+        editor.SendScintilla(editor.SCI_SETMOUSEDWELLTIME, 500)
+        editor.SCN_DWELLSTART.connect(self._showHover)
+        editor.SCN_DWELLEND.connect(lambda *_: QToolTip.hideText())
+
+    def runCheck(self, force: bool = False) -> None:
+        """Check the text against the AAS schema and mark the problems."""
+        self.checkTimer.stop()
+        text = self.editor.text()
+        if len(text) > LIVE_CHECK_LIMIT and not force:
+            self._showCheckOffer()
+            return
+        try:
+            self._located = locate(text)
+        except ValueError:  # invalid JSON: check() reports it
+            self._located = None
+        self._problems = check(text) if text.strip() else []
+        editor = self.editor
+        self._clearMarks()
+        for problem in self._problems:
+            start = len(text[:problem.start].encode())
+            length = max(1, len(text[problem.start:problem.end].encode()))
+            editor.SendScintilla(editor.SCI_INDICATORFILLRANGE, start, length)
+            editor.markerAdd(problem.line - 1, self.PROBLEM_MARKER)
+            item = QListWidgetItem(f"Line {problem.line}: {problem.message}")
+            item.setData(Qt.ItemDataRole.UserRole, start)
+            self.problemList.addItem(item)
+        self.problemList.setVisible(bool(self._problems))
+        self._updateBreadcrumb()
+
+    def _clearMarks(self) -> None:
+        editor = self.editor
+        editor.markerDeleteAll(self.PROBLEM_MARKER)
+        editor.SendScintilla(editor.SCI_SETINDICATORCURRENT, self.PROBLEM_INDICATOR)
+        editor.SendScintilla(editor.SCI_INDICATORCLEARRANGE, 0,
+                             editor.SendScintilla(editor.SCI_GETLENGTH))
+        self.problemList.clear()
+
+    def _showCheckOffer(self) -> None:
+        self._problems = []
+        self._clearMarks()
+        self.problemList.addItem("Large object: not checked while typing. "
+                                 "Click here to check it (takes a few seconds)")
+        self.problemList.show()
+
+    def _goToProblem(self, item: QListWidgetItem) -> None:
+        position = item.data(Qt.ItemDataRole.UserRole)
+        if position is None:  # the offer to check a large object
+            self.runCheck(force=True)
+            return
+        self.editor.SendScintilla(self.editor.SCI_GOTOPOS, position)
+        self.editor.setFocus()
+
+    def _charOffset(self, bytePosition: int) -> int:
+        """QScintilla positions count UTF-8 bytes; the checks count characters."""
+        return len(self.editor.text().encode()[:bytePosition].decode(errors="ignore"))
+
+    def _updateBreadcrumb(self) -> None:
+        if self._located is None:
+            self.breadcrumb.setText("")
+            return
+        position = self.editor.SendScintilla(self.editor.SCI_GETCURRENTPOS)
+        self.breadcrumb.setText(pathLabel(pathAt(self._located,
+                                                 self._charOffset(position))))
+
+    def hoverText(self, bytePosition: int) -> str:
+        """Problems at the position, else help for the field name there."""
+        offset = self._charOffset(bytePosition)
+        messages = [p.message for p in self._problems if p.start <= offset < p.end]
+        if messages:
+            return "\n".join(messages)
+        if self._located is None:
+            return ""
+        path = pathAt(self._located, offset)
+        start, end = self._located.keys.get(path, (0, 0))
+        return fieldInfo(self._located, path) if start <= offset < end else ""
+
+    def _showHover(self, position: int, x: int, y: int) -> None:
+        text = self.hoverText(position) if position >= 0 else ""
+        if text:
+            QToolTip.showText(self.editor.mapToGlobal(QPoint(x, y)), text, self.editor)
 
     # Find and replace
 

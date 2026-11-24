@@ -255,3 +255,78 @@ def test_non_ascii_text_shown_as_is_and_found(qapp) -> None:
     view.showFind()
     view.findLine.setText("°C")
     assert view.editor.selectedText() == "°C"  # selection counts bytes, not characters
+
+
+class TestSchemaCheck:
+    @pytest.fixture
+    def view(self, qapp):
+        from aas_editor.widgets.json_view import JsonView
+
+        view = JsonView()
+        view.resize(600, 400)
+        view.show()
+        return view
+
+    def setText(self, view, data) -> str:
+        text = json.dumps(data, indent=2)
+        view.editor.setText(text)
+        view.runCheck()
+        return text
+
+    PROPERTY = {"idShort": "Phone", "modelType": "Property", "valueType": "xs:string"}
+
+    def test_valid_object_shows_no_problems(self, view) -> None:
+        self.setText(view, self.PROPERTY)
+        assert view.problemList.isHidden()
+        assert view.problemList.count() == 0
+
+    def test_problems_listed_and_marked_in_margin(self, view) -> None:
+        text = self.setText(view, dict(self.PROPERTY, idShort="1bad", category=""))
+        assert not view.problemList.isHidden()
+        items = [view.problemList.item(i).text()
+                 for i in range(view.problemList.count())]
+        assert len(items) == 2
+        idShortLine = text[:text.index('"1bad"')].count("\n") + 1
+        assert any(item.startswith(f"Line {idShortLine}: idShort") for item in items)
+        assert view.editor.markersAtLine(idShortLine - 1)
+
+    def test_clicking_problem_jumps_to_its_line(self, view) -> None:
+        text = self.setText(view, dict(self.PROPERTY, idShort="1bad"))
+        view.problemList.itemClicked.emit(view.problemList.item(0))
+        line, _ = view.editor.getCursorPosition()
+        assert line + 1 == text[:text.index('"1bad"')].count("\n") + 1
+
+    def test_breadcrumb_follows_cursor(self, qapp, view) -> None:
+        submodel = {"id": "urn:sm", "modelType": "Submodel",
+                    "submodelElements": [self.PROPERTY,
+                                         dict(self.PROPERTY, idShort="Fax")]}
+        text = self.setText(view, submodel)
+        position = len(text[:text.index('"Fax"') + 2].encode())
+        view.editor.SendScintilla(view.editor.SCI_GOTOPOS, position)
+        qapp.processEvents()  # QScintilla reports cursor moves when it repaints
+        assert view.breadcrumb.text() == "submodelElements[1] › idShort"
+
+    def test_hover_shows_problem_or_field_help(self, view) -> None:
+        text = self.setText(view, dict(self.PROPERTY, idShort="1bad"))
+        problemAt = len(text[:text.index('"1bad"') + 2].encode())
+        assert "letter" in view.hoverText(problemAt)
+        keyAt = len(text[:text.index('"valueType"') + 2].encode())
+        assert "required" in view.hoverText(keyAt)
+        assert view.hoverText(0) == ""  # nothing to say at the opening brace
+
+    def test_check_runs_after_typing_pause(self, qapp, view) -> None:
+        from aas_editor_test.test_open_async import waitUntil
+
+        view.editor.setText(json.dumps(dict(self.PROPERTY, idShort="1bad")))
+        assert waitUntil(qapp, lambda: view.problemList.count() == 1, timeout=3)
+
+    def test_large_object_is_checked_on_request(self, view, monkeypatch) -> None:
+        from aas_editor.widgets import json_view
+
+        monkeypatch.setattr(json_view, "LIVE_CHECK_LIMIT", 10)
+        self.setText(view, dict(self.PROPERTY, idShort="1bad"))
+        [offer] = [view.problemList.item(i) for i in range(view.problemList.count())]
+        assert "click" in offer.text().lower()
+        assert view.editor.markersAtLine(1) == 0
+        view.problemList.itemClicked.emit(offer)
+        assert "idShort" in view.problemList.item(0).text()
