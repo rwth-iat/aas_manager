@@ -33,6 +33,7 @@ class _Worker(QObject):
 
 class ProblemsPanel(QWidget):
     checkFinished = pyqtSignal()
+    countChanged = pyqtSignal(int)  # problems listed, for the tab title
     resultSelected = pyqtSignal(tuple, tuple)  # objects, field path in the object
     resultActivated = pyqtSignal(tuple, tuple)  # double click or Enter
     repairRequested = pyqtSignal(str)  # file that could not be opened
@@ -44,8 +45,10 @@ class ProblemsPanel(QWidget):
         self._worker = _Worker(self)
         self._worker.finished.connect(self._showResult)
         self._checked = False  # whether open files were checked
-        # Files that could not be opened or lost objects: (file, kind) -> title, rows
-        self._fileEntries: Dict[Tuple[Path, str], Tuple[str, List[str]]] = {}
+        # Files that could not be opened or lost objects:
+        # (file, kind) -> title, rows, number of problems
+        self._fileEntries: Dict[Tuple[Path, str], Tuple[str, List[str], int]] = {}
+        self._checkCount = 0  # problems of the last check of the open files
 
         self.checkBtn = QPushButton("Check files", self, clicked=self.check,
                                     toolTip="Check all open files against the AAS 3.1 "
@@ -111,13 +114,16 @@ class ProblemsPanel(QWidget):
         self._addFileChecks()
         if isinstance(result, Exception):
             self.summaryLabel.setText(f"Check failed, files changed: {result}")
+            self._checkCount = 0
         else:
             self._fillModel(model, result)
             count = sum(len(found.problems) for found in result)
+            self._checkCount = count
             self.summaryLabel.setText(
                 f"{plural(count, 'problem')} in {plural(len(result), 'object')}"
                 if result else "No problems")
             self.resultsView.expandAll()
+        self.countChanged.emit(self.count())
         self.checkFinished.emit()
 
     def _fillModel(self, model: QStandardItemModel,
@@ -146,7 +152,7 @@ class ProblemsPanel(QWidget):
         self._fileEntries[(check.file, "check")] = (
             f"{check.file.name}: {plural(len(check.problems), 'problem')} against "
             f"the AAS 3.1 schema (normal opening failed)",
-            self._fileCheckRows(check, readerError))
+            self._fileCheckRows(check, readerError), len(check.problems))
         self._refreshFileEntries()
         self.summaryLabel.setText(f"{check.file.name} could not be opened: "
                                   f"{plural(len(check.problems), 'problem')} against the "
@@ -158,11 +164,21 @@ class ProblemsPanel(QWidget):
         self._fileEntries[(Path(pack.file), "dropped")] = (
             f"{Path(pack.file).name}: opened in tolerant mode, "
             f"{plural(count, 'object')} dropped",
-            [dropped.text() for dropped in pack.dropped])
+            [dropped.text() for dropped in pack.dropped], count)
         self._refreshFileEntries()
         name = Path(pack.file).name
         self.summaryLabel.setText(f"{plural(count, 'object')} of {name} could not be "
                                   f"read and are missing")
+
+    def count(self) -> int:
+        return self._checkCount + sum(entry[2] for entry in self._fileEntries.values())
+
+    def removeUnopened(self, openFiles) -> None:
+        """A new open: entries of files that are not open belong to old attempts."""
+        openFiles = {Path(f).absolute() for f in openFiles}
+        for key in [k for k in self._fileEntries if k[0].absolute() not in openFiles]:
+            del self._fileEntries[key]
+        self._refreshFileEntries()
 
     def removeFileCheck(self, file: Path) -> None:
         """Remove all entries of a file, however its path was written."""
@@ -173,7 +189,7 @@ class ProblemsPanel(QWidget):
 
     def copyFileCheck(self, file: Path) -> None:
         lines = [str(file)]
-        for (entryFile, _), (title, rows) in self._fileEntries.items():
+        for (entryFile, _), (title, rows, _) in self._fileEntries.items():
             if entryFile == Path(file):
                 lines += [title, *rows]
         QApplication.clipboard().setText("\n".join(lines))
@@ -185,12 +201,13 @@ class ProblemsPanel(QWidget):
                 model.removeRow(row)
         self._addFileChecks()
         self.resultsView.expandAll()
+        self.countChanged.emit(self.count())
 
     def _addFileChecks(self) -> None:
         model: QStandardItemModel = self.resultsView.model()
         # What was lost first: it matters more than why
         entries = sorted(self._fileEntries.items(), key=lambda e: e[0][1] != "dropped")
-        for row, ((file, _), (title, rows)) in enumerate(entries):
+        for row, ((file, _), (title, rows, _)) in enumerate(entries):
             fileItem = QStandardItem(title)
             fileItem.setToolTip(f"{file}\nRight-click: copy, open the file, remove")
             fileItem.setData(str(file), FILE_ROLE)

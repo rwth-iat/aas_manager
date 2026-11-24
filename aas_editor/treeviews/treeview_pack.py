@@ -174,6 +174,7 @@ class PackTreeView(TreeView):
     # A file could not be opened (normally, or tolerantly too); the reader's error.
     # Without a listener the view asks with a message box instead.
     openFailed = pyqtSignal(str, bool, str)
+    userOpenStarted = pyqtSignal()  # the user opens files: earlier failures are old
     droppedObjectsSaved = pyqtSignal(str)  # file saved without its dropped objects
 
     def __init__(self, parent=None, **kwargs):
@@ -602,6 +603,7 @@ class PackTreeView(TreeView):
     def openPackWithDialog(self, filter=FILTER_AAS_FILES):
         file, _ = QFileDialog.getOpenFileName(self, "Open AAS file", "", filter=filter)
         if file:
+            self.userOpenStarted.emit()
             self.openPack(file)
 
     def addFileWithDialog(self, parent: QModelIndex):
@@ -634,6 +636,10 @@ class PackTreeView(TreeView):
         # str: session restore passes Path objects, the read signals carry str
         self._readPackInBackground(str(file), failsafe=failsafe)
         self._updateLoadProgress()
+
+    def _openRecent(self, file: str) -> None:
+        self.userOpenStarted.emit()
+        self.openPack(file)
 
     def openTolerantly(self, file: str) -> None:
         self.openPack(file, failsafe=True)
@@ -931,7 +937,7 @@ class PackTreeView(TreeView):
             display_text = file if len(file) < 30 else f"..{file[-30:]}"
             recentFileAct.setText(display_text)
             recentFileAct.setVisible(True)
-            recentFileAct.triggered.connect(partial(self.openPack, file=file))
+            recentFileAct.triggered.connect(partial(self._openRecent, file))
 
         for i in range(len(files), MAX_RECENT_FILES):
             self.recentFileActs[i].setVisible(False)
@@ -982,6 +988,7 @@ class PackTreeView(TreeView):
             event.accept()
 
     def dropEvent(self, e: QDropEvent) -> None:
+        self.userOpenStarted.emit()
         for url in e.mimeData().urls():
             file = str(url.toLocalFile())
             self.openPack(file)

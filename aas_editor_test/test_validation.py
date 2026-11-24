@@ -225,3 +225,34 @@ def test_dropped_entry_comes_before_schema_problems(qapp, panel, tmp_path) -> No
     panel.showFileCheck(FileCheck(FakePack.file), "ValueError")
     panel.showDropped(FakePack())
     assert "dropped" in panel.resultsView.model().index(0, 0).data()
+
+
+class TestCountAndStaleEntries:
+    def check(self, file, count: int):
+        from aas_editor.utils.file_check import FileCheck, FileProblem
+
+        return FileCheck(file, [FileProblem(i, "x", "bad") for i in range(count)])
+
+    def test_count_follows_entries(self, qapp, panel, tmp_path) -> None:
+        counts = []
+        panel.countChanged.connect(counts.append)
+        panel.showFileCheck(self.check(tmp_path / "a.json", 3), "error")
+        panel.showFileCheck(self.check(tmp_path / "b.json", 2), "error")
+        panel.removeFileCheck(tmp_path / "a.json")
+        assert counts == [3, 5, 2]
+        assert panel.count() == 2
+
+    def test_new_open_clears_entries_of_files_not_open(
+            self, qapp, panel, tmp_path) -> None:
+        from aas_editor.package import DroppedObject
+
+        class OpenPack:
+            file = tmp_path / "open.json"
+            dropped = [DroppedObject("Property", "P", None, "bad")]
+
+        panel.showFileCheck(self.check(tmp_path / "failed.json", 3), "error")
+        panel.showDropped(OpenPack())
+        panel.removeUnopened(openFiles={OpenPack.file})
+        model = panel.resultsView.model()
+        assert model.rowCount() == 1
+        assert "open.json" in model.index(0, 0).data()

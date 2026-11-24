@@ -62,6 +62,10 @@ class RepairView(QWidget):
         self._backup: Optional[Path] = None  # made before the first save
         self.view: Optional[JsonView] = None
         self.titleLabel = QLabel(self)
+        # Why the saved file could still not be opened, from the reader
+        self.errorLabel = QLabel(self, wordWrap=True)
+        self.errorLabel.setStyleSheet("color: #e74c3c;")
+        self.errorLabel.hide()
         self.saveBtn = QPushButton("Save and open", self, clicked=self.saveAndOpen,
                                    toolTip="Keep a backup of the original, save "
                                            "and open the file")
@@ -73,10 +77,16 @@ class RepairView(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 2, 0, 0)
         self._layout.addLayout(header)
+        self._layout.addWidget(self.errorLabel)
 
-    def openFile(self, file: Path) -> None:
-        """:raise ValueError with a message for the user if it cannot be edited"""
+    def openFile(self, file: Path, readerError: Optional[str] = None) -> None:
+        """readerError: why the file, saved here, could still not be opened.
+
+        :raise ValueError with a message for the user if it cannot be edited
+        """
         file = Path(file)
+        # Again after a failed open: the backup of the original stays the one
+        keepBackup = self.file is not None and file.absolute() == self.file.absolute()
         part = None
         try:
             if file.suffix.lower() == ".aasx":
@@ -104,7 +114,12 @@ class RepairView(QWidget):
         self.view.applyBtn.hide()
         self.view.revertBtn.hide()
         self._layout.addWidget(self.view)
-        self.file, self.part, self._backup = file, part, None
+        self.file, self.part = file, part
+        if not keepBackup:
+            self._backup = None
+        self.errorLabel.setVisible(readerError is not None)
+        self.errorLabel.setText(f"AAS Manager still cannot open the file: {readerError}"
+                                if readerError else "")
         inPart = f" ({part})" if part else ""
         self.titleLabel.setText(f"Repairing {file.name}{inPart}")
         self.view.showText(text)

@@ -299,12 +299,13 @@ class ItemPane(QWidget):
     def isRepairing(self) -> bool:
         return self.paneStack.currentWidget() is self.repairView
 
-    def repairFile(self, file: Path) -> bool:
-        """Show the file's text for repair; False if it cannot be shown."""
+    def repairFile(self, file: Path, readerError: Optional[str] = None) -> bool:
+        """Show the file's text for repair; False if it cannot be shown.
+        readerError: why it could still not be opened after a repair."""
         if self.isRepairing() and not self.repairView.closeRepair():
             return False
         try:
-            self.repairView.openFile(file)
+            self.repairView.openFile(file, readerError)
         except ValueError as e:
             QMessageBox.warning(self, "Cannot repair", str(e))
             return False

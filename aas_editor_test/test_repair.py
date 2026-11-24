@@ -132,16 +132,24 @@ class TestRepairJson:
         assert backup.read_bytes() == original
         assert saved == [str(technicalData)]
 
-    def test_one_backup_per_session(self, repair, technicalData) -> None:
+    def test_one_backup_of_the_original_per_file(self, repair, technicalData,
+                                                  tmp_path) -> None:
+        original = technicalData.read_bytes()
         repair.openFile(technicalData)
         repair.view.editor.setText("{}")
         repair.saveAndOpen()
-        repair.openFile(technicalData)  # a new session
+        repair.openFile(technicalData)  # again, e.g. after a failed open
         repair.view.editor.setText("[]")
         repair.saveAndOpen()
         backups = sorted(p.name for p in technicalData.parent.glob("*.bak*"))
-        assert backups == [f"{technicalData.name}.bak", f"{technicalData.name}.bak2"]
-        assert technicalData.with_name(f"{technicalData.name}.bak2").read_text() == "{}"
+        assert backups == [f"{technicalData.name}.bak"]
+        assert technicalData.with_name(f"{technicalData.name}.bak").read_bytes() == \
+            original
+        other = Path(shutil.copy(TECHNICAL_DATA, tmp_path / "other.json"))
+        repair.openFile(other)  # another file: its own backup
+        repair.view.editor.setText("{}")
+        repair.saveAndOpen()
+        assert other.with_name("other.json.bak").read_bytes() == original
 
     def test_close_with_edits_asks(self, repair, technicalData, monkeypatch) -> None:
         from PyQt6.QtWidgets import QMessageBox
@@ -274,6 +282,8 @@ class FakeWindow:
         self.opened = []
         self.removed = []
         self.dismissed = []
+        self._repairedFiles = set()
+        self._notices = {}
 
     def _showNotice(self, file, text, actions) -> None:
         self.notices.append(actions)
@@ -316,3 +326,66 @@ def test_repaired_file_is_opened(qapp, tmp_path) -> None:
     EditorApp.openRepaired(window, file)
     assert window.dismissed and window.removed == [Path(file)]
     assert window.opened == [file] and not window._fileChecks
+
+
+class TestReopenAfterFailedOpen:
+    def test_reader_error_shown_and_backup_kept(self, repair, technicalData) -> None:
+        repair.openFile(technicalData)
+        repair.view.editor.setText(repair.view.editor.text().replace(
+            '"assetType": ""', '"assetType": "x"', 1))
+        assert repair.saveAndOpen()
+        # Opening failed again: back to the editor, with the reason
+        repair.openFile(technicalData, readerError="Constraint AASd-109")
+        assert not repair.errorLabel.isHidden()
+        assert "AASd-109" in repair.errorLabel.text()
+        assert '"assetType": "x"' in repair.view.editor.text()  # what was saved
+        repair.view.editor.setText(repair.view.editor.text() + " ")
+        assert repair.saveAndOpen()
+        assert sorted(p.name for p in technicalData.parent.glob("*.bak*")) == \
+            [f"{technicalData.name}.bak"]  # still the one original
+
+    def test_no_error_line_for_a_new_repair(self, repair, technicalData) -> None:
+        repair.openFile(technicalData)
+        assert repair.errorLabel.isHidden()
+
+
+def test_failed_open_after_repair_returns_to_the_editor(qapp, tmp_path) -> None:
+    from aas_editor.editorApp import EditorApp
+
+    window = FakeWindow()
+    file = str(tmp_path / "broken.json")
+    window._repairedFiles.add(str(Path(file).absolute()))
+    reopened = []
+
+    class Pane:
+        def repairFile(self, path, readerError=None) -> None:
+            reopened.append((path, readerError))
+
+    window.itemPane = Pane()
+    EditorApp.showOpenFailed(window, file, False, "Constraint AASd-109")
+    assert reopened == [(Path(file), "Constraint AASd-109")]
+    assert window.notices == []  # the editor says why, no notice
+    assert not window._repairedFiles
+
+
+def test_new_open_drops_failures_of_files_not_open(qapp, tmp_path) -> None:
+    from aas_editor.editorApp import EditorApp
+
+    window = FakeWindow()
+    failed, opened = str(tmp_path / "failed.json"), str(tmp_path / "open.json")
+    window._notices = {failed: object(), opened: object()}
+    window._fileChecks = {failed: object()}
+    calls = []
+
+    class Panel:
+        def removeUnopened(self, openFiles) -> None:
+            calls.append(openFiles)
+
+    class Model:
+        def openedFiles(self):
+            return {Path(opened)}
+
+    window.problemsPanel, window.packTreeModel = Panel(), Model()
+    EditorApp._onUserOpen(window)
+    assert window.dismissed == [failed]
+    assert calls == [{Path(opened)}] and window._fileChecks == {}

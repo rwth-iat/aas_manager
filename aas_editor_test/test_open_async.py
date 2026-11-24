@@ -347,3 +347,25 @@ class TestNoticeInsteadOfQuestion:
         view.openTolerantly(str(broken))
         assert waitUntil(qapp, lambda: failures and not view.loadingFiles())
         assert failures == [True] and asked == []
+
+
+def test_user_open_actions_announce_a_new_open(qapp, tmp_path, monkeypatch) -> None:
+    from PyQt6.QtCore import QMimeData, QPointF, QUrl, Qt
+    from PyQt6.QtGui import QDropEvent
+    from PyQt6.QtWidgets import QFileDialog
+
+    view = newPackTreeView()
+    started = []
+    view.userOpenStarted.connect(lambda: started.append(True))
+    monkeypatch.setattr(view, "openPack", lambda file, **kwargs: None)
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(tmp_path / "a.json")),
+                  QUrl.fromLocalFile(str(tmp_path / "b.json"))])
+    view.dropEvent(QDropEvent(QPointF(0, 0), Qt.DropAction.CopyAction, data,
+                              Qt.MouseButton.LeftButton,
+                              Qt.KeyboardModifier.NoModifier))
+    assert started == [True]  # once for all dropped files
+    monkeypatch.setattr(QFileDialog, "getOpenFileName",
+                        lambda *a, **k: (str(tmp_path / "c.json"), ""))
+    view.openPackWithDialog()
+    assert started == [True, True]

@@ -49,6 +49,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         widgets.groupBoxes.ModelReferenceGroupBox.CHOOSE_FRM_VIEW = self.mainTreeView
 
         self._notices: dict = {}  # file -> NoticeBar
+        self._repairedFiles: set = set()  # saved by the repair editor, being opened
         self._fileChecks: dict = {}  # file -> FileCheck of a file that failed to open
         # Ctrl+F: Search tab, or the item pane's search bar if worked in last
         self._lastSearchTarget = self.deepSearchPanel
@@ -125,6 +126,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def showOpenFailed(self, file: str, tolerant: bool, readerError: str) -> None:
         """A notice instead of a blocking question: the problems can be read first."""
+        if _key(file) in self._repairedFiles:
+            # Saved by the repair editor and still refused: back to the editor
+            self._repairedFiles.discard(_key(file))
+            self.itemPane.repairFile(Path(file), readerError)
+            return
         name = Path(file).name
         if tolerant:
             self._showNotice(file, f"{name} could not be opened, not even tolerantly: "
@@ -167,10 +173,25 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def openRepaired(self, file: str) -> None:
         """Saved by the repair editor: the old notice and problems are stale."""
+        self._repairedFiles.add(_key(file))
         self._dismissNotice(file)
         self._fileChecks.pop(_key(file), None)
         self.problemsPanel.removeFileCheck(Path(file))
         self.mainTreeView.openPack(file)
+
+    def _onUserOpen(self) -> None:
+        """The user opens files: failures of files that are not open are old."""
+        openFiles = self.packTreeModel.openedFiles()
+        keep = {_key(f) for f in openFiles}
+        for file in [f for f in self._notices if f not in keep]:
+            self._dismissNotice(file)
+        self._fileChecks = {f: c for f, c in self._fileChecks.items() if f in keep}
+        self.problemsPanel.removeUnopened(openFiles)
+
+    def _showProblemCount(self, count: int) -> None:
+        index = self.leftTabWidget.indexOf(self.problemsPanel)
+        self.leftTabWidget.setTabText(index, f"Problems ({count})" if count
+                                      else "Problems")
 
     def showProblems(self) -> None:
         self.leftTabWidget.setCurrentWidget(self.problemsPanel)
@@ -425,6 +446,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             lambda file: self.problemsPanel.removeFileCheck(Path(file)))
         self.problemsPanel.resultActivated.connect(self.goToProblem)
         self.problemsPanel.repairRequested.connect(self.repairFile)
+        self.problemsPanel.countChanged.connect(self._showProblemCount)
+        self.mainTreeView.userOpenStarted.connect(self._onUserOpen)
         self.itemPane.repairView.saved.connect(self.openRepaired)
         self.deepSearchPanel.resultSelected.connect(self.previewSearchResult)
         self.deepSearchPanel.resultActivated.connect(self.goToSearchResult)
