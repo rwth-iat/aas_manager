@@ -1,0 +1,123 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import json
+
+import pytest
+
+from aas_editor_test.test_deep_search import objectsOf, pack  # noqa: F401  fixture
+from aas_editor_test.test_item_views import (  # noqa: F401  fixture
+    emailIndex, indexOf, pane, phoneIndex)
+
+
+def openJson(pane, index):  # noqa: F811
+    pane.openItem(index)
+    pane.viewTabs.setCurrentWidget(pane.jsonPage)
+    return pane.jsonView
+
+
+def edited(view, change) -> None:
+    data = json.loads(view.editor.text())
+    change(data)
+    view.editor.setText(json.dumps(data, indent=2))
+
+
+def test_tabs_detail_json_specific(pane, pack) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    tabs = pane.viewTabs
+    assert [tabs.tabText(i) for i in range(tabs.count())] == \
+        ["Detail", "JSON", "Specific"]
+
+
+def test_shows_object_as_aas_json(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    data = json.loads(view.editor.text())
+    assert data["idShort"] == "Phone"
+    assert data["modelType"] == "Property"
+    assert data["value"] == "+49 241 80 phone"
+    assert not view.applyBtn.isEnabled()
+
+
+def test_json_tab_disabled_for_package(pane, pack) -> None:  # noqa: F811
+    pane.openItem(indexOf(pane, (pack,)))
+    tabs = pane.viewTabs
+    assert not tabs.isTabEnabled(tabs.indexOf(pane.jsonPage))
+
+
+def test_apply_replaces_object_and_undo_restores(pane, pack) -> None:  # noqa: F811
+    from PyQt6.QtCore import QModelIndex
+
+    from aas_editor.settings.app_settings import NOT_GIVEN, UNDO_ROLE
+
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: d.update(value="+49 000"))
+    assert view.applyBtn.isEnabled()
+    view.applyBtn.click()
+    submodel = objectsOf(pack)["submodel"]
+    phone = submodel.get_referable("Info").get_referable("Phone")
+    assert phone.value == "+49 000"
+    assert pack.changed
+    assert not view.applyBtn.isEnabled()  # shows the applied object
+    assert json.loads(view.editor.text())["value"] == "+49 000"
+    model = pane.keep.sourceModel()
+    assert model.setData(QModelIndex(), NOT_GIVEN, UNDO_ROLE)
+    phone = submodel.get_referable("Info").get_referable("Phone")
+    assert phone.value == "+49 241 80 phone"
+
+
+def test_invalid_json_shows_line_and_keeps_object(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    view.editor.setText('{\n  "idShort": "Phone",\n  oops\n}')
+    view.applyBtn.click()
+    assert "line 3" in view.errorLabel.text().lower()
+    assert objectsOf(pack)["phone"].value == "+49 241 80 phone"
+
+
+def test_other_object_type_is_rejected(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: (d.update(modelType="Range", min="1", max="2"),
+                            d.pop("value")))
+    view.applyBtn.click()
+    assert "Property" in view.errorLabel.text()
+    assert objectsOf(pack)["phone"].value == "+49 241 80 phone"
+
+
+def test_revert_restores_text(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    original = view.editor.text()
+    view.editor.setText("{}")
+    view.revertBtn.click()
+    assert view.editor.text() == original
+    assert not view.applyBtn.isEnabled()
+
+
+@pytest.mark.parametrize("answer, value", [("Apply", "+49 000"),
+                                           ("Discard", "+49 241 80 phone")])
+def test_leaving_object_with_changes_asks(pane, pack, monkeypatch,  # noqa: F811
+                                          answer, value) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    asked = []
+
+    def question(*args, **kwargs):
+        asked.append(args)
+        return getattr(QMessageBox.StandardButton, answer)
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: d.update(value="+49 000"))
+    pane.openItem(emailIndex(pane, pack))
+    assert len(asked) == 1
+    phone = objectsOf(pack)["submodel"].get_referable("Info").get_referable("Phone")
+    assert phone.value == value
+    assert json.loads(view.editor.text())["idShort"] == "Email"
+
+
+def test_json_follows_edits_elsewhere(pane, pack) -> None:  # noqa: F811
+    from PyQt6.QtCore import Qt
+    from basyx.aas import model
+
+    view = openJson(pane, phoneIndex(pane, pack))
+    newPhone = model.Property("Phone", model.datatypes.String, value="changed")
+    pane.keep.model().setData(phoneIndex(pane, pack), newPhone,
+                              Qt.ItemDataRole.EditRole)
+    assert json.loads(view.editor.text())["value"] == "changed"

@@ -35,6 +35,8 @@ from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets import SearchBar, ToolBar
 from aas_editor.widgets import LineEdit
 from aas_editor.views import ItemView, specificViews
+from aas_editor.widgets.json_view import JsonView
+from basyx.aas.model import Referable
 
 class PathBar(QWidget):
     """Path of the open item as clickable segments, like the Finder path bar"""
@@ -102,7 +104,7 @@ class PathBar(QWidget):
 
 class ItemPane(QWidget):
     """Right pane: one object of the file tree, in views chosen by the tab bar:
-    Detail (attribute tree) and Specific (best matching custom view)."""
+    Detail (attribute tree), JSON and Specific (best matching custom view)."""
     currItemChanged = pyqtSignal(['QModelIndex'])
     openedWindows: List["ItemPane"] = []  # keep "Open in new window" panes alive
 
@@ -148,6 +150,9 @@ class ItemPane(QWidget):
                                    filterColumns=[ATTRIBUTE_COLUMN, VALUE_COLUMN], closable=True)
         self.searchBar.hide()
 
+        self.jsonView = JsonView(self)
+        self.jsonView.applyRequested.connect(self._applyJson)
+
         # Specific tab: the best matching view; a choice if several match
         self.specificChoice = QComboBox(self, toolTip="Views for this object")
         self.specificChoice.hide()
@@ -155,7 +160,7 @@ class ItemPane(QWidget):
         self.specificStack = QStackedWidget(self)
         self._matches: List[type] = []
         self._views: dict = {}  # view class -> ItemView instance, reused
-        self._preferSpecific = False  # user's last choice of tab
+        self._preferredPage: Optional[QWidget] = None  # user's last chosen tab
         self._switchingTab = False
         self._watchedModels = set()
 
@@ -240,11 +245,13 @@ class ItemPane(QWidget):
         self._openItem(QModelIndex())
 
     def _openItem(self, packItem: QModelIndex):
+        self._resolveUnappliedJson()
         self.packItem = QPersistentModelIndex(packItem.siblingAtColumn(0))
         model = packItem.model()
         if model is not None and id(model) not in self._watchedModels:
             self._watchedModels.add(id(model))
             model.rowsRemoved.connect(self._onRowsRemoved)
+            model.dataChanged.connect(self._onDataChanged)
 
         self.packItemObj = self.packItem.data(OBJECT_ROLE)
         self.updateMediaWidget()
@@ -257,7 +264,7 @@ class ItemPane(QWidget):
             self.setWindowIcon(icon)
         self.setWindowTitle(self.packItem.data(Qt.ItemDataRole.DisplayRole))
         self.attrsTreeView.newPackItem(self.packItem)
-        self._updateSpecific()
+        self._updateViews()
         self.currItemChanged.emit(QModelIndex(self.packItem))
 
         self.forwardAct.setEnabled(bool(self.nextItems))
@@ -270,6 +277,47 @@ class ItemPane(QWidget):
         if not self.packItem.isValid() and self.pathBar.segments:
             self.openEmptyItem()
 
+    # JSON tab
+
+    def _resolveUnappliedJson(self) -> None:
+        """Leaving an object with unapplied JSON: apply it or drop it."""
+        if not self.jsonView.isDirty() or self.jsonView.obj is None:
+            return
+        answer = QMessageBox.question(
+            self, "Unapplied JSON changes",
+            f"Apply the JSON changes to {self.packItem.data(NAME_ROLE)}?",
+            QMessageBox.StandardButton.Apply | QMessageBox.StandardButton.Discard,
+            QMessageBox.StandardButton.Apply)
+        if answer == QMessageBox.StandardButton.Apply and not self.jsonView.apply():
+            QMessageBox.warning(self, "JSON changes dropped",
+                                self.jsonView.errorLabel.text())
+        self.jsonView.revert()
+
+    def _applyJson(self, obj) -> None:
+        index = QModelIndex(self.packItem)
+        model = index.model()
+        if not model.setData(index, obj, Qt.ItemDataRole.EditRole):
+            source = model.sourceModel() if hasattr(model, "sourceModel") else model
+            error = getattr(source, "lastErrorMsg", "") \
+                or "The object could not be replaced"
+            self.jsonView.showError(error.splitlines()[0])
+            return
+        pack = index.data(PACKAGE_ROLE)
+        if pack is not None:
+            pack.changed = True
+        self.window().setWindowModified(True)
+        self.jsonView.showObject(index.data(OBJECT_ROLE))
+        self._openItem(index)  # rebuild Detail and Specific for the new object
+
+    def _onDataChanged(self) -> None:
+        """Edits elsewhere show in the JSON tab, unless it has own changes."""
+        if self.viewTabs.currentWidget() is self.jsonPage:
+            self._showJson()
+
+    def _showJson(self) -> None:
+        if self.packItem.isValid() and not self.jsonView.isDirty():
+            self.jsonView.showObject(self.packItem.data(OBJECT_ROLE))
+
     # Specific tab
 
     def specificView(self) -> Optional[ItemView]:
@@ -280,11 +328,17 @@ class ItemPane(QWidget):
     def _onTabChanged(self) -> None:
         if self._switchingTab:
             return
-        self._preferSpecific = self.viewTabs.currentWidget() is self.specificPage
-        if self._preferSpecific:
+        self._preferredPage = self.viewTabs.currentWidget()
+        self._showCurrentPage()
+
+    def _showCurrentPage(self) -> None:
+        page = self.viewTabs.currentWidget()
+        if page is self.jsonPage:
+            self._showJson()
+        elif page is self.specificPage:
             self._showSpecific()
 
-    def _updateSpecific(self) -> None:
+    def _updateViews(self) -> None:
         obj = self.packItemObj if self.packItem.isValid() else None
         self._matches = specificViews(obj) if obj is not None else []
         self.specificChoice.blockSignals(True)
@@ -293,19 +347,21 @@ class ItemPane(QWidget):
         self.specificChoice.blockSignals(False)
         self.specificChoice.setVisible(len(self._matches) > 1)
 
+        enabled = {self.detailPage: True,
+                   self.jsonPage: isinstance(obj, Referable),
+                   self.specificPage: bool(self._matches)}
         # Switch first: Qt moves away from a disabled current tab on its own
         self._switchingTab = True
-        if self._matches and self._preferSpecific:
-            self.viewTabs.setCurrentWidget(self.specificPage)
-        elif not self._matches:
-            self.viewTabs.setCurrentWidget(self.detailPage)
-        index = self.viewTabs.indexOf(self.specificPage)
-        self.viewTabs.setTabEnabled(index, bool(self._matches))
-        self.viewTabs.setTabToolTip(index, "" if self._matches
-                                    else "No specific view for this object")
+        preferred = self._preferredPage or self.detailPage
+        self.viewTabs.setCurrentWidget(
+            preferred if enabled[preferred] else self.detailPage)
+        for page, tip in ((self.jsonPage, "Only AAS objects can be shown as JSON"),
+                          (self.specificPage, "No specific view for this object")):
+            index = self.viewTabs.indexOf(page)
+            self.viewTabs.setTabEnabled(index, enabled[page])
+            self.viewTabs.setTabToolTip(index, "" if enabled[page] else tip)
         self._switchingTab = False
-        if self.viewTabs.currentWidget() is self.specificPage:
-            self._showSpecific()
+        self._showCurrentPage()
 
     def _showSpecific(self) -> None:
         if not self._matches:
@@ -399,7 +455,9 @@ class ItemPane(QWidget):
         specificLayout.addWidget(self.specificStack)
 
         self.viewTabs = QTabWidget(self, documentMode=True)
+        self.jsonPage = self.jsonView
         self.viewTabs.addTab(self.detailPage, "Detail")
+        self.viewTabs.addTab(self.jsonPage, "JSON")
         self.viewTabs.addTab(self.specificPage, "Specific")
         self.viewTabs.currentChanged.connect(lambda _: self._onTabChanged())
 

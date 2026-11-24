@@ -106,3 +106,28 @@ class TestInsertAt:
         items = {"a": 1, "c": 3}
         insertAt(items, DictItem("b", 2), 1)
         assert list(items.items()) == [("a", 1), ("b", 2), ("c", 3)]
+
+
+class TestUpdateSignalsRow:
+    def test_replacing_leaf_object_emits_valid_data_changed(
+            self, qapp, json_file) -> None:
+        from PyQt6.QtCore import Qt
+        from basyx.aas import model
+
+        from aas_editor.package import Package
+        from aas_editor.settings.app_settings import OBJECT_ROLE
+        from aas_editor_test.test_performance import newPackTreeView
+
+        view = newPackTreeView()
+        view.add_pack_to_tree(Package(json_file))
+        source = view.sourceModel()
+        prop = next(i for i in source.iterItems()
+                    if isinstance(i.data(OBJECT_ROLE), model.Property))
+        changes = []
+        row = view.model().mapFromSource(prop).row()
+        view.model().dataChanged.connect(lambda tl, br, roles=None: changes.append(
+            (tl.isValid(), br.isValid(), tl.row() == row)))
+        idShort = prop.data(OBJECT_ROLE).id_short
+        new = model.Property(idShort, model.datatypes.String, "x")
+        assert source.setData(prop, new, Qt.ItemDataRole.EditRole)
+        assert (True, True, True) in changes  # the proxy passes it on to views

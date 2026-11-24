@@ -252,8 +252,9 @@ class StandardTable(QAbstractItemModel):
             self.rowsInserted.emit(index, 0, max(self.rowCount(index)-1, 0))
             self.dataChanged.emit(index.siblingAtColumn(0),
                                   index.model().index(self.rowCount(index) - 1, self.columnCount(index) - 1, index))
-        else:
-            self.dataChanged.emit(index.siblingAtColumn(0), index.siblingAtColumn(self.columnCount()))
+        # The row itself; the last column must exist, or views ignore the signal
+        lastColumn = self.columnCount(index.parent()) - 1
+        self.dataChanged.emit(index.siblingAtColumn(0), index.siblingAtColumn(lastColumn))
         return True
 
     def data(self, index: QModelIndex, role: int = ...) -> Any:

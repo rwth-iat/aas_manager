@@ -80,7 +80,8 @@ def test_view_tabs_detail_and_disabled_specific(
         views, pane, pack) -> None:  # noqa: F811
     pane.openItem(phoneIndex(pane, pack))
     tabs = pane.viewTabs
-    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Detail", "Specific"]
+    assert [tabs.tabText(i) for i in range(tabs.count())] == \
+        ["Detail", "JSON", "Specific"]
     assert tabs.currentWidget() is pane.detailPage
     assert not tabs.isTabEnabled(tabs.indexOf(pane.specificPage))
 
