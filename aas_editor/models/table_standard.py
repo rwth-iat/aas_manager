@@ -237,6 +237,14 @@ class StandardTable(QAbstractItemModel):
         """Update item: remove all children rows, then add updated rows"""
         if not index.isValid():
             return QVariant()
+        # Views must not take the rebuilt rows for added or removed items
+        self.refreshing = True
+        try:
+            return self._update(index)
+        finally:
+            self.refreshing = False
+
+    def _update(self, index: QModelIndex):
         if self.hasChildren(index):
             self.beginRemoveRows(index, 0, max(self.rowCount(index)-1, 0))
             self.removeRows(0, self.rowCount(index), index)

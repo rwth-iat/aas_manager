@@ -543,11 +543,13 @@ class TreeView(BasicTreeView):
         # self.setCurrentIndex(bottomRight)
 
     def onRowsInserted(self, parent: QModelIndex, first: int, last: int):
-        self.setCurrentFromSource(self.sourceModel().index(last, 0, parent))
+        if not getattr(self.sourceModel(), "refreshing", False):
+            self.setCurrentFromSource(self.sourceModel().index(last, 0, parent))
         QTimer.singleShot(100, self.updateUndoRedoActs)
 
     def onRowsRemoved(self, parent: QModelIndex, first: int, last: int):
-        self.setCurrentFromSource(parent)
+        if not getattr(self.sourceModel(), "refreshing", False):
+            self.setCurrentFromSource(parent)
         QTimer.singleShot(100, self.updateUndoRedoActs)
 
     def setCurrentFromSource(self, index: QModelIndex) -> None:

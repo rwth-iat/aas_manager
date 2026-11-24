@@ -64,7 +64,14 @@ class JsonView(QWidget):
         except ValueError as e:
             self.showError(str(e))
             return False
+        # Applied: replacing the object can switch the pane, which must not ask
+        shownBefore, self._shownText = self._shownText, self.editor.text()
+        self.errorLabel.clear()
         self.applyRequested.emit(obj)
+        if self.errorLabel.text():  # the object could not be replaced
+            self._shownText = shownBefore
+            self._updateButtons(keepError=True)
+            return False
         return True
 
     def parse(self):
@@ -85,9 +92,9 @@ class JsonView(QWidget):
     def showError(self, message: str) -> None:
         self.errorLabel.setText(message)
 
-    def _updateButtons(self) -> None:
+    def _updateButtons(self, keepError: bool = False) -> None:
         dirty = self.isDirty()
         self.applyBtn.setEnabled(dirty)
         self.revertBtn.setEnabled(dirty)
-        if not dirty:
+        if not dirty and not keepError:
             self.errorLabel.clear()

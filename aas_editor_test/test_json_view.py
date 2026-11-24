@@ -121,3 +121,39 @@ def test_json_follows_edits_elsewhere(pane, pack) -> None:  # noqa: F811
     pane.keep.model().setData(phoneIndex(pane, pack), newPhone,
                               Qt.ItemDataRole.EditRole)
     assert json.loads(view.editor.text())["value"] == "changed"
+
+
+def test_apply_on_object_with_children_asks_nothing(pane, pack,  # noqa: F811
+                                                    monkeypatch) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a)
+                        or QMessageBox.StandardButton.Apply)
+    tree = pane.keep  # wired like the main window: the tree selection opens items
+    tree.selectionModel().currentChanged.connect(
+        lambda current, _: pane.openItem(current))
+    submodel = objectsOf(pack)["submodel"]
+    tree.setCurrentIndex(indexOf(pane, (pack, submodel)))
+    view = openJson(pane, indexOf(pane, (pack, submodel)))
+    edited(view, lambda d: d.update(category="PARAMETER"))
+    view.applyBtn.click()
+    assert asked == []
+    assert pane.packItem.data(OBJECT_ROLE()).category == "PARAMETER"
+    assert not view.isDirty()
+
+
+def OBJECT_ROLE():
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    return OBJECT_ROLE
+
+
+def test_failed_replace_keeps_changes_unapplied(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: d.update(value="+49 000"))
+    view.applyRequested.disconnect()
+    view.applyRequested.connect(lambda obj: view.showError("Could not replace"))
+    assert not view.apply()
+    assert view.isDirty() and view.applyBtn.isEnabled()
+    assert view.errorLabel.text() == "Could not replace"

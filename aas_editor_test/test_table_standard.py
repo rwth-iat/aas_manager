@@ -131,3 +131,28 @@ class TestUpdateSignalsRow:
         new = model.Property(idShort, model.datatypes.String, "x")
         assert source.setData(prop, new, Qt.ItemDataRole.EditRole)
         assert (True, True, True) in changes  # the proxy passes it on to views
+
+
+class TestRefreshKeepsSelection:
+    def test_replacing_object_with_children_keeps_it_current(
+            self, qapp, json_file) -> None:
+        import copy
+
+        from basyx.aas import model
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.package import Package
+        from aas_editor.settings.app_settings import OBJECT_ROLE
+        from aas_editor_test.test_performance import newPackTreeView
+
+        view = newPackTreeView()
+        pack = Package(json_file)
+        view.add_pack_to_tree(pack)
+        submodel = next(iter(pack.submodels))
+        index = view.indexOfObjects((pack, submodel))
+        view.setCurrentIndex(index)
+        new = copy.deepcopy(submodel)
+        new.category = "PARAMETER"
+        assert len(list(new.submodel_element)) > 0  # the rows get rebuilt
+        assert view.model().setData(index, new, Qt.ItemDataRole.EditRole)
+        assert view.currentIndex().data(OBJECT_ROLE) is new  # not one of its children
