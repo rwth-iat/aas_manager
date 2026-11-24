@@ -128,35 +128,49 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         name = Path(file).name
         if tolerant:
             self._showNotice(file, f"{name} could not be opened, not even tolerantly: "
-                             f"{readerError}", ["Show problems"])
+                             f"{readerError}",
+                             ["Repair in AAS Manager", "Show problems"])
             return
         check = self._fileChecks.get(_key(file))
         count = len(check.problems) if check is not None else 0
         reason = f"{count} problem{'' if count == 1 else 's'} against the AAS 3.1 " \
                  f"schema" if count else readerError
         self._showNotice(file, f"{name} could not be opened: {reason}.",
-                         ["Open tolerant", "Show problems"])
+                         ["Repair in AAS Manager", "Open tolerant", "Show problems"])
 
     def _showNotice(self, file: str, text: str, actions: list) -> None:
+        self._dismissNotice(file)
         file = _key(file)  # one notice per file, however its path was written
-        old = self._notices.pop(file, None)
-        if old is not None:
-            old.hide()
-            old.deleteLater()
         notice = NoticeBar(text, actions, self.mainLayoutWidget)
         notice.actionClicked.connect(lambda action: self._onNoticeAction(file, action))
         notice.closed.connect(lambda: self._notices.pop(file, None))
         self._notices[file] = notice
         self.mainVerticalLayout.insertWidget(0, notice)
 
+    def _dismissNotice(self, file: str) -> None:
+        notice = self._notices.pop(_key(file), None)
+        if notice is not None:
+            notice.hide()
+            notice.deleteLater()
+
     def _onNoticeAction(self, file: str, action: str) -> None:
         if action == "Show problems":
             self.leftTabWidget.setCurrentWidget(self.problemsPanel)
+        elif action == "Repair in AAS Manager":
+            self.repairFile(file)
         elif action == "Open tolerant":
-            notice = self._notices.pop(file)
-            notice.hide()
-            notice.deleteLater()
+            self._dismissNotice(file)
             self.mainTreeView.openTolerantly(file)
+
+    def repairFile(self, file: str) -> None:
+        self.itemPane.repairFile(Path(file))
+
+    def openRepaired(self, file: str) -> None:
+        """Saved by the repair editor: the old notice and problems are stale."""
+        self._dismissNotice(file)
+        self._fileChecks.pop(_key(file), None)
+        self.problemsPanel.removeFileCheck(Path(file))
+        self.mainTreeView.openPack(file)
 
     def showProblems(self) -> None:
         self.leftTabWidget.setCurrentWidget(self.problemsPanel)
@@ -410,6 +424,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.mainTreeView.droppedObjectsSaved.connect(
             lambda file: self.problemsPanel.removeFileCheck(Path(file)))
         self.problemsPanel.resultActivated.connect(self.goToProblem)
+        self.problemsPanel.repairRequested.connect(self.repairFile)
+        self.itemPane.repairView.saved.connect(self.openRepaired)
         self.deepSearchPanel.resultSelected.connect(self.previewSearchResult)
         self.deepSearchPanel.resultActivated.connect(self.goToSearchResult)
 

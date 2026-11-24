@@ -35,6 +35,7 @@ class ProblemsPanel(QWidget):
     checkFinished = pyqtSignal()
     resultSelected = pyqtSignal(tuple, tuple)  # objects, field path in the object
     resultActivated = pyqtSignal(tuple, tuple)  # double click or Enter
+    repairRequested = pyqtSignal(str)  # file that could not be opened
 
     def __init__(self, packs: Callable[[], List[Package]], parent: QWidget = None):
         super().__init__(parent)
@@ -164,8 +165,9 @@ class ProblemsPanel(QWidget):
                                   f"read and are missing")
 
     def removeFileCheck(self, file: Path) -> None:
-        """Remove all entries of a file."""
-        for key in [k for k in self._fileEntries if k[0] == Path(file)]:
+        """Remove all entries of a file, however its path was written."""
+        file = Path(file).absolute()
+        for key in [k for k in self._fileEntries if k[0].absolute() == file]:
             del self._fileEntries[key]
         self._refreshFileEntries()
 
@@ -212,14 +214,19 @@ class ProblemsPanel(QWidget):
 
     def _contextMenu(self, point: QPoint) -> None:
         file = self.resultsView.indexAt(point).data(FILE_ROLE)
-        if file is None:
-            return
+        if file is not None:
+            self.fileMenu(file).exec(self.resultsView.viewport().mapToGlobal(point))
+
+    def fileMenu(self, file: str) -> QMenu:
         menu = QMenu(self)
+        if (Path(file), "check") in self._fileEntries:  # not opened: can be repaired
+            menu.addAction("Repair in AAS Manager",
+                           lambda: self.repairRequested.emit(file))
         menu.addAction("Copy the list", lambda: self.copyFileCheck(Path(file)))
         menu.addAction("Open the file in its app", lambda: QDesktopServices.openUrl(
             QUrl.fromLocalFile(file)))
         menu.addAction("Remove from the list", lambda: self.removeFileCheck(Path(file)))
-        menu.exec(self.resultsView.viewport().mapToGlobal(point))
+        return menu
 
     @staticmethod
     def _emitHit(index: QModelIndex, signal) -> None:
