@@ -346,6 +346,8 @@ class StandardInputWidget(QWidget):
 
     def __init__(self, attrType, parent=None, objVal=None, optional=False, useValidators=True, **kwargs):
         super(StandardInputWidget, self).__init__(parent)
+        self.rule = None  # schema rule of a text field, see setRule
+        self.invalid = False
         self.objType = attrType
         self.optional = optional
         self.useValidators = useValidators
@@ -358,6 +360,22 @@ class StandardInputWidget(QWidget):
         widgetLayout.setContentsMargins(1, 1, 1, 1)
         widgetLayout.addWidget(self.widget)
         self.setLayout(widgetLayout)
+
+    def setRule(self, rule) -> None:
+        """Check the text while typing: red frame and message; the dialog's OK
+        button stays disabled while a field is invalid."""
+        self.rule = rule
+        self.widget.textChanged.connect(self._checkRule)
+        self._checkRule()
+
+    def _checkRule(self) -> None:
+        message = self.rule.check(self.widget.text())
+        self.invalid = message is not None
+        self.widget.setStyleSheet("border: 1px solid #e74c3c;" if self.invalid else "")
+        self.widget.setToolTip(message if self.invalid else self.rule.description)
+        dialog = self.window()
+        if hasattr(dialog, "updateOkButton"):
+            dialog.updateOkButton()
 
     def setClosable(self, closable=True):
         if closable:

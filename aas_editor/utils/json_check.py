@@ -662,3 +662,69 @@ def _renameFix(name: str, objType: str, span: Span) -> Optional[Fix]:
     if close is None:
         return None
     return Fix(f"Rename to '{close}'", span[0], span[1], json.dumps(close))
+
+
+# Rules for text fields of the edit dialog
+
+@dataclass
+class FieldRule:
+    description: str
+    minLength: int
+    maxLength: Optional[int]
+    patterns: List[str]
+
+    def check(self, text: str) -> Optional[str]:
+        """What is wrong with the text, or None."""
+        if len(text) < self.minLength:
+            return "must not be empty"
+        if self.maxLength is not None and len(text) > self.maxLength:
+            return f"at most {self.maxLength} characters"
+        for pattern in self.patterns:
+            if not re.search(pattern, text):
+                if pattern == ID_SHORT:
+                    return ID_SHORT_RULE
+                if pattern == XML_CHARS:
+                    return "contains a character that is not allowed"
+                return "has a format that is not allowed"
+        return None
+
+
+@functools.lru_cache(maxsize=None)
+def fieldRule(definition: str, param: str) -> Optional[FieldRule]:
+    """Schema rule of a text field, by class and init parameter (id_short)."""
+    if definition not in _definitions():
+        return None
+    name = re.sub(r"_([a-z])", lambda m: m.group(1).upper(), param.strip("_"))
+    schema = _properties(definition)[0].get(name)
+    if schema is None:
+        return None
+    constraints = {"type": None, "minLength": 0, "maxLength": None, "patterns": []}
+
+    def collect(part: dict) -> bool:
+        """False for fields that are not free text (lists, objects)."""
+        if "enum" in part or "const" in part or "properties" in part:
+            return False
+        if "$ref" in part:
+            if not collect(_definitions()[part["$ref"].rsplit("/", 1)[-1]]):
+                return False
+        constraints["type"] = part.get("type", constraints["type"])
+        constraints["minLength"] = max(constraints["minLength"],
+                                       part.get("minLength", 0))
+        if "maxLength" in part:
+            constraints["maxLength"] = part["maxLength"]
+        if "pattern" in part:
+            constraints["patterns"].append(part["pattern"])
+        return all(collect(p) for p in part.get("allOf", []))
+
+    if not collect(schema) or constraints["type"] != "string":
+        return None
+    patterns = constraints["patterns"]
+    if ID_SHORT in patterns:
+        description = f"Format: {ID_SHORT_RULE}"
+    elif constraints["maxLength"]:
+        description = f"{constraints['minLength']} to {constraints['maxLength']} " \
+                      f"characters"
+    else:
+        description = ""
+    return FieldRule(description, constraints["minLength"], constraints["maxLength"],
+                     patterns)

@@ -27,6 +27,7 @@ from aas_editor.utils.util_classes import ClassesInfo, PreObject
 from aas_editor.utils.util_type import isOptional, issubtype, getTypeName, typeHintToType, isoftype, isIterable, isIterableType, getArgs
 from aas_editor.utils.util import isValOk4Typehint
 from aas_editor.widgets.editWidgets import StandardInputWidget
+from aas_editor.utils.json_check import fieldRule
 from aas_editor.widgets.messsageBoxes import ErrorMessageBox
 
 
@@ -132,6 +133,10 @@ class ObjGroupBox(GroupBox):
         print(f"Getting widget for param: {param} of type: {paramTypeHint}")
         widget = InputWidgetUtil.getInputWidget(paramTypeHint, objVal=val, **kwargs)
         self.paramWidgets[param] = widget
+        if isinstance(widget, StandardInputWidget) and issubtype(widget.objType, str):
+            rule = fieldRule(getattr(self.objTypeHint, "__name__", ""), param)
+            if rule is not None:
+                widget.setRule(rule)
 
         if widget.optional and isinstance(widget, (GroupBox, StandardInputWidget)):
             widget.setClosable(True)

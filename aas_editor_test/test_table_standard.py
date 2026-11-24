@@ -204,3 +204,37 @@ class TestTooltipOfMissingColumn:
                                 column_name="no_such_attribute")
         assert not tooltip.isValid()  # no tooltip
         assert caplog.records == []
+
+
+class TestDialogFieldCheck:
+    @pytest.fixture
+    def dialog(self, qapp):
+        from basyx.aas import model
+
+        from aas_editor.dialogs import EditObjDialog
+
+        # As when editing: all fields, filled from the object
+        prop = model.Property("Phone", model.datatypes.String, category="PARAMETER")
+        dialog = EditObjDialog(model.Property, None, rmDefParams=False, objVal=prop)
+        dialog.show()
+        qapp.processEvents()  # its queued adjustSize must run while it exists
+        yield dialog
+        dialog.reject()
+        qapp.processEvents()
+
+    def field(self, dialog, param: str):
+        """The field's line edit; the form may sit in a type chooser."""
+        from aas_editor.widgets.groupBoxes import ObjGroupBox
+
+        form = next(box for box in dialog.findChildren(ObjGroupBox)
+                    if param in box.paramWidgets)
+        return form.paramWidgets[param].widget
+
+    def test_invalid_text_blocks_ok(self, dialog) -> None:
+        idShort = self.field(dialog, "id_short")
+        idShort.setText("1bad")
+        assert not dialog.buttonOk.isEnabled()
+        assert "letter" in idShort.toolTip()
+        idShort.setText("Good")
+        assert dialog.buttonOk.isEnabled()
+        assert "letter" in idShort.toolTip()  # the rule stays as help

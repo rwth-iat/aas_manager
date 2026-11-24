@@ -237,3 +237,33 @@ class TestFixes:
                     "submodelElements": [{"idShort": "p", "modelType": "Property"}]}
         new = fixed(submodel)
         assert json.loads(new)["submodelElements"][0]["valueType"] == "xs:string"
+
+
+class TestFieldRule:
+    def test_id_short(self) -> None:
+        from aas_editor.utils.json_check import fieldRule
+
+        rule = fieldRule("Property", "id_short")
+        assert rule.check("Phone") is None
+        assert "letter" in rule.check("1bad")
+        assert rule.check("") == "must not be empty"
+        assert "letter" in rule.description
+
+    def test_length_limit(self) -> None:
+        from aas_editor.utils.json_check import fieldRule
+
+        rule = fieldRule("Property", "category")
+        assert rule.check("x" * 128) is None
+        assert rule.check("x" * 129) == "at most 128 characters"
+
+    def test_not_allowed_characters(self) -> None:
+        from aas_editor.utils.json_check import fieldRule
+
+        assert "not allowed" in fieldRule("Submodel", "id").check("urn:\x01x")
+
+    def test_no_rule_for_unknown_or_non_text_fields(self) -> None:
+        from aas_editor.utils.json_check import fieldRule
+
+        assert fieldRule("Property", "no_such_field") is None
+        assert fieldRule("NoSuchType", "id_short") is None
+        assert fieldRule("Property", "value_type") is None  # a list, not text
