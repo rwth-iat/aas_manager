@@ -11,7 +11,7 @@
 import html
 import io
 import re
-from typing import Iterable, List, Optional
+from typing import List, Optional
 
 from basyx.aas import model
 from PyQt6.QtCore import QModelIndex, QUrl
@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import QTextBrowser, QWidget
 
 from aas_editor.settings.app_settings import OBJECT_ROLE, PACKAGE_ROLE
 from aas_editor.views import ItemView, registerView
+from aas_editor.views.elements import child, elements, text
 
 SEMANTIC_IDS = {
     "https://admin-shell.io/idta/nameplate/3/0/Nameplate",
@@ -81,7 +82,7 @@ class NameplateView(ItemView):
 
     def showItem(self, index: QModelIndex) -> None:
         nameplate = index.data(OBJECT_ROLE)
-        logoFile = _child(nameplate, "CompanyLogo")
+        logoFile = child(nameplate, "CompanyLogo")
         self.widget.logo = _logo(index.data(PACKAGE_ROLE), logoFile)
         self.widget.setHtml(_cardHtml(nameplate, hasLogo=not self.widget.logo.isNull()))
 
@@ -90,12 +91,12 @@ def _cardHtml(nameplate: model.Submodel, hasLogo: bool) -> str:
     parts = []
     if hasLogo:
         parts.append(f"<p><img src='{LOGO_URL.toString()}' height='56'></p>")
-    parts.append(f"<h2>{_esc(_text(_child(nameplate, 'ManufacturerName')))}</h2>")
-    designation = _text(_child(nameplate, "ManufacturerProductDesignation"))
+    parts.append(f"<h2>{_esc(text(child(nameplate, 'ManufacturerName')))}</h2>")
+    designation = text(child(nameplate, "ManufacturerProductDesignation"))
     if designation:
         parts.append(f"<p>{_esc(designation)}</p>")
 
-    rows = [(label, _text(_child(nameplate, idShort)))
+    rows = [(label, text(child(nameplate, idShort)))
             for label, idShort in PRODUCT_FIELDS]
     rows = [(label, value) for label, value in rows if value]
     if rows:
@@ -105,13 +106,13 @@ def _cardHtml(nameplate: model.Submodel, hasLogo: bool) -> str:
                   f"<td>{_valueHtml(value)}</td></tr>" for label, value in rows]
         parts.append("</table>")
 
-    address = _child(nameplate, "AddressInformation") or _child(nameplate, "Address")
+    address = child(nameplate, "AddressInformation") or child(nameplate, "Address")
     lines = _addressLines(address) if address is not None else []
     if lines:
         addressHtml = "<br>".join(_esc(line) for line in lines)
         parts.append(f"<h3>Address</h3><p>{addressHtml}</p>")
 
-    markings = [_markingText(m) for m in _elements(_child(nameplate, "Markings"))]
+    markings = [_markingText(m) for m in elements(child(nameplate, "Markings"))]
     markings = [m for m in markings if m]
     if markings:
         parts.append("<h3>Markings</h3><ul>")
@@ -124,8 +125,8 @@ def _addressLines(address) -> List[str]:
     def get(*path: str) -> str:
         element = address
         for idShort in path:
-            element = _child(element, idShort)
-        return _text(element)
+            element = child(element, idShort)
+        return text(element)
 
     cityLine = f"{get('Zipcode')} {get('CityTown')}".strip()
     lines = [get("Street"), cityLine, get("StateCounty"), get("NationalCode")]
@@ -137,35 +138,7 @@ def _addressLines(address) -> List[str]:
 def _markingText(marking) -> str:
     names = ("MarkingName", "DesignationOfCertificateOrApproval",
              "MarkingAdditionalText")
-    return " · ".join(t for t in (_text(_child(marking, n)) for n in names) if t)
-
-
-def _elements(container) -> Iterable:
-    if container is None:
-        return ()
-    if isinstance(container, model.Submodel):
-        return container.submodel_element
-    value = getattr(container, "value", None)
-    return value if isinstance(value, Iterable) and not isinstance(value, str) else ()
-
-
-def _child(container, idShort: str):
-    """Element by idShort, ignoring case: templates and files differ in case."""
-    wanted = idShort.lower()
-    return next((e for e in _elements(container)
-                 if (getattr(e, "id_short", None) or "").lower() == wanted), None)
-
-
-def _text(element) -> str:
-    if isinstance(element, model.MultiLanguageProperty):
-        texts = element.value or {}
-        return texts.get("en") or next(iter(texts.values()), "")
-    if isinstance(element, model.Range):
-        bounds = [str(b) for b in (element.min, element.max) if b is not None]
-        return " – ".join(bounds)
-    if isinstance(element, (model.Property, model.File)):
-        return "" if element.value is None else str(element.value)
-    return ""
+    return " · ".join(t for t in (text(child(marking, n)) for n in names) if t)
 
 
 def _valueHtml(value: str) -> str:

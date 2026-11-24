@@ -67,4 +67,4 @@ def specificViews(obj) -> List[Type[ItemView]]:
 
 
 # Built-in views register themselves on import, like plugins
-from aas_editor.views import nameplate  # noqa: E402,F401
+from aas_editor.views import documentation, nameplate  # noqa: E402,F401

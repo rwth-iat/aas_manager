@@ -1,0 +1,125 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from aas_editor_test.test_nameplate_view import mlp, prop, semanticId
+
+EXAMPLE = Path(__file__).parent.parent / "aas_editor" / "submodel_templates" / \
+    "Handover Documentation" / "2" / "0" / \
+    "IDTA 02004-2-0_Example_HandoverDocumentation.aasx"
+V2 = "0173-1#01-AHF578#003"
+V1 = "http://admin-shell.io/vdi/2770/1/0/Documentation"
+
+
+@pytest.fixture
+def example(qapp):
+    from aas_editor.package import Package
+
+    # Its Languages lists lack a value type: the app reads such files failsafe too
+    pack = Package(EXAMPLE, failsafe=True)
+    [submodel] = pack.submodels
+    return pack, submodel
+
+
+def openView(pack, submodel):
+    from aas_editor.views.documentation import DocumentationView
+    from aas_editor_test.test_performance import newPackTreeView
+
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    view = DocumentationView(None)
+    view.keep = tree
+    view.showItem(tree.indexOfObjects((pack, submodel)))
+    return view
+
+
+def rows(view, column: int = 0):
+    table = view.documents
+    return [table.topLevelItem(i).text(column)
+            for i in range(table.topLevelItemCount())]
+
+
+def select(view, row: int) -> None:
+    view.documents.setCurrentItem(view.documents.topLevelItem(row))
+
+
+def test_matches_documentation_versions(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.views.documentation import DocumentationView
+
+    def submodel(semId: str):
+        return model.Submodel("urn:x", semantic_id=semanticId(semId))
+
+    assert DocumentationView.match(submodel(V2)) == 100
+    assert DocumentationView.match(submodel(V1)) == 100
+    assert DocumentationView.match(submodel("0173-1#01-AHF578#001")) == 100
+    assert DocumentationView.match(submodel("0173-1#01-AHF578#009")) == 50
+    assert DocumentationView.match(
+        submodel("https://admin-shell.io/idta/nameplate/3/0/Nameplate")) == 0
+
+
+def test_lists_one_row_per_document_version(example) -> None:
+    view = openView(*example)
+    assert rows(view) == ["Datasheet 123-ABC-456 (en)", "Datasheet 123-ABC-456 (de)",
+                          "Datasheet 123-ABC-456 (en, de, fr)",
+                          "CAD model (STEP)", "CAD model (STEP)"]
+    assert rows(view, 1)[0] == "02-01 Technical specification"
+    assert rows(view, 2)[0] == "1.0"
+    assert rows(view, 3)[0] == "released"
+
+
+def test_pdf_in_package_is_previewed(example) -> None:
+    view = openView(*example)
+    select(view, 0)
+    assert view.preview == ("content", "/aasx/files/datasheet_en.pdf")
+    assert view.openBtn.isEnabled()
+
+
+def test_file_without_preview_can_be_opened(example, monkeypatch) -> None:
+    from PyQt6.QtGui import QDesktopServices
+
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url))
+    pack, _ = example
+    view = openView(*example)
+    select(view, 3)  # STEP file in the package
+    assert view.preview[0] == "message"
+    view.openBtn.click()
+    [url] = opened
+    file = Path(url.toLocalFile())
+    assert file.suffix == ".step"
+    expected = pack.fileStore.get_sha256("/aasx/files/3dmodel.step")
+    assert hashlib.sha256(file.read_bytes()).digest() == expected
+
+
+def test_web_file_is_a_link_not_loaded(example) -> None:
+    view = openView(*example)
+    select(view, 4)
+    assert view.preview == ("link", "https://files.aasexample.com/path/cadmodel.step")
+    assert "href" in view.message.text()
+
+
+def test_v1_documents(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    version = model.SubmodelElementCollection("DocumentVersion01", value=[
+        prop("Language", "de"), mlp("Title", "Betriebsanleitung"),
+        prop("DocumentVersionId", "A"),
+        model.File("DigitalFile", "application/pdf", value="/aasx/manual.pdf")])
+    document = model.SubmodelElementCollection("Document01", value=[version])
+    submodel = model.Submodel("urn:doc1", id_short="Documentation",
+                              semantic_id=semanticId(V1), submodel_element=[document])
+    pack = Package()
+    pack.add(submodel)
+    view = openView(pack, submodel)
+    assert rows(view) == ["Betriebsanleitung"]
+    assert rows(view, 2) == ["A"]
+    assert rows(view, 4) == ["de"]
+    select(view, 0)
+    assert view.preview[0] == "message"  # the PDF is not in this package
