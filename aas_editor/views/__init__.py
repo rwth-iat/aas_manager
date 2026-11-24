@@ -64,3 +64,7 @@ def specificViews(obj) -> List[Type[ItemView]]:
     """Views for obj, best match first."""
     scored = [(view.match(obj), view) for view in SPECIFIC_VIEWS]
     return [view for score, view in sorted(scored, key=lambda s: -s[0]) if score > 0]
+
+
+# Built-in views register themselves on import, like plugins
+from aas_editor.views import nameplate  # noqa: E402,F401
