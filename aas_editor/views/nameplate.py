@@ -8,18 +8,17 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Digital Nameplate (IDTA 02006, ZVEI v1/v2): the submodel as a read-only card."""
-import html
-import io
 import re
 from typing import List, Optional
 
 from basyx.aas import model
-from PyQt6.QtCore import QModelIndex, QUrl
-from PyQt6.QtGui import QImage, QTextDocument
-from PyQt6.QtWidgets import QTextBrowser, QWidget
+from PyQt6.QtCore import QModelIndex
+from PyQt6.QtGui import QImage
+from PyQt6.QtWidgets import QWidget
 
 from aas_editor.settings.app_settings import OBJECT_ROLE, PACKAGE_ROLE
 from aas_editor.views import ItemView, registerView
+from aas_editor.views.card import Card, esc, packageImage, valueHtml
 from aas_editor.views.elements import child, elements, text
 
 SEMANTIC_IDS = {
@@ -44,20 +43,7 @@ PRODUCT_FIELDS = [
     ("Product URI", "URIOfTheProduct"),
     ("Facility", "UniqueFacilityIdentifier"),
 ]
-LOGO_URL = QUrl("nameplate-logo")
-
-
-class _Card(QTextBrowser):
-    """Read-only rich text; serves the company logo as an image resource."""
-
-    def __init__(self, parent: Optional[QWidget]):
-        super().__init__(parent, openExternalLinks=True)
-        self.logo = QImage()
-
-    def loadResource(self, type: int, url: QUrl):
-        if url == LOGO_URL:
-            return self.logo
-        return super().loadResource(type, url)
+LOGO = "nameplate-logo"
 
 
 @registerView
@@ -74,27 +60,28 @@ class NameplateView(ItemView):
         return 50 if any(OTHER_VERSION.search(v) for v in values) else 0
 
     def createWidget(self, parent: Optional[QWidget]) -> QWidget:
-        return _Card(parent)
+        return Card(parent)
 
     @property
     def logo(self) -> QImage:
-        return self.widget.logo
+        return self.widget.images.get(LOGO, QImage())
 
     def showItem(self, index: QModelIndex) -> None:
         nameplate = index.data(OBJECT_ROLE)
         logoFile = child(nameplate, "CompanyLogo")
-        self.widget.logo = _logo(index.data(PACKAGE_ROLE), logoFile)
-        self.widget.setHtml(_cardHtml(nameplate, hasLogo=not self.widget.logo.isNull()))
+        path = logoFile.value if isinstance(logoFile, model.File) else None
+        self.widget.images = {LOGO: packageImage(index.data(PACKAGE_ROLE), path)}
+        self.widget.setHtml(_cardHtml(nameplate, hasLogo=not self.logo.isNull()))
 
 
 def _cardHtml(nameplate: model.Submodel, hasLogo: bool) -> str:
     parts = []
     if hasLogo:
-        parts.append(f"<p><img src='{LOGO_URL.toString()}' height='56'></p>")
-    parts.append(f"<h2>{_esc(text(child(nameplate, 'ManufacturerName')))}</h2>")
+        parts.append(f"<p><img src='{LOGO}' height='56'></p>")
+    parts.append(f"<h2>{esc(text(child(nameplate, 'ManufacturerName')))}</h2>")
     designation = text(child(nameplate, "ManufacturerProductDesignation"))
     if designation:
-        parts.append(f"<p>{_esc(designation)}</p>")
+        parts.append(f"<p>{esc(designation)}</p>")
 
     rows = [(label, text(child(nameplate, idShort)))
             for label, idShort in PRODUCT_FIELDS]
@@ -102,21 +89,21 @@ def _cardHtml(nameplate: model.Submodel, hasLogo: bool) -> str:
     if rows:
         parts.append("<h3>Product</h3><table cellpadding='2'>")
         labelStyle = "padding-right: 16px; opacity: 0.7"
-        parts += [f"<tr><td style='{labelStyle}'>{_esc(label)}</td>"
-                  f"<td>{_valueHtml(value)}</td></tr>" for label, value in rows]
+        parts += [f"<tr><td style='{labelStyle}'>{esc(label)}</td>"
+                  f"<td>{valueHtml(value)}</td></tr>" for label, value in rows]
         parts.append("</table>")
 
     address = child(nameplate, "AddressInformation") or child(nameplate, "Address")
     lines = _addressLines(address) if address is not None else []
     if lines:
-        addressHtml = "<br>".join(_esc(line) for line in lines)
+        addressHtml = "<br>".join(esc(line) for line in lines)
         parts.append(f"<h3>Address</h3><p>{addressHtml}</p>")
 
     markings = [_markingText(m) for m in elements(child(nameplate, "Markings"))]
     markings = [m for m in markings if m]
     if markings:
         parts.append("<h3>Markings</h3><ul>")
-        parts += [f"<li>{_esc(m)}</li>" for m in markings]
+        parts += [f"<li>{esc(m)}</li>" for m in markings]
         parts.append("</ul>")
     return "".join(parts)
 
@@ -139,25 +126,3 @@ def _markingText(marking) -> str:
     names = ("MarkingName", "DesignationOfCertificateOrApproval",
              "MarkingAdditionalText")
     return " · ".join(t for t in (text(child(marking, n)) for n in names) if t)
-
-
-def _valueHtml(value: str) -> str:
-    if value.startswith(("http://", "https://")):
-        return f"<a href='{_esc(value)}'>{_esc(value)}</a>"
-    return _esc(value)
-
-
-def _esc(text: str) -> str:
-    return html.escape(text, quote=True)
-
-
-def _logo(pack, logoFile) -> QImage:
-    """The company logo from the package's supplementary files, if there."""
-    if pack is None or not isinstance(logoFile, model.File) or not logoFile.value:
-        return QImage()
-    data = io.BytesIO()
-    try:
-        pack.fileStore.write_file(logoFile.value, data)
-    except KeyError:  # path not in the package, e.g. an external URL
-        return QImage()
-    return QImage.fromData(data.getvalue())
