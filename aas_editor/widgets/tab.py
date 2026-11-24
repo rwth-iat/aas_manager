@@ -215,8 +215,7 @@ class ItemPane(QWidget):
         pane.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         pane.resize(800, 500)
         # The main window's Find does not reach this window
-        pane.findShortcut = QShortcut(SC_SEARCH, pane,
-                                      activated=pane.searchBar.showFocused)
+        pane.findShortcut = QShortcut(SC_SEARCH, pane, activated=pane.find)
         cls.openedWindows.append(pane)
         pane.destroyed.connect(lambda: cls.openedWindows.remove(pane))
         pane.show()
@@ -276,6 +275,16 @@ class ItemPane(QWidget):
         self.nextItems = [i for i in self.nextItems if i.isValid()]
         if not self.packItem.isValid() and self.pathBar.segments:
             self.openEmptyItem()
+
+    def canFind(self) -> bool:
+        return self.viewTabs.currentWidget() in (self.detailPage, self.jsonPage)
+
+    def find(self) -> None:
+        """Ctrl+F: the search bar of the Detail tab or the JSON tab's find bar."""
+        if self.viewTabs.currentWidget() is self.jsonPage:
+            self.jsonView.showFind()
+        elif self.viewTabs.currentWidget() is self.detailPage:
+            self.searchBar.showFocused()
 
     # JSON tab
 

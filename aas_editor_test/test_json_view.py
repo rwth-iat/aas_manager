@@ -157,3 +157,101 @@ def test_failed_replace_keeps_changes_unapplied(pane, pack) -> None:  # noqa: F8
     assert not view.apply()
     assert view.isDirty() and view.applyBtn.isEnabled()
     assert view.errorLabel.text() == "Could not replace"
+
+
+class TestFindReplace:
+    @pytest.fixture
+    def view(self, qapp):
+        from aas_editor.widgets.json_view import JsonView
+
+        view = JsonView()
+        view.editor.setText('{\n  "idShort": "Phone",\n  "value": "+49 241",\n'
+                            '  "note": "phone number"\n}')
+        view.showFind()
+        return view
+
+    def find(self, view, pattern: str) -> None:
+        view.findLine.setText(pattern)
+
+    def test_counts_and_selects_matches(self, view) -> None:
+        self.find(view, "phone")
+        assert view.findCount.text() == "1 of 2"
+        assert view.editor.selectedText() == "Phone"
+        view.findNext()
+        assert view.findCount.text() == "2 of 2"
+        assert view.editor.selectedText() == "phone"
+        view.findNext()  # wraps around
+        assert view.findCount.text() == "1 of 2"
+        view.findPrevious()
+        assert view.findCount.text() == "2 of 2"
+
+    def test_match_case_and_no_results(self, view) -> None:
+        view.caseBtn.setChecked(True)
+        self.find(view, "phone")
+        assert view.findCount.text() == "1 of 1"
+        self.find(view, "fax")
+        assert view.findCount.text() == "No results"
+
+    def test_replace_current_then_next(self, view) -> None:
+        self.find(view, "phone")
+        view.replaceLine.setText("Tel")
+        view.replaceCurrent()
+        assert '"idShort": "Tel"' in view.editor.text()
+        assert '"phone number"' in view.editor.text()
+        assert view.findCount.text() == "1 of 1"
+        assert view.editor.selectedText() == "phone"
+        assert view.applyBtn.isEnabled()  # replaced text still needs Apply
+
+    def test_replace_all_is_one_undo_step(self, view) -> None:
+        original = view.editor.text()
+        self.find(view, "phone")
+        view.replaceLine.setText("Tel")
+        view.replaceAll()
+        assert view.editor.text().count("Tel") == 2
+        assert view.findCount.text() == "No results"
+        view.editor.undo()
+        assert view.editor.text() == original
+
+    def test_regex_with_groups(self, view) -> None:
+        view.regexBtn.setChecked(True)
+        self.find(view, r'"\+(\d+) (\d+)"')
+        view.replaceLine.setText(r'"00\1-\2"')
+        view.replaceAll()
+        assert '"value": "0049-241"' in view.editor.text()
+
+    def test_invalid_regex_shows_error(self, view) -> None:
+        view.regexBtn.setChecked(True)
+        self.find(view, "(")
+        assert view.findCount.text() == "Invalid regex"
+
+    def test_escape_closes(self, qapp, view) -> None:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+
+        QTest.keyClick(view.findLine, Qt.Key.Key_Escape)
+        assert view.findBar.isHidden()
+
+    def test_enter_next_and_shift_enter_previous(self, qapp, view) -> None:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+
+        self.find(view, "phone")
+        QTest.keyClick(view.findLine, Qt.Key.Key_Return)
+        assert view.findCount.text() == "2 of 2"
+        QTest.keyClick(view.findLine, Qt.Key.Key_Return,
+                       Qt.KeyboardModifier.ShiftModifier)
+        assert view.findCount.text() == "1 of 2"
+
+
+def test_non_ascii_text_shown_as_is_and_found(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.widgets.json_view import JsonView
+
+    view = JsonView()
+    view.showObject(model.Property("Temp", model.datatypes.String,
+                                   value="„Größe“ 5 °C"))
+    assert "„Größe“ 5 °C" in view.editor.text()
+    view.showFind()
+    view.findLine.setText("°C")
+    assert view.editor.selectedText() == "°C"  # selection counts bytes, not characters

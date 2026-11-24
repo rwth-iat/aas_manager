@@ -118,9 +118,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         """Ctrl+F: search in the item pane being worked in, else in all fields."""
         target = self._lastSearchTarget
         pane = self.itemPane
-        if target is pane.searchBar and pane.viewTabs.currentWidget() is not pane.detailPage:
-            target = self.deepSearchPanel  # the item pane shows another view
-        if target is self.deepSearchPanel:
+        if target is pane.searchBar and pane.canFind():
+            pane.find()
+            return
+        if target is self.deepSearchPanel or target is pane.searchBar:
             self.showDeepSearch()
         else:
             target.showFocused()
