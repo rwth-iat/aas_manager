@@ -303,8 +303,6 @@ class BasicTreeView(QTreeView):
 
 class TreeView(BasicTreeView):
     openInCurrTabClicked = pyqtSignal(QModelIndex)
-    openInNewTabClicked = pyqtSignal(QModelIndex)
-    openInBgTabClicked = pyqtSignal(QModelIndex)
     openInNewWindowClicked = pyqtSignal(QModelIndex)
 
     treeClipboard = TreeClipboard()
@@ -453,24 +451,15 @@ class TreeView(BasicTreeView):
                                     triggered=lambda: self.expandAll())
         self.addAction(self.expandAllAct)
 
-        self.openInCurrTabAct = QAction("Open in current ta&b", self,
-                                        statusTip="Open selected item in current tab",
+        self.openInCurrTabAct = QAction("&Open", self,
+                                        statusTip="Open selected item",
                                         enabled=False)
-
-        self.openInNewTabAct = QAction("Open in new &tab", self,
-                                       statusTip="Open selected item in new tab",
-                                       enabled=False)
-
-        self.openInBackgroundAct = QAction("Open in &background tab", self,
-                                           statusTip="Open selected item in background tab",
-                                           enabled=False)
 
         self.openInNewWindowAct = QAction("Open in new window", self,
                                           statusTip="Open selected item in new window",
                                           enabled=False)
 
-        self.openInActs = [self.openInCurrTabAct, self.openInNewTabAct, self.openInBackgroundAct,
-                           self.openInNewWindowAct]
+        self.openInActs = [self.openInCurrTabAct, self.openInNewWindowAct]
 
         self.zoomInAct = QAction(ZOOM_IN_ICON, "Zoom in", self,
                                  shortcut=SC_ZOOM_IN,

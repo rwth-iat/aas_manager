@@ -395,10 +395,6 @@ class PackTreeView(TreeView):
 
         self.openInCurrTabAct.triggered.connect(
             lambda: self.openInCurrTabClicked.emit(self.currentIndex()))
-        self.openInNewTabAct.triggered.connect(
-            lambda: self.openInNewTabClicked.emit(self.currentIndex()))
-        self.openInBackgroundAct.triggered.connect(
-            lambda: self.openInBgTabClicked.emit(self.currentIndex()))
         self.openInNewWindowAct.triggered.connect(
             lambda: self.openInNewWindowClicked.emit(self.currentIndex()))
 

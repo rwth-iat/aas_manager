@@ -25,7 +25,7 @@ from aas_editor.models import PacksTable, StandardTable, PackTreeViewItem
 from aas_editor.settings import EXTENDED_COLUMNS_IN_PACK_TABLE, APP_LOGO
 from aas_editor.settings.app_settings import TOOLBARS_HEIGHT, AppSettings, \
     DEFAULT_COLUMNS_IN_PACKS_TABLE, WINDOW_TITLE, PACKAGE_ROLE
-from aas_editor.widgets import ToolBar, TabWidget
+from aas_editor.widgets import ToolBar, ItemPane
 from aas_editor.treeviews.treeview_pack import PackTreeView
 from aas_editor.widgets.deep_search_panel import DeepSearchPanel
 
@@ -73,7 +73,7 @@ class Ui_MainWindow(object):
         self.splitterTabWidgets.setFrameShape(QFrame.Shape.StyledPanel)
         self.subVerticalLayout.addWidget(self.splitterTabWidgets)
 
-        self.mainTabWidget = TabWidget(self.splitterTabWidgets, unclosable=True)
+        self.itemPane = ItemPane(parent=self.splitterTabWidgets)
         self.gridLayout.addWidget(self.splitter, 1, 0, 1, 1)
         MainWindow.setCentralWidget(self.centralwidget)
 

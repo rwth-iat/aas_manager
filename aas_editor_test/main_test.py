@@ -16,13 +16,13 @@ from unittest import TestCase
 import pytest
 pytest.importorskip('PyQt6.QtWebEngineCore', reason='PyQt6.QtWebEngineCore not available')
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QPersistentModelIndex, QTimer
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from aas_editor.editorApp import EditorApp
 from aas_editor.settings.app_settings import NAME_ROLE
 from aas_editor.treeviews.treeview_pack import PackTreeView
-from aas_editor.widgets import TabWithTreeView
+from aas_editor.widgets import ItemPane
 
 AASX_FILE = Path(__file__).parent / "aas_files" / "TestPackage.aasx"
 
@@ -43,11 +43,12 @@ class TestUi(TestCase):
 
         self.packTreeView: PackTreeView = self.window.mainTreeView
         self.packTreeView.expandAll()
-        self.tab1: TabWithTreeView = self.window.mainTabWidget.widget(0)
+        self.tab1: ItemPane = self.window.itemPane
         self.attrsTreeView = self.tab1.attrsTreeView
 
         self.itemsGenerator = self.packTreeView.model().iterItems()
         self.attrsGenerator = None
+        self.attrPos = 0  # items taken from attrsGenerator
 
         self.timer = QTimer()
         self.timer.setInterval(0)
@@ -77,25 +78,21 @@ class TestUi(TestCase):
     def _testLinks(self):
         currIndex = self.attrsTreeView.currentIndex()
         print(currIndex.data(NAME_ROLE))
-        self.assertTrue(self.window.mainTabWidget.count() <= 2)
         try:
             try:
-                if self.window.mainTabWidget.currentIndex() == 1:
-                    # Tab of link item is opened
-                    self.assertTrue(self.packTreeView.currentIndex().isValid())
-                    self.assertNotEqual(self.currIterPackIndex.data(NAME_ROLE),
-                                        self.packTreeView.currentIndex().data(NAME_ROLE))
-                    self.window.mainTabWidget.removeTab(1)
-                    return
-                elif self.attrsTreeView.openInNewTabAct.isEnabled():
-                    self.currIterPackIndex = self.packTreeView.currentIndex()
-                    # Open link item in new tab
-                    self.attrsTreeView.openInNewTabAct.trigger()
-                    self._nextItemInRightTree()
-                    return
-                else:
-                    self._nextItemInRightTree()
-                    return
+                if self.attrsTreeView.openInCurrTabAct.isEnabled():
+                    # A link opens its target in the same pane; Back returns
+                    before = QPersistentModelIndex(self.tab1.packItem)
+                    self.attrsTreeView.openInCurrTabAct.trigger()
+                    self.assertTrue(self.tab1.packItem.isValid())
+                    self.assertNotEqual(self.tab1.packItem, before)
+                    self.tab1.backAct.trigger()
+                    self.assertEqual(self.tab1.packItem, before)
+                    # The pane rebuilt its tree: continue after the link
+                    self.attrsGenerator = self.attrsTreeView.model().iterItems()
+                    for _ in range(self.attrPos):
+                        next(self.attrsGenerator)
+                self._nextItemInRightTree()
             except StopIteration as e:
                 print(e)
                 self._nextItemInLeftTree()
@@ -151,9 +148,11 @@ class TestUi(TestCase):
         print(pack_index.data(NAME_ROLE))
         self.packTreeView.setCurrentIndex(pack_index)
         self.attrsGenerator = self.attrsTreeView.model().iterItems()
+        self.attrPos = 0
 
     def _nextItemInRightTree(self):
         if not self.attrsGenerator:
             raise StopIteration("Generator is empty")
         attrIndex = next(self.attrsGenerator)
+        self.attrPos += 1
         self.attrsTreeView.setCurrentIndex(attrIndex)

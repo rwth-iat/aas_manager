@@ -34,7 +34,7 @@ from aas_editor.utils.util import toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
 from aas_editor.settings.shortcuts import SC_SEARCH, SC_SEARCH_ALL_FIELDS
 from aas_editor.widgets.search import searchBarAround
-from PyQt6 import sip
+from aas_editor.widgets.tab import ItemPane
 from aas_editor.treeviews.base import HeaderView
 
 
@@ -45,11 +45,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.loadThemes()
 
         widgets.groupBoxes.ModelReferenceGroupBox.CHOOSE_FRM_VIEW = self.mainTreeView
-        welcomeTabKwargs = self.mainTabWidget.tabClsKwargs if self.mainTabWidget.tabClsKwargs else {}
-        welcomeTab = self.mainTabWidget.addTab(self.mainTabWidget.tabCls(parent=self.mainTabWidget, **welcomeTabKwargs),
-                                               "Welcome")
 
-        # Ctrl+F: Search tab, or the search bar of the item tab worked in last
+        # Ctrl+F: Search tab, or the item pane's search bar if worked in last
         self._lastSearchTarget = self.deepSearchPanel
         QApplication.instance().focusChanged.connect(self._rememberSearchTarget)
 
@@ -95,7 +92,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         """Click on a result: show the object in the tab, stay in Search."""
         index = self._searchResultIndex(objects)
         if index.isValid():
-            self.mainTabWidget.openItem(index)
+            self.itemPane.openItem(index)
 
     def goToSearchResult(self, objects: tuple, field: tuple) -> None:
         """Double click or Enter on a result: select the object in Files."""
@@ -106,7 +103,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.mainTreeView.setCurrentIndex(index)
         self.mainTreeView.scrollTo(index)
         self.mainTreeView.setFocus()
-        self.mainTabWidget.openItem(index)
+        self.itemPane.openItem(index)
 
     def showDeepSearch(self) -> None:
         self.leftTabWidget.setCurrentWidget(self.deepSearchPanel)
@@ -118,15 +115,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             self._lastSearchTarget = target
 
     def find(self) -> None:
-        """Ctrl+F: search in the item tab being worked in, else in all fields."""
+        """Ctrl+F: search in the item pane being worked in, else in all fields."""
         target = self._lastSearchTarget
-        if target is not self.deepSearchPanel:
-            if sip.isdeleted(target) or target.window() is not self:
-                target = self.deepSearchPanel  # its tab was closed
-            elif target.parentWidget().isHidden():
-                # Its tab was closed or another tab was chosen in the tab bar
-                current = self.mainTabWidget.currentWidget()
-                target = current.searchBar if current else self.deepSearchPanel
+        pane = self.itemPane
+        if target is pane.searchBar and pane.viewTabs.currentWidget() is not pane.detailPage:
+            target = self.deepSearchPanel  # the item pane shows another view
         if target is self.deepSearchPanel:
             self.showDeepSearch()
         else:
@@ -260,8 +253,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuView.addAction(self.mainTreeView.zoomInAct)
         self.menuView.addAction(self.mainTreeView.zoomOutAct)
         self.menuView.addSection("Detailed view")
-        self.menuView.addAction(self.mainTabWidget.zoomInAct)
-        self.menuView.addAction(self.mainTabWidget.zoomOutAct)
+        self.menuView.addAction(self.itemPane.attrsTreeView.zoomInAct)
+        self.menuView.addAction(self.itemPane.attrsTreeView.zoomOutAct)
 
         self.menuNavigate = QMenu("&Navigate", self.menubar)
         self.menuNavigate.addAction(self.findAct)
@@ -315,17 +308,13 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             "Toolbar Buttons", AppSettings.TOOLBAR_HIDDEN_BUTTONS))
 
     def buildHandlers(self):
-        self.mainTabWidget.currItemChanged.connect(self.onCurrTabItemChanged)
+        self.itemPane.currItemChanged.connect(self.onCurrTabItemChanged)
         self.mainTreeView.selectionModel().currentChanged.connect(self.onSelectedPackItemChanged)
         self.mainTreeView.doubleClicked.connect(self.onDoubleClicked)
 
-        self.mainTreeView.wheelClicked.connect(self.mainTabWidget.openItemInBgTab)
-        self.mainTreeView.openInBgTabClicked.connect(self.mainTabWidget.openItemInBgTab)
-        self.mainTreeView.openInNewTabClicked.connect(self.mainTabWidget.openItemInNewTab)
-        self.mainTreeView.openInCurrTabClicked.connect(self.mainTabWidget.openItem)
-        self.mainTreeView.openInNewWindowClicked.connect(self.mainTabWidget.openItemInNewWindow)
+        self.mainTreeView.openInCurrTabClicked.connect(self.itemPane.openItem)
+        self.mainTreeView.openInNewWindowClicked.connect(ItemPane.openItemInNewWindow)
 
-        self.packTreeModel.rowsRemoved.connect(self.mainTabWidget.removePackTab)
         for signal in (self.packTreeModel.dataChanged, self.packTreeModel.rowsInserted,
                        self.packTreeModel.rowsRemoved):
             signal.connect(self.deepSearchPanel.markOutdated)
@@ -339,11 +328,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def onSelectedPackItemChanged(self, item: QModelIndex):
         if self.mainTreeView.autoScrollToSrcAct.isChecked():
-            self.mainTabWidget.openItem(item)
+            self.itemPane.openItem(item)
 
     def onDoubleClicked(self, item: QModelIndex):
         if not self.mainTreeView.autoScrollToSrcAct.isChecked():
-            self.mainTabWidget.openItemInNewTab(item)
+            self.itemPane.openItem(item)
 
     def toggleThemeSlot(self):
         action = self.sender()
@@ -506,7 +495,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         packTreeViewHeader.initMenu()
         tabTreeViewHeaderState = AppSettings.TABTREEVIEW_HEADER_STATE.value()
         if tabTreeViewHeaderState:
-            self.mainTabWidget.currentWidget().attrsTreeView.header().restoreState(tabTreeViewHeaderState)
+            self.itemPane.attrsTreeView.header().restoreState(tabTreeViewHeaderState)
 
     def applyLastSessionTreeFontSizes(self):
         fontSizeFilesView = AppSettings.FONTSIZE_FILES_VIEW.value()
@@ -542,7 +531,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         AppSettings.FONTSIZE_DETAILED_VIEW.setValue(DetailedInfoTable.currFont.pointSize())
         AppSettings.PACKTREEVIEW_HEADER_STATE.setValue(self.mainTreeView.header().saveState())
         AppSettings.TABTREEVIEW_HEADER_STATE.setValue(
-            self.mainTabWidget.currentWidget().attrsTreeView.header().saveState())
+            self.itemPane.attrsTreeView.header().saveState())
         # AppSettings.DEFAULT_NEW_FILETYPE_FILTER.setValue(self.packTreeView.defaultNewFileType)
 
     def openHandoverDocumentationTool(self):
