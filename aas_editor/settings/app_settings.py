@@ -107,6 +107,8 @@ SETTINGS = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, IAT,
 SETTINGS_FILE = Path(SETTINGS.fileName())
 RECOVERY_DIR = SETTINGS_FILE.with_suffix("") / "recovery"
 LOG_FILE = SETTINGS_FILE.with_suffix("") / "log.log"
+# Plugins: .py files that register views, loaded at start
+PLUGINS_DIR = SETTINGS_FILE.with_suffix("") / "plugins"
 # Interval between periodic recovery writes, so a native crash loses at most this
 # window of edits.
 RECOVERY_INTERVAL_MS = 300_000

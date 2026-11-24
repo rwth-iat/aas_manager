@@ -61,6 +61,47 @@ OR
    ```
 4. Run the executable in ``dist`` folder
 
+## Plugins
+The item pane on the right shows an object in the tabs Detail, JSON and Specific.
+The Specific tab shows the best matching custom view, and plugins can add such views.
+
+A plugin is a `.py` file in the plugins folder: Help → Open Plugins Folder.
+It is loaded at start; restart AAS Manager after adding or changing one.
+Files starting with `_` are not loaded, so plugins can keep helpers in them.
+A plugin that fails is skipped; the status bar names it, and `log.log` next to the settings holds the error.
+Plugins are ordinary Python with the rights of the app: only add plugins you trust.
+
+A view class defines `match(obj)`, `createWidget(parent)` and `showItem(index)`.
+`match` returns 0 for objects the view is not for, and higher numbers for a better fit.
+Typical scores: 100 for the exact semanticId of a submodel version, 50 for another version, 10 for a generic view per object type.
+If several views match, the best is shown and the others can be chosen in the tab.
+
+Example: a view that shows a Property's value in large letters.
+```python
+from basyx.aas import model
+from PyQt6.QtWidgets import QLabel
+
+from aas_editor.settings.app_settings import OBJECT_ROLE
+from aas_editor.views import ItemView, registerView
+
+
+@registerView
+class BigValueView(ItemView):
+    name = "Big value"
+
+    @staticmethod
+    def match(obj) -> int:
+        return 10 if isinstance(obj, model.Property) else 0
+
+    def createWidget(self, parent):
+        label = QLabel(parent)
+        label.setStyleSheet("font-size: 32pt;")
+        return label
+
+    def showItem(self, index):
+        self.widget.setText(str(index.data(OBJECT_ROLE).value))
+```
+
 ## License
 GPLv3. See [LICENSE](LICENSE).
 

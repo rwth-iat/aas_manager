@@ -40,6 +40,10 @@ def main():
     # causes the application to crash during initialization.
     initialize_all_icons()
 
+    from aas_editor.settings.app_settings import PLUGINS_DIR
+    from aas_editor.views.plugins import loadPlugins
+    pluginErrors = loadPlugins(PLUGINS_DIR)
+
     from aas_editor.editorApp import EditorApp as CurrentApp
     from aas_editor.treeviews.treeview_pack import READ_POOL
 
@@ -47,6 +51,9 @@ def main():
     fileToOpen = sys.argv[1] if len(sys.argv) > 1 else None
 
     window = CurrentApp(fileToOpen)
+    if pluginErrors:
+        failed = ", ".join(file.name for file, _ in pluginErrors)
+        window.statusBar().showMessage(f"Plugins failed: {failed}. Details in the log.")
 
     def showWindow():
         window.show()

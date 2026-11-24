@@ -13,7 +13,7 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QModelIndex, QTimer
+from PyQt6.QtCore import QModelIndex, QTimer, QUrl
 from PyQt6.QtGui import *
 from PyQt6.QtWidgets import *
 
@@ -125,6 +125,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         else:
             target.showFocused()
 
+    def openPluginsFolder(self) -> None:
+        PLUGINS_DIR.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(PLUGINS_DIR)))
+
     def checkForUpdates(self, manual: bool = False) -> None:
         self._updateChecker = UpdateChecker(parent=self)
         self._updateChecker.finished.connect(
@@ -186,6 +190,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             "Search in All Fields", self, shortcut=SC_SEARCH_ALL_FIELDS,
             statusTip="Search in all fields of all objects of opened files",
             triggered=self.showDeepSearch)
+
+        self.openPluginsFolderAct = QAction(
+            "Open Plugins Folder", self,
+            statusTip="Folder for plugins (.py files with own views), loaded at start",
+            triggered=self.openPluginsFolder)
 
         self.checkForUpdatesAct = QAction("Check for Updates", self,
                                           statusTip="Check GitHub for a newer release",
@@ -270,6 +279,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuHelp.addAction(self.aboutDialogAct)
         self.menuHelp.addAction(self.reportBugAct)
         self.menuHelp.addAction(self.checkForUpdatesAct)
+        self.menuHelp.addAction(self.openPluginsFolderAct)
 
         self.menubar.addAction(self.menuFile.menuAction())
         self.menubar.addAction(self.menuView.menuAction())
