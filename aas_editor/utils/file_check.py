@@ -122,6 +122,14 @@ def _checkXml(data: bytes) -> List[FileProblem]:
             for error in schema.error_log]
 
 
+def checkXmlText(text: str) -> List[FileProblem]:
+    """Problems of AAS XML text, e.g. while it is being repaired."""
+    try:
+        return _withoutDuplicates(_checkXml(text.encode()))
+    except _OtherVersion as e:
+        return [FileProblem(None, "", str(e))]
+
+
 def _xmlLocation(document, path: str) -> str:
     """The element of an error path as 'submodels › submodel 'Nameplate' › ...'."""
     namespaces = {prefix: uri for prefix, uri in document.nsmap.items() if prefix}
@@ -191,7 +199,7 @@ def _xmlMessage(message: str) -> str:
 def _checkAasx(file: Path, result: FileCheck) -> None:
     """Check the AAS parts of an AASX package (found via its relationships)."""
     with zipfile.ZipFile(file) as package:
-        parts = _aasSpecParts(package)
+        parts = aasSpecParts(package)
         if not parts:
             result.error = "No AAS part found in the package"
             return
@@ -204,7 +212,7 @@ def _checkAasx(file: Path, result: FileCheck) -> None:
                 result.problems += _checkXml(data)
 
 
-def _aasSpecParts(package: zipfile.ZipFile) -> List[str]:
+def aasSpecParts(package: zipfile.ZipFile) -> List[str]:
     parts = []
     for rels in (n for n in package.namelist() if n.endswith(".rels")):
         folder = posixpath.dirname(posixpath.dirname(rels))  # the source part's folder

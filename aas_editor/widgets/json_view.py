@@ -7,14 +7,15 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-"""JSON tab of the item pane: the object as AAS JSON, editable."""
+"""JSON tab of the item pane: the object as AAS JSON, editable.
+With another checker and root type it edits a whole file (repair)."""
 import json
 import re
 import sys
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from basyx.aas.adapter.json import AASFromJsonDecoder, AASToJsonEncoder
-from PyQt6.Qsci import QsciScintilla
+from PyQt6.Qsci import QsciLexer, QsciScintilla
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QKeyEvent, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QListWidget, \
@@ -36,11 +37,17 @@ COMPLETION_KEYS = "Meta+Space" if sys.platform == "darwin" else "Ctrl+Space"
 class JsonView(QWidget):
     applyRequested = pyqtSignal(object)  # the parsed object, same type as shown
 
-    def __init__(self, parent: QWidget = None):
+    def __init__(self, parent: QWidget = None,
+                 checker: Callable[[str], List[Problem]] = check,
+                 rootType: Optional[str] = None, lexer: QsciLexer = None):
+        """checker: problems of the text; rootType: schema type of the text for
+        completion, else the shown object's type or the text's modelType."""
         super().__init__(parent)
         self.obj = None
+        self.checker = checker
+        self.rootType = rootType
         self._shownText = ""
-        self.editor = JSONEditor(self)
+        self.editor = JSONEditor(self, lexer)
         self.errorLabel = QLabel(self, wordWrap=True)
         self.errorLabel.setStyleSheet("color: #c0392b;")
         self.revertBtn = QPushButton("Revert", self, clicked=self.revert,
@@ -113,7 +120,7 @@ class JsonView(QWidget):
             self._located = locate(text)
         except ValueError:  # invalid JSON: check() reports it
             self._located = None
-        self._problems = check(text) if text.strip() else []
+        self._problems = self.checker(text) if text.strip() else []
         editor = self.editor
         self._clearMarks()
         for problem in self._problems:
@@ -205,6 +212,8 @@ class JsonView(QWidget):
             self.showCompletions()
 
     def _rootType(self) -> Optional[str]:
+        if self.rootType is not None:
+            return self.rootType
         if self.obj is not None:
             return type(self.obj).__name__
         match = re.search(r'"modelType"\s*:\s*"(\w+)"', self.editor.text())
@@ -417,9 +426,13 @@ class JsonView(QWidget):
 
     def showObject(self, obj) -> None:
         self.obj = obj
-        self._shownText = json.dumps(obj, cls=AASToJsonEncoder, indent=2,
-                                     ensure_ascii=False)  # „ü“, not \u201e\u00fc
-        self.editor.setText(self._shownText)
+        self.showText(json.dumps(obj, cls=AASToJsonEncoder, indent=2,
+                                 ensure_ascii=False))  # „ü“, not \u201e\u00fc
+
+    def showText(self, text: str) -> None:
+        """Show text as unchanged: edits after it make the view dirty."""
+        self._shownText = text
+        self.editor.setText(text)
         self.errorLabel.clear()
         self._updateButtons()
 
