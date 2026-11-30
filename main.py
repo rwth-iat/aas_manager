@@ -10,6 +10,7 @@
 
 import sys
 import logging
+from logging.handlers import RotatingFileHandler
 import time
 
 from PyQt6 import QtWidgets
@@ -24,9 +25,12 @@ def main():
     # Settings create Qt objects at import, so they load after QApplication
     from aas_editor.settings.app_settings import LOG_FILE
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    # Appended and rotated: the traceback of a crash must survive the restart
+    handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=1,
+                                  encoding="utf-8")
     # force: importing aas_editor.settings already logs, installing a stderr handler
-    logging.basicConfig(level=logging.INFO, filename=LOG_FILE, filemode="w",
-                        force=True, format="%(asctime)s | %(levelname)s | %(message)s")
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True,
+                        format="%(asctime)s | %(levelname)s | %(message)s")
 
     from aas_editor.splash import newSplash, splashRemainingMs
     splash = newSplash()

@@ -158,7 +158,7 @@ class StandardTable(QAbstractItemModel):
         if role == OBJECT_ROLE and hits != 0:
             res = []
             for item in self.iterItems(start):
-                logging.info("match for: %s", item.data(NAME_ROLE))
+                logging.debug("match for: %s", item.data(NAME_ROLE))
                 try:
                     if (item.data(OBJECT_ROLE) is value) or (item.data(OBJECT_ROLE) == value):
                         res.append(item)
@@ -170,7 +170,7 @@ class StandardTable(QAbstractItemModel):
         elif role == TYPE_ROLE and hits != 0:
             res = []
             for item in self.iterItems(start):
-                logging.info("match for: %s", item.data(NAME_ROLE))
+                logging.debug("match for: %s", item.data(NAME_ROLE))
                 try:
                     if issubclass(value, item.data(TYPE_ROLE)):
                         res.append(item)
@@ -182,7 +182,7 @@ class StandardTable(QAbstractItemModel):
         elif role == Qt.ItemDataRole.DisplayRole and hits != 0:
             res = []
             for item in self.iterItems(start):
-                logging.info("match for: %s", item.data(NAME_ROLE))
+                logging.debug("match for: %s", item.data(NAME_ROLE))
                 try:
                     if value == item.data(Qt.ItemDataRole.DisplayRole):
                         res.append(item)
