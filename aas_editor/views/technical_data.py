@@ -60,7 +60,10 @@ class TechnicalDataView(ItemView):
             rows = _propertyRows(pack, area, depth=0)
             if rows:
                 # Not the display name: in practice "Technical property area" for all
-                heading = (area.id_short or "Technical properties").replace("_", " ")
+                # Items of a list have no idShort; basyx fills in a generated one
+                idShort = "" if (area.id_short or "").startswith("generated_submodel_list_hack_") \
+                    else area.id_short
+                heading = (idShort or "Technical properties").replace("_", " ")
                 parts.append(f"<h3>{esc(heading)}</h3>")
                 parts += rows
         further = _fieldRows(pack, child(submodel, "FurtherInformation"))

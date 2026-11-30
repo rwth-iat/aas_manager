@@ -120,3 +120,20 @@ def test_product_image_from_package(sample) -> None:
                             io.BytesIO(bytes(buffer.data())), "image/png")
     view = openView(pack, submodel)
     assert view.widget.toHtml().count("<img") == 1  # only the image in the package
+
+
+def test_area_without_id_short_gets_plain_heading(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    area = model.SubmodelElementCollection(None, value=[
+        model.Property("Weight", model.datatypes.String, value="3 kg")])
+    areas = model.SubmodelElementList("TechnicalPropertyAreas", model.SubmodelElementCollection,
+                                      value=[area])
+    submodel = model.Submodel("urn:td", id_short="TechnicalData", semantic_id=semanticId(V2),
+                              submodel_element=[areas])
+    pack = Package()
+    pack.add(submodel)
+    text = openView(pack, submodel).widget.toPlainText()
+    assert "generated" not in text and "Technical properties" in text

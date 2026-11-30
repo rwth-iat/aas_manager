@@ -123,3 +123,25 @@ def test_v1_documents(qapp) -> None:
     assert rows(view, 4) == ["de"]
     select(view, 0)
     assert view.preview[0] == "message"  # the PDF is not in this package
+
+
+def test_v2_languages_list(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    languages = model.SubmodelElementList(
+        "Language", model.Property, value_type_list_element=model.datatypes.String,
+        value=[model.Property(None, model.datatypes.String, value=v) for v in ("en", "de")])
+    version = model.SubmodelElementCollection(None, value=[mlp("Title", "Manual"), languages])
+    versions = model.SubmodelElementList("DocumentVersions", model.SubmodelElementCollection,
+                                         value=[version])
+    document = model.SubmodelElementCollection(None, value=[versions])
+    documents = model.SubmodelElementList("Documents", model.SubmodelElementCollection,
+                                          value=[document])
+    submodel = model.Submodel("urn:doc2", id_short="HandoverDocumentation",
+                              semantic_id=semanticId(V2), submodel_element=[documents])
+    pack = Package()
+    pack.add(submodel)
+    view = openView(pack, submodel)
+    assert rows(view, 4) == ["en, de"]

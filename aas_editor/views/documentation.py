@@ -174,8 +174,11 @@ def _rowTexts(document, version) -> List[str]:
     className = " ".join(t for t in (text(child(classification, "ClassId")),
                                      text(child(classification, "ClassName"))) if t)
     languages = child(version, "Languages")
-    languageTexts = [text(e) for e in elements(languages)] if languages is not None \
-        else [text(e) for e in _startingWith(version, "Language")]
+    found = list(elements(languages)) if languages is not None \
+        else _startingWith(version, "Language")
+    # v2: one list "Language" of properties; v1: properties Language01...
+    languageTexts = [text(e) for item in found
+                     for e in (elements(item) if isinstance(item, model.SubmodelElementList) else [item])]
     versionText = text(child(version, "Version")) \
         or text(child(version, "DocumentVersionId"))
     languagesText = ", ".join(t for t in languageTexts if t)
