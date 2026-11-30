@@ -35,6 +35,7 @@ class Located:
     data: object
     values: Dict[JsonPath, Span] = field(default_factory=dict)
     keys: Dict[JsonPath, Span] = field(default_factory=dict)  # the key of the value
+    duplicates: List[Tuple[JsonPath, Span]] = field(default_factory=list)  # later key of a pair
 
 
 @dataclass
@@ -94,6 +95,8 @@ def _object(text: str, pos: int, path: JsonPath, located: Located) -> int:
     pos = WHITESPACE.match(text, pos + 1).end()
     while text[pos] != "}":
         key, keyEnd = scanstring(text, pos + 1)
+        if (*path, key) in located.keys:  # JSON readers keep only the last one
+            located.duplicates.append(((*path, key), (pos, keyEnd)))
         located.keys[(*path, key)] = (pos, keyEnd)
         pos = WHITESPACE.match(text, keyEnd).end() + 1  # the ":"
         pos = WHITESPACE.match(text, pos).end()
@@ -213,6 +216,9 @@ def _problemsOf(text: str, located: Located, validator: Draft201909Validator,
             problem = _problem(text, path, message, span)
             problem.fix = _fixFor(leaf, path, text, located, rootType)
             problems.setdefault((path, message), problem)
+    for path, span in located.duplicates:
+        message = f"{path[-1]}: given twice, only the last value is kept"
+        problems.setdefault((path, f"{message}{span[0]}"), _problem(text, path, message, span))
     for path, name, objType in _unknownFields(located.data, ()):
         message = f"{name}: not a field of {objType}, it would be dropped"
         span = located.keys[(*path, name)]
