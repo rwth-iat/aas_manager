@@ -152,3 +152,16 @@ def test_check_without_files_says_so(window, qapp) -> None:
     while window.problemsPanel.summaryLabel.text() == "Checking…" and time.monotonic() < end:
         qapp.processEvents()
     assert window.problemsPanel.summaryLabel.text() == "No files open"
+
+
+def test_removed_theme_falls_back_to_default(qapp) -> None:
+    from aas_editor.editorApp import EditorApp
+    from aas_editor.settings.app_settings import DEFAULT_THEME, AppSettings
+
+    AppSettings.THEME.setValue("default")
+    win = EditorApp()
+    try:
+        assert win.currTheme == DEFAULT_THEME
+        assert "default" not in win.themes
+    finally:
+        win.close()

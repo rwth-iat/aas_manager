@@ -678,7 +678,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def applyLastSessionTheme(self):
         theme = AppSettings.THEME.value()
-        self.toggleTheme(theme)
+        # A theme of an older version may be gone
+        self.toggleTheme(theme if theme in self.themes else DEFAULT_THEME)
 
     def writeSettings(self):
         AppSettings.THEME.setValue(self.currTheme)

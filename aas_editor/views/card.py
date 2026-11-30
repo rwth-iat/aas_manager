@@ -22,6 +22,8 @@ class Card(QTextBrowser):
 
     def __init__(self, parent: Optional[QWidget]):
         super().__init__(parent, openExternalLinks=True)
+        # Readable on the dark and the light themes; Qt's default pure blue is not
+        self.document().setDefaultStyleSheet("a { color: #3daee9; }")
         self.images: Dict[str, QImage] = {}
 
     def loadResource(self, type: int, url: QUrl):
