@@ -1141,7 +1141,7 @@ class PackTreeView(TreeView):
             if not package:
                 return
             for name, path in (files or {}).items():
-                with open(path, "rb") as pdf:
+                with Path(path).open("rb") as pdf:
                     stored = package.fileStore.add_file(f"/aasx/files/{name}", pdf, "application/pdf")
                 for element in traversal.walk_submodel(handover_submodel):
                     if isinstance(element, File) and element.value == name:

@@ -29,6 +29,7 @@ def handle_exception(exc_type, exc_value, exc_traceback):
         return
 
     _handling_exception = True
+    quit = False  # also when the box itself fails
     try:
         logging.error("Uncaught exception", exc_info=(exc_type, exc_value, exc_traceback))
 

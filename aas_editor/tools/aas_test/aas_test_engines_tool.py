@@ -58,7 +58,7 @@ class AasTestEnginesToolDialog(QDialog):
         try:
             if suffix not in checks:
                 raise TypeError(f"File of unknown type: {file}")
-            with open(file, "rb" if suffix == ".aasx" else "r") as f:  # AASX is a zip
+            with Path(file).open("rb" if suffix == ".aasx" else "r") as f:  # AASX is a zip
                 result = checks[suffix](f)
             self.html_renderer.setHtml(result.to_html())
         except Exception as e:
