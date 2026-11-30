@@ -1,6 +1,18 @@
+import shutil
+import time
+from pathlib import Path
+
 # QtWebEngineWidgets must be imported before the QApplication exists (qapp fixture)
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import pytest
+from PyQt6.QtWidgets import QMessageBox
+
+
+def waitLoaded(qapp, win) -> None:
+    end = time.monotonic() + 30
+    while win.mainTreeView.loadingFiles() and time.monotonic() < end:
+        qapp.processEvents()
+        time.sleep(0.005)
 
 
 @pytest.fixture
@@ -12,6 +24,27 @@ def window(qapp: object):
     win.close()
 
 
+@pytest.fixture
+def opened(qapp: object, tmp_path: Path, json_file: Path, monkeypatch):
+    """Main window with a copy of a JSON file open; closes without asking."""
+    from aas_editor.editorApp import EditorApp
+
+    file = tmp_path / "file.json"
+    shutil.copy(json_file, file)
+    win = EditorApp(str(file))
+    waitLoaded(qapp, win)
+    yield win
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a, **k: QMessageBox.StandardButton.Discard)
+    win.close()
+
+
+def firstItem(win):
+    model = win.mainTreeView.model()
+    pack = model.index(0, 0)
+    return model.index(0, 0, model.index(0, 0, pack))
+
+
 class TestFreshLayout:
     def test_object_column_wide_enough_for_nested_names(self, window) -> None:
         from aas_editor.settings.app_settings import ATTR_COLUMN_WIDTH
@@ -21,3 +54,43 @@ class TestFreshLayout:
     def test_trees_show_file_order_not_sorted(self, window) -> None:
         for view in (window.mainTreeView, window.itemPane.attrsTreeView):
             assert view.header().sortIndicatorSection() == -1
+
+
+class TestClose:
+    def answering(self, monkeypatch, answers: dict) -> list:
+        asked = []
+
+        def question(parent, title, text, buttons=None, default=None):
+            asked.append((title, default))
+            return answers[title]
+
+        monkeypatch.setattr(QMessageBox, "question", question)
+        return asked
+
+    def test_unapplied_json_is_asked_about(self, opened, monkeypatch) -> None:
+        pane = opened.itemPane
+        opened.mainTreeView.setCurrentIndex(firstItem(opened))
+        pane.viewTabs.setCurrentWidget(pane.jsonPage)
+        jsonView = pane.jsonView
+        assert jsonView.obj is not None
+        jsonView.editor.setText(jsonView.editor.text().replace("{", "{ ", 1))
+        asked = self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Discard})
+        assert opened.close()
+        assert [title for title, _ in asked] == ["Unapplied JSON changes"]
+
+    def test_save_is_default_when_quitting_with_changes(self, opened,
+                                                        monkeypatch) -> None:
+        opened.setWindowModified(True)
+        next(iter(opened.packTreeModel.openedPacks())).changed = True
+        asked = self.answering(monkeypatch, {
+            "Window Close": QMessageBox.StandardButton.Cancel})
+        assert not opened.close()
+        assert asked == [("Window Close", QMessageBox.StandardButton.Save)]
+
+    def test_detached_windows_close_with_main_window(self, opened) -> None:
+        from aas_editor.widgets import ItemPane
+
+        pane = ItemPane.openItemInNewWindow(firstItem(opened))
+        assert opened.close()
+        assert not pane.isVisible()

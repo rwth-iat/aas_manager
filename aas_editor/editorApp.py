@@ -476,31 +476,36 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             self.currTheme = theme
 
     def closeEvent(self, a0: QCloseEvent) -> None:
+        panes = [self.itemPane, *ItemPane.openedWindows]
+        for pane in panes:
+            if pane.isRepairing() and not pane.repairView.closeRepair():
+                return a0.ignore()
+            pane._resolveUnappliedJson()
         # Edits made in a detached tab window set the flag on that window, not on this one,
         # so rebuild it from the packages before deciding whether to ask for saving
         self.mainTreeView.updateWindowModified()
-        if not self.packTreeModel.openedFiles():
-            a0.accept()
-        elif self.isWindowModified():
-            reply = QMessageBox.question(self, 'Window Close',
-                                         'Do you want to save files before closing the window?',
-                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
-                                         QMessageBox.StandardButton.No)
-
-            if reply == QMessageBox.StandardButton.Yes:
+        if self.packTreeModel.openedFiles() and self.isWindowModified():
+            reply = QMessageBox.question(self, "Window Close",
+                                         "Do you want to save files before closing the window?",
+                                         QMessageBox.StandardButton.Save
+                                         | QMessageBox.StandardButton.Discard
+                                         | QMessageBox.StandardButton.Cancel,
+                                         QMessageBox.StandardButton.Save)
+            if reply == QMessageBox.StandardButton.Save:
                 if not self.mainTreeView.saveAll():
                     return a0.ignore()
-                a0.accept()
-            elif reply == QMessageBox.StandardButton.No:
+            elif reply == QMessageBox.StandardButton.Discard:
                 # Discarding: stop recovery writes and drop the recovery files so the
                 # next launch does not offer to restore discarded changes.
                 self._recoveryTimer.stop()
                 for pkg in self.packTreeModel.openedPacks():
                     if pkg.changed:
                         pkg.delete_recovery(RECOVERY_DIR)
-                a0.accept()
             else:
                 return a0.ignore()
+        a0.accept()
+        for pane in ItemPane.openedWindows[:]:
+            pane.close()
         self.writeSettings()
 
     def restoreSettingsFromLastSession(self):
