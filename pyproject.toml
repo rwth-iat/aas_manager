@@ -69,9 +69,3 @@ include = ["."]
 Homepage = "https://github.com/rwth-iat/aas_manager"
 Repository = "https://github.com/rwth-iat/aas_manager.git"
 Issues = "https://github.com/rwth-iat/aas_manager/issues"
-
-[project.entry-points."spam"]
-aas_editor = "main:main"
-
-[project.gui-scripts]
-aas_editor = "main:main"
