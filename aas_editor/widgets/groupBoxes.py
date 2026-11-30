@@ -77,7 +77,12 @@ class GroupBox(QGroupBox):
         super(GroupBox, self).adjustSize()
         newSize = self.size()
         if oldSize != newSize:
-            QTimer.singleShot(0, lambda: self.window().adjustSize())
+            window = self.window()
+            # Timer owned by the window: gone with it, so no call on a closed dialog
+            timer = QTimer(window, singleShot=True, interval=0)
+            timer.timeout.connect(window.adjustSize)
+            timer.timeout.connect(timer.deleteLater)
+            timer.start()
         newSize = self.size()
         if newSize.width() < oldSize.width():
             self.resize(oldSize.width(), newSize.height())
