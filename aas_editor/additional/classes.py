@@ -7,6 +7,7 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import functools
 from typing import NamedTuple, Any
 
 
@@ -19,3 +20,14 @@ class DictItem(NamedTuple):
 
     def __repr__(self):
         return f"{self.key}: {self.value}"
+
+
+@functools.cache
+def typedDictItem(keyType: type, valueType: type) -> type:
+    """DictItem whose fields have types, e.g. str for language strings.
+
+    A subclass per type pair: changing DictItem's own annotations would
+    leak into every other dict and into cached signatures."""
+    def __new__(cls, key: keyType, value: valueType):
+        return DictItem.__new__(cls, key, value)
+    return type("DictItem", (DictItem,), {"__new__": __new__, "__slots__": ()})

@@ -18,7 +18,7 @@ from basyx.aas.model import LangStringSet, Referable, ModelReference
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.buttons
-from aas_editor.additional.classes import DictItem
+from aas_editor.additional.classes import DictItem, typedDictItem
 from aas_editor.widgets.widgetUtil import InputWidgetUtil
 from aas_editor.settings import DEFAULT_COMPLETIONS, DEFAULTS, OBJECT_ROLE
 from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init, getDefaultVal, delAASParent, inheritors
@@ -285,9 +285,7 @@ class IterableGroupBox(GroupBox):
                 raise TypeError(f"expected 1 argument, got {len(self.argTypes)}", self.argTypes)
         else:  # if parentType = dict
             if len(self.argTypes) == 2:
-                DictItem.__new__.__annotations__["key"] = self.argTypes[0]
-                DictItem.__new__.__annotations__["value"] = self.argTypes[1]
-                argType = DictItem
+                argType = typedDictItem(*self.argTypes)
             else:
                 raise TypeError(f"expected 2 arguments, got {len(self.argTypes)}", self.argTypes)
         return argType
@@ -333,11 +331,14 @@ class IterableGroupBox(GroupBox):
 
     def setVal(self, val):
         if isinstance(val, dict):
-            val = [DictItem(key, value) for key, value in val.items()]
+            item = self._getItemType()
+            val = [item(key, value) for key, value in val.items()]
         elif isoftype(val, PreObject) and issubtype(val.objType, dict):
-            val = [DictItem(item[0], item[1]) for item in val.args]  # FIXME: look how PreObjects for dicts are created
+            item = self._getItemType()
+            val = [item(entry[0], entry[1]) for entry in val.args]  # FIXME: look how PreObjects for dicts are created
         elif isoftype(val, PreObject) and issubtype(val.objType, LangStringSet):
-            val = [DictItem(item[0], item[1]) for item in val.args[0].args[0]]  # FIXME: look how PreObjects for dicts are created
+            item = self._getItemType()
+            val = [item(entry[0], entry[1]) for entry in val.args[0].args[0]]  # FIXME: look how PreObjects for dicts are created
 
 
         if val and \

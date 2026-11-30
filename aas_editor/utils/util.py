@@ -424,13 +424,9 @@ def getIterItemTypeHint(iterableTypehint):
     args = util_type.getArgs(iterableTypehint)
 
     if util_type.issubtype(iterableTypehint, LangStringSet):
-        aas_editor.additional.classes.DictItem.__annotations__["key"] = str
-        aas_editor.additional.classes.DictItem.__annotations__["value"] = str
-        attrType = aas_editor.additional.classes.DictItem
+        attrType = aas_editor.additional.classes.typedDictItem(str, str)
     elif util_type.issubtype(iterableTypehint, dict):
-        aas_editor.additional.classes.DictItem.__annotations__["key"] = iterableTypehint.__args__[0]
-        aas_editor.additional.classes.DictItem.__annotations__["value"] = iterableTypehint.__args__[1]
-        attrType = aas_editor.additional.classes.DictItem
+        attrType = aas_editor.additional.classes.typedDictItem(*iterableTypehint.__args__)
     elif args:
         if len(args) > 1:
             raise KeyError("Typehint of iterable has more then one attribute:", args)

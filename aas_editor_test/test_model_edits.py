@@ -145,3 +145,15 @@ class TestWholeRowSelection:
         monkeypatch.setattr(view, "onMultipleItemsCopy", lambda indexes: done.extend(indexes))
         view.onCopy()
         assert len(done) == 1 and done[0].column() == 0
+
+
+def test_language_row_opens_in_dialog(packModel, submodel) -> None:
+    from aas_editor.dialogs import EditObjDialog
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    submodel.description = model.MultiLanguageTextType({"en": "hello"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    row = detail.index(0, 0, attr(detail, "description"))
+    dialog = EditObjDialog(type(row.data(OBJECT_ROLE)), None, objVal=row.data(OBJECT_ROLE))
+    assert dialog.inputWidget.getObj2add() == ("en", "hello")

@@ -106,3 +106,40 @@ class TestCellEditor:
         assert editor.hasAcceptableInput()
         delegate.setModelData(editor, index.model(), index)
         assert index.data(Qt.ItemDataRole.EditRole) == 5000000000
+
+
+class TestLanguageStrings:
+    def value(self):
+        from basyx.aas import model
+
+        return model.MultiLanguageTextType({"en": "hello", "de": "hallo"})
+
+    def test_dialog_roundtrip(self, qapp) -> None:
+        from basyx.aas import model
+
+        from aas_editor.widgets.widgetUtil import InputWidgetUtil
+
+        widget = InputWidgetUtil.getInputWidget(model.MultiLanguageTextType, objVal=self.value())
+        assert dict(widget.getObj2add()) == {"en": "hello", "de": "hallo"}
+
+    def test_dialog_works_after_untyped_dict_item_dialog(self, qapp) -> None:
+        from basyx.aas import model
+
+        from aas_editor.additional.classes import DictItem
+        from aas_editor.utils.util import getReqParams4init
+        from aas_editor.widgets.widgetUtil import InputWidgetUtil
+
+        from aas_editor.utils import util
+
+        util._paramsAndTypehints4init.cache_clear()  # as on a fresh start
+        getReqParams4init(DictItem, rmDefParams=True)  # as pasting a DictItem does
+        widget = InputWidgetUtil.getInputWidget(model.MultiLanguageTextType, objVal=self.value())
+        assert dict(widget.getObj2add()) == {"en": "hello", "de": "hallo"}
+
+    def test_language_row_has_typed_typehint(self, qapp) -> None:
+        from basyx.aas import model
+
+        from aas_editor.utils.util import getIterItemTypeHint, getParamsAndTypehints4init
+
+        rowType = getIterItemTypeHint(model.MultiLanguageTextType)
+        assert getParamsAndTypehints4init(rowType, withDefaults=False) == {"key": str, "value": str}

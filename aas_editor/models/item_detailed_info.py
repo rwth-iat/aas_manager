@@ -19,8 +19,8 @@
 from aas_editor.models import StandardItem
 from aas_editor import settings
 from aas_editor.settings import DICT_TYPES
-from aas_editor.utils.util import getAttrs4detailInfo, isSimpleIterable
-from aas_editor.utils.util_type import getTypeName
+from aas_editor.utils.util import getAttrs4detailInfo, getIterItemTypeHint, isSimpleIterable
+from aas_editor.utils.util_type import getTypeName, issubtype
 from aas_editor.additional.classes import DictItem
 from aas_editor.package import Package
 
@@ -52,10 +52,16 @@ class DetailedInfoItem(StandardItem):
         else:
             self._populateUnknown(self.obj, **kwargs)
 
-    @staticmethod
-    def _populateDict(obj, **kwargs):
+    def _populateDict(self, obj, **kwargs):
+        # Typed rows (str for language strings): their edit dialogs need the types
+        try:
+            rowType = getIterItemTypeHint(self.data(settings.TYPE_HINT_ROLE))
+        except (TypeError, KeyError):
+            rowType = DictItem
+        if not issubtype(rowType, DictItem):
+            rowType = DictItem
         for i, key in enumerate(obj):
-            DetailedInfoItem(DictItem(key, obj[key]),
+            DetailedInfoItem(rowType(key, obj[key]),
                              name=f"{getTypeName(DictItem)} {i}", **kwargs)
 
     @staticmethod
