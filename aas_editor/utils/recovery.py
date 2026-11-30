@@ -46,5 +46,5 @@ def cleanup_recovery_dir(recovery_dir: Path, keep: Iterable[Path] = ()) -> None:
         keep_names.add(rec.name)
         keep_names.add(f"{rec.stem}.meta.json")
     for entry in recovery_dir.iterdir():
-        if entry.is_file() and entry.name not in keep_names:
+        if entry.is_file() and entry.name not in keep_names and entry.suffix != ".lock":
             entry.unlink(missing_ok=True)

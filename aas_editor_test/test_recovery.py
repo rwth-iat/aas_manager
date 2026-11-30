@@ -1,3 +1,5 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import json
 import logging
 from pathlib import Path
@@ -179,3 +181,57 @@ class TestCleanup:
 
     def test_cleanup_missing_dir_is_noop(self, tmp_path: Path) -> None:
         cleanup_recovery_dir(tmp_path / "nope")  # must not raise
+
+
+# ---------------------------------------------------------------------------
+# Startup of the main window
+# ---------------------------------------------------------------------------
+
+class TestStartup:
+    @pytest.fixture
+    def crashed(self, qapp, json_file: Path, tmp_path: Path, monkeypatch):
+        """A file with a recovery from a crashed session, and the answers asked."""
+        import shutil
+
+        from PyQt6 import QtWebEngineWidgets  # noqa: F401
+        from PyQt6.QtWidgets import QMessageBox
+
+        from aas_editor import editorApp
+        from aas_editor.settings.app_settings import AppSettings
+
+        recDir = tmp_path / "recovery"
+        monkeypatch.setattr(editorApp, "RECOVERY_DIR", recDir)
+        crashedFile = tmp_path / "crashed.json"
+        shutil.copy(json_file, crashedFile)
+        Package(crashedFile).write_recovery(recDir)
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue({crashedFile})
+        asked = []
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[1])
+                            or QMessageBox.StandardButton.Yes)
+        windows = []
+        yield crashedFile, recDir, asked, windows
+        monkeypatch.setattr(QMessageBox, "question",
+                            lambda *a, **k: QMessageBox.StandardButton.Discard)
+        for win in windows:
+            win.close()
+
+    def test_file_argument_still_offers_restore(self, crashed, json_file, tmp_path) -> None:
+        from aas_editor.editorApp import EditorApp
+
+        crashedFile, recDir, asked, windows = crashed
+        other = tmp_path / "other.json"
+        other.write_bytes(json_file.read_bytes())
+        windows.append(EditorApp(str(other)))
+        assert asked == ["Restore unsaved changes"]
+        assert crashedFile.resolve() in {f.resolve() for f in windows[0].packTreeModel.openedFiles()}
+
+    def test_second_instance_keeps_recovery_of_first(self, crashed) -> None:
+        from aas_editor.editorApp import EditorApp
+
+        crashedFile, recDir, asked, windows = crashed
+        windows.append(EditorApp())
+        asked.clear()
+        Package(crashedFile).write_recovery(recDir)  # the first instance's next tick
+        windows.append(EditorApp())
+        assert asked == []
+        assert find_recovery_files(recDir)

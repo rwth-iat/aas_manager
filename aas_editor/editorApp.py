@@ -13,7 +13,7 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QModelIndex, QTimer, QUrl
+from PyQt6.QtCore import QLockFile, QModelIndex, QTimer, QUrl
 from PyQt6.QtGui import *
 from PyQt6.QtWidgets import *
 
@@ -81,10 +81,15 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self._updateLabel = QLabel(openExternalLinks=True)
         self._updateLabel.hide()
         self.statusBar().addPermanentWidget(self._updateLabel)
+        # One instance owns the recovery dir: a second one must not sweep it
+        RECOVERY_DIR.mkdir(parents=True, exist_ok=True)
+        self._recoveryLock = QLockFile((RECOVERY_DIR / "instance.lock").as_posix())
+        self._recoveryLock.setStaleLockTime(0)  # stale only if its process is gone
+        if self._recoveryLock.tryLock(0):
+            # With a file to open, other session files open only to restore them
+            self.openLastSessionFiles(onlyRecovered=bool(fileToOpen))
         if fileToOpen:
             self.openAASFile(fileToOpen)
-        else:
-            self.openLastSessionFiles()
 
     def _searchResultIndex(self, objects: tuple) -> QModelIndex:
         index = self.mainTreeView.indexOfObjects(objects)
@@ -506,6 +511,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         a0.accept()
         for pane in ItemPane.openedWindows[:]:
             pane.close()
+        self._recoveryLock.unlock()
         self.writeSettings()
 
     def restoreSettingsFromLastSession(self):
@@ -516,7 +522,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.applyLastSessionTreeFontSizes()
         self.applyLastSessionTreeStates()
 
-    def openLastSessionFiles(self):
+    def openLastSessionFiles(self, onlyRecovered: bool = False):
         recovery_map = find_recovery_files(RECOVERY_DIR)
         openedAasFiles = AppSettings.AAS_FILES_TO_OPEN_ON_START.value()
         # Recovery files restored this launch: kept through the sweep below until their
@@ -558,8 +564,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                         self.setWindowModified(True)
                 else:
                     delete_recovery_file(recovery_map[file_path])
-                    self.openAASFile(file)
-            else:
+                    if not onlyRecovered:
+                        self.openAASFile(file)
+            elif not onlyRecovered:
                 self.openAASFile(file)
 
         # Drop everything left in the recovery dir except the entries just restored:
