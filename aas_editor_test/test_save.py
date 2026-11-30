@@ -142,3 +142,16 @@ def test_failed_add_leaves_file_unchanged(qapp, copies, boxes) -> None:
     duplicate = copy.deepcopy(next(iter(pack.submodels)))
     assert not view._setItemData(submodels, duplicate, ADD_ITEM_ROLE)
     assert not pack.changed and not view.isWindowModified()
+
+
+def test_opening_open_file_selects_it(qapp, copies, boxes) -> None:
+    from aas_editor.settings.app_settings import PACKAGE_ROLE
+
+    a, b = copies
+    view = newPackTreeView()
+    packA, packB = opened(view, a, b)
+    view.setCurrentIndex(view.model().index(1, 0))
+    view.openPack(str(a))
+    assert boxes == []
+    assert view.currentIndex().data(PACKAGE_ROLE) is packA
+    assert not view.loadingFiles()

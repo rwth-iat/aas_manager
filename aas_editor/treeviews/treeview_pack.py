@@ -641,12 +641,21 @@ class PackTreeView(TreeView):
         if absFile in self._loading:
             return
         if absFile in self.model().data(QModelIndex(), OPENED_FILES_ROLE):
-            QMessageBox.critical(self, "Error", f"Package {file} is already opened")
+            self.showOpenedFile(absFile)
             return
         self._loading[absFile] = onOpened
         # str: session restore passes Path objects, the read signals carry str
         self._readPackInBackground(str(file), failsafe=failsafe)
         self._updateLoadProgress()
+
+    def showOpenedFile(self, file: Path) -> None:
+        """Select the row of an opened file: opening it again just shows it."""
+        for row in range(self.model().rowCount()):
+            index = self.model().index(row, 0)
+            if index.data(PACKAGE_ROLE).file == file:
+                self.setCurrentIndex(index)
+                self.scrollTo(index)
+                return
 
     def _openRecent(self, file: str) -> None:
         self.userOpenStarted.emit()

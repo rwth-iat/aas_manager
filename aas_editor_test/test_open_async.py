@@ -163,9 +163,9 @@ class TestOpenPackInBackground:
         view.openPack(str(json_file))
         assert waitUntil(qapp, lambda: openedFiles(view) == {json_file.absolute()})
         view.openPack(str(json_file))
-        assert waitUntil(qapp, lambda: critical and not view.loadingFiles())
+        assert not view.loadingFiles()
         assert len(slow.calls) == 1
-        assert critical == [f"Package {json_file} is already opened"]
+        assert critical == []  # it is shown instead
 
     def test_files_are_added_in_request_order(
         self, qapp, json_file: Path, tmp_path: Path, monkeypatch
