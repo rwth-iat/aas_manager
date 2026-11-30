@@ -17,6 +17,8 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
 import functools
+import tempfile
+from pathlib import Path
 import inspect
 import re
 import typing
@@ -24,7 +26,7 @@ from abc import ABCMeta
 from enum import Enum
 from typing import List, Dict, Type, Set, Any
 
-from PyQt6.QtCore import Qt, QFile, QTextStream, QModelIndex, QIODevice
+from PyQt6.QtCore import Qt, QByteArray, QFile, QTextStream, QModelIndex, QIODevice, QUrl
 from PyQt6.QtWidgets import QApplication
 from basyx.aas.model import NamespaceSet, Namespace, Reference, LangStringSet
 
@@ -450,3 +452,26 @@ def isValOk4Typehint(val, typehint) -> bool:
             return util_type.issubtype(val.objType, typehint)
     else:
         return False
+
+
+@functools.cache
+def _tempFolder() -> Path:
+    # Private (0700) per run: a shared folder in /tmp could be planted with links
+    return Path(tempfile.mkdtemp(prefix="aas_manager_"))
+
+
+def writeTempFile(name: str, data: bytes) -> Path:
+    """Write an embedded file to open it outside; only its base name is used."""
+    file = _tempFolder() / Path(name).name
+    file.write_bytes(data)
+    return file
+
+
+MAX_WEB_CONTENT = 2_000_000  # QWebEngineView.setContent shows nothing above ~2 MB
+
+
+def showInWebView(view, data: bytes, contentType: str, name: str) -> None:
+    if len(data) < MAX_WEB_CONTENT:
+        view.setContent(QByteArray(data), contentType)
+    else:
+        view.load(QUrl.fromLocalFile(str(writeTempFile(name, data))))

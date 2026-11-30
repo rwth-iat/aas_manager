@@ -10,12 +10,10 @@
 """Handover Documentation (IDTA 02004 v2, VDI 2770 v1): documents with preview."""
 import html
 import io
-import tempfile
-from pathlib import Path
 from typing import List, Optional, Tuple
 
 from basyx.aas import model
-from PyQt6.QtCore import QByteArray, QModelIndex, Qt, QUrl
+from PyQt6.QtCore import QModelIndex, Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSplitter, \
@@ -23,6 +21,7 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSplitter, \
 
 from aas_editor.settings.app_settings import OBJECT_ROLE, PACKAGE_ROLE
 from aas_editor.views import ItemView, registerView
+from aas_editor.utils.util import showInWebView, writeTempFile
 from aas_editor.views.elements import child, elements, text
 
 SEMANTIC_IDS = {
@@ -114,7 +113,7 @@ class DocumentationView(ItemView):
                      if isinstance(f, model.File) and self._inPackage(f.value)
                      and _previewable(f.content_type)), None)
         if shown is not None:
-            self.web.setContent(QByteArray(self._read(shown.value)), shown.content_type)
+            showInWebView(self.web, self._read(shown.value), shown.content_type, shown.value)
             self.previewStack.setCurrentWidget(self.web)
             self.preview = ("content", shown.value)
         elif inPackage:
@@ -146,10 +145,7 @@ class DocumentationView(ItemView):
         return data.getvalue()
 
     def _openFile(self) -> None:
-        folder = Path(tempfile.gettempdir()) / "AAS Manager"
-        folder.mkdir(exist_ok=True)
-        file = folder / Path(self._openable).name
-        file.write_bytes(self._read(self._openable))
+        file = writeTempFile(self._openable, self._read(self._openable))
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(file)))
 
 

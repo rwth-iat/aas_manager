@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import QWidget, QVBoxLayout, QTabWidget, QHBoxLayout, QFram
 from aas_editor.settings.app_settings import *
 from aas_editor.settings.icons import FORWARD_ICON, BACK_ICON
 from aas_editor.settings.shortcuts import SC_BACK, SC_FORWARD, SC_SEARCH
+from aas_editor.utils.util import showInWebView
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets import SearchBar, ToolBar
@@ -436,7 +437,8 @@ class ItemPane(QWidget):
                 if self.packItem.data(IS_URL_MEDIA_ROLE):
                     self.mediaWidget.load(QUrl(mediaContent.value))
                 else:
-                    self.mediaWidget.setContent(mediaContent.value, mediaContent.content_type)
+                    showInWebView(self.mediaWidget, mediaContent.value, mediaContent.content_type,
+                                  self.packItem.data(NAME_ROLE))
             except Exception as e:
                 logging.exception(e)
                 self.mediaWidget.setContent(b"Error occurred while loading media")

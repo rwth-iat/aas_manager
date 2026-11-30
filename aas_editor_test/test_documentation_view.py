@@ -145,3 +145,29 @@ def test_v2_languages_list(qapp) -> None:
     pack.add(submodel)
     view = openView(pack, submodel)
     assert rows(view, 4) == ["en, de"]
+
+
+def test_temp_files_are_private_and_flat(qapp) -> None:
+    import os
+    import stat
+
+    from aas_editor.utils.util import writeTempFile
+
+    file = writeTempFile("/aasx/../../evil/manual.pdf", b"%PDF")
+    assert file.name == "manual.pdf" and file.read_bytes() == b"%PDF"
+    assert stat.S_IMODE(os.stat(file.parent).st_mode) == 0o700
+
+
+def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+    from aas_editor.utils.util import showInWebView
+
+    loaded = []
+    view = QWebEngineView()
+    monkeypatch.setattr(view, "load", loaded.append)
+    monkeypatch.setattr(view, "setContent", lambda *a: loaded.append("content"))
+    showInWebView(view, b"x" * 10, "application/pdf", "a.pdf")
+    showInWebView(view, b"x" * 3_000_000, "application/pdf", "big.pdf")
+    assert loaded[0] == "content"
+    assert loaded[1].toLocalFile().endswith("big.pdf")
