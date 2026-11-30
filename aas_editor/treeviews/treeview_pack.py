@@ -308,6 +308,11 @@ class PackTreeView(TreeView):
                                 triggered=lambda: self.closeFileWithDialog(),
                                 enabled=False)
 
+        self.revertAct = QAction("Revert to Saved", self,
+                                 statusTip="Drop unsaved changes of the current file and reload it",
+                                 triggered=lambda: self.revertPackWithDialog(),
+                                 enabled=False)
+
         self.closeAllAct = QAction("Close all", self,
                                    statusTip="Close all files",
                                    triggered=lambda: self.closeAllFilesWithDialog(),
@@ -493,6 +498,7 @@ class PackTreeView(TreeView):
 
     def updateCloseActs(self, index: QModelIndex):
         self.closeAct.setEnabled(self.isCloseOk())
+        self.revertAct.setEnabled(self.isCloseOk())
         self.closeAllAct.setEnabled(self.isCloseAllOk())
 
     def updateAddActs(self, index: QModelIndex):
@@ -906,6 +912,27 @@ class PackTreeView(TreeView):
                 self.closeFile(packItem)
             except AttributeError as e:
                 QMessageBox.critical(self, "Error", f"No chosen package to close: {e}")
+
+    def revertPackWithDialog(self) -> None:
+        """Drop unsaved changes: close the file without saving and read it again."""
+        pack = self.currentIndex().data(PACKAGE_ROLE)
+        if pack is None:
+            return
+        if not pack.file.exists():
+            QMessageBox.warning(self, "Revert to saved", f"{pack.file.name} was never saved.")
+            return
+        if pack.changed:
+            answer = QMessageBox.question(
+                self, "Revert to saved",
+                f"Drop all unsaved changes of {pack.file.name} and reload it?",
+                QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel)
+            if answer != QMessageBox.StandardButton.Discard:
+                return
+        packItem, = self.model().match(QModelIndex(), OBJECT_ROLE, pack, hits=1)
+        pack.delete_recovery(RECOVERY_DIR)
+        self.closeFile(packItem)
+        self.openPack(str(pack.file))
 
     def closeAllFilesWithDialog(self):
         self.updateWindowModified()

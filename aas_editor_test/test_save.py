@@ -5,7 +5,10 @@ import shutil
 from pathlib import Path
 
 import pytest
+from PyQt6.QtCore import QModelIndex
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+from aas_editor.settings.app_settings import OPENED_PACKS_ROLE
 
 from aas_editor_test.conftest import TEST_FILES_DIR
 from aas_editor_test.test_performance import newPackTreeView
@@ -210,3 +213,26 @@ def test_handover_pdf_is_added_to_package(qapp, copies, tmp_path, boxes) -> None
     view.add_handover_to_file(submodel, {"manual.pdf": str(pdf)})
     assert file.value in pack.fileStore and file.value.startswith("/aasx/files/")
     assert pack.missingSupplementaryFiles() == []
+
+
+def test_revert_to_saved_reloads_file(qapp, copies, monkeypatch) -> None:
+    from aas_editor_test.test_open_async import waitUntil
+    from basyx.aas.model import Submodel
+
+    a, _ = copies
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    before = pack.numOfSubmodels
+    pack.add(Submodel("urn:extra"))
+    pack.changed = True
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs:
+                        asked.append(args[1]) or QMessageBox.StandardButton.Discard)
+    view.setCurrentIndex(view.model().index(0, 0))
+    view.revertPackWithDialog()
+    assert asked == ["Revert to saved"]
+    assert waitUntil(qapp, lambda: view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+                     and not view.loadingFiles())
+    [reopened] = view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+    assert reopened is not pack and reopened.numOfSubmodels == before
+    assert not reopened.changed

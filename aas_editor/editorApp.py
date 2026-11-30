@@ -365,6 +365,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuFile.addSeparator()
         self.menuFile.addAction(self.settingsDialogAct)
         self.menuFile.addSeparator()
+        self.menuFile.addAction(self.mainTreeView.revertAct)
         self.menuFile.addAction(self.mainTreeView.closeAct)
         self.menuFile.addAction(self.mainTreeView.closeAllAct)
         self.menuFile.addAction(self.exitAct)
