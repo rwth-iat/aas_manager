@@ -1,3 +1,5 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import pytest
 
 
@@ -32,3 +34,16 @@ class TestAppSettingsPaths:
     def test_log_file_next_to_settings(self, app_settings):
         settingsDir = app_settings.SETTINGS_FILE.with_suffix("")
         assert app_settings.LOG_FILE.parent == settingsDir
+
+
+def test_settings_dialog_accepts_unknown_stored_value(qapp) -> None:
+    from aas_editor.settings.app_settings import AppSettings
+    from aas_editor.widgets.settingWidgets import SettingsDialog
+
+    before = AppSettings.DEFAULT_NEW_FILETYPE.value()
+    AppSettings.DEFAULT_NEW_FILETYPE.setValue("no such type")
+    try:
+        SettingsDialog().accept()  # no crash
+        assert AppSettings.DEFAULT_NEW_FILETYPE.value() in AppSettings.DEFAULT_NEW_FILETYPE.options.values()
+    finally:
+        AppSettings.DEFAULT_NEW_FILETYPE.setValue(before)

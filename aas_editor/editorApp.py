@@ -677,7 +677,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         AppSettings.PACKTREEVIEW_HEADER_STATE.setValue(self.mainTreeView.header().saveState())
         AppSettings.TABTREEVIEW_HEADER_STATE.setValue(
             self.itemPane.attrsTreeView.header().saveState())
-        # AppSettings.DEFAULT_NEW_FILETYPE_FILTER.setValue(self.packTreeView.defaultNewFileType)
 
     def openHandoverDocumentationTool(self):
         from aas_editor.tools.handover_doc_llm.handover_documentation_tool import HandoverDocumentationToolDialog

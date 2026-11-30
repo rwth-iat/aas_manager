@@ -217,10 +217,6 @@ class PackTreeView(TreeView):
     def defaultNewFileType(self):
         return AppSettings.DEFAULT_NEW_FILETYPE.value()
 
-    @defaultNewFileType.setter
-    def defaultNewFileType(self, value):
-        AppSettings.DEFAULT_NEW_FILETYPE.setValue(value)
-
     # noinspection PyArgumentList
     def initActions(self):
         super(PackTreeView, self).initActions()
@@ -372,13 +368,6 @@ class PackTreeView(TreeView):
         if index.isValid() and index.data(COLUMN_NAME_ROLE) == OBJECT_COLUMN_NAME:
             obj_json = self.copyJsonOfCurrentObject()
             return self.replItemWithDialog(index=index, objVal=obj_json, editDialogType=dialogs.EditObjJsonDialog)
-
-    def toggleDefNewFileType(self):
-        # FIXME refactor
-        action = self.sender()
-        if action:
-            typ = action.text()
-            self.defaultNewFileType = AAS_FILE_TYPE_FILTERS[typ]
 
     # noinspection PyUnresolvedReferences
     def initMenu(self):

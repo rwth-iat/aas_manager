@@ -42,6 +42,8 @@ class RadioBtnsGroupBox(OptionGroupBox):
             layout.addWidget(btn)
             if self.currOption() == options[optionName]:
                 btn.setChecked(True)
+        if self.radiobtns and self.find_checked_radiobutton() is None:
+            self.radiobtns[0].setChecked(True)  # stored value is no option (anymore)
 
     def find_checked_radiobutton(self):
         for btn in self.radiobtns:
