@@ -1,4 +1,6 @@
 from pathlib import Path
+
+import pytest
 from types import SimpleNamespace
 
 # QtWebEngineWidgets must be imported before the QApplication exists (qapp fixture)
@@ -41,36 +43,68 @@ class TestScanSubmodelTemplates:
         assert probe.templateFiles == [Path("broken.json")]
 
 
+def writeTwoSubmodels(folder: Path, name: str) -> None:
+    from aas_editor.package import Package
+
+    pkg = Package()
+    pkg.add(Submodel("urn:sm1", id_short="sm1"))
+    pkg.add(Submodel("urn:sm2", id_short="sm2"))
+    pkg.write(folder / name)
+
+
 class TestOnTemplateFileChosen:
-    def test_chosen_submodel_is_pasted(self, qapp: object, tmp_path: Path, monkeypatch) -> None:
+    @pytest.fixture
+    def chosen(self, qapp: object, tmp_path: Path, monkeypatch):
         from aas_editor.treeviews.treeview_pack import PackTreeView
 
-        writeTemplate(tmp_path, "a.json")
         monkeypatch.setattr("aas_editor.treeviews.treeview_pack.SUBMODEL_TEMPLATES_FOLDER", tmp_path)
-        shown = []
+        shown, pasted = [], []
+        answer = {"ok": True}
         monkeypatch.setattr("aas_editor.treeviews.treeview_pack.QInputDialog.getItem",
-                            lambda parent, title, label, items, current, editable: (shown.extend(items) or items[0], True))
-        pasted = []
+                            lambda parent, title, label, items, current, editable:
+                            (shown.extend(items) or items[-1], answer["ok"]))
         probe = SimpleNamespace(pasteSubmodel=pasted.append)
+        return (lambda name: PackTreeView.onTemplateFileChosen(probe, Path(name))), tmp_path, shown, pasted, answer
 
-        PackTreeView.onTemplateFileChosen(probe, Path("a.json"))
+    def test_single_submodel_is_added_as_new_instance(self, chosen) -> None:
+        from basyx.aas.model import ModellingKind
 
-        assert shown == ["sm1 (urn:sm1)"]
-        assert [sm.id for sm in pasted] == ["urn:sm1"]
+        choose, folder, shown, pasted, _ = chosen
+        writeTemplate(folder, "a.json")
+        choose("a.json")
+        assert shown == []  # nothing to choose from
+        [sm] = pasted
+        assert sm.id != "urn:sm1" and sm.id.startswith("urn:uuid:")
+        assert sm.kind == ModellingKind.INSTANCE
 
-    def test_cancel_pastes_nothing(self, qapp: object, tmp_path: Path, monkeypatch) -> None:
-        from aas_editor.treeviews.treeview_pack import PackTreeView
+    def test_chosen_submodel_is_pasted(self, chosen) -> None:
+        choose, folder, shown, pasted, _ = chosen
+        writeTwoSubmodels(folder, "a.json")
+        choose("a.json")
+        assert shown == ["sm1 (urn:sm1)", "sm2 (urn:sm2)"]
+        assert [sm.id_short for sm in pasted] == ["sm2"]
 
-        writeTemplate(tmp_path, "a.json")
-        monkeypatch.setattr("aas_editor.treeviews.treeview_pack.SUBMODEL_TEMPLATES_FOLDER", tmp_path)
-        monkeypatch.setattr("aas_editor.treeviews.treeview_pack.QInputDialog.getItem",
-                            lambda *a: ("", False))
-        pasted = []
-        probe = SimpleNamespace(pasteSubmodel=pasted.append)
-
-        PackTreeView.onTemplateFileChosen(probe, Path("a.json"))
-
+    def test_cancel_pastes_nothing(self, chosen) -> None:
+        choose, folder, shown, pasted, answer = chosen
+        writeTwoSubmodels(folder, "a.json")
+        answer["ok"] = False
+        choose("a.json")
         assert pasted == []
+
+    def test_unreadable_file_falls_back_to_other_format(self, chosen) -> None:
+        choose, folder, shown, pasted, _ = chosen
+        (folder / "a.json").write_text("not json")
+        writeTemplate(folder, "a.aasx")
+        choose("a.json")
+        assert [sm.id_short for sm in pasted] == ["sm1"]
+
+
+def test_template_label_names_version() -> None:
+    from aas_editor.treeviews.treeview_pack import templateMenuPath
+
+    path = Path("Contact Information/1/0/1/IDTA 02002_Template.json")
+    assert templateMenuPath(path) == ["Contact Information", "IDTA 02002_Template.json (v1.0.1)"]
+    assert templateMenuPath(Path("X/t.json")) == ["X", "t.json"]
 
 
 class TestReadTemplateSubmodels:

@@ -20,6 +20,7 @@ import json
 import logging
 import traceback
 import typing
+import uuid
 from functools import partial
 from pathlib import Path
 from typing import Callable, Optional
@@ -32,7 +33,7 @@ from PyQt6.QtWidgets import QMessageBox, QFileDialog, QMenu, QWidget, QApplicati
 from basyx.aas.adapter.aasx import AASXReader, DictSupplementaryFileContainer
 from basyx.aas.adapter.json import read_aas_json_file, AASToJsonEncoder
 from basyx.aas.adapter.xml import read_aas_xml_file
-from basyx.aas.model import SetIdentifiableStore, Submodel, Referable, Identifiable
+from basyx.aas.model import SetIdentifiableStore, Submodel, Referable, Identifiable, ModellingKind
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.messsageBoxes
@@ -160,6 +161,13 @@ def readTemplateSubmodels(smFile: Path) -> typing.List[Submodel]:
         logging.exception(f"Error while reading {smFile}: {e}. Submodels can not be read")
         return []
     return [obj for obj in objStore if isinstance(obj, Submodel)]
+
+
+def templateMenuPath(filepath: Path) -> typing.List[str]:
+    """Menu path of a template file: version folders go into its label."""
+    folders = [part for part in filepath.parts[:-1] if not part.isdigit()]
+    version = ".".join(part for part in filepath.parts[:-1] if part.isdigit())
+    return [*folders, f"{filepath.name} (v{version})" if version else filepath.name]
 
 
 class PackTreeView(TreeView):
@@ -321,15 +329,30 @@ class PackTreeView(TreeView):
 
     def onTemplateFileChosen(self, filepath: Path) -> None:
         # File is re-read on each click, so pasted submodels are fresh objects
-        submodels = readTemplateSubmodels(SUBMODEL_TEMPLATES_FOLDER / filepath)
+        file = SUBMODEL_TEMPLATES_FOLDER / filepath
+        submodels = readTemplateSubmodels(file)
+        for other in (file.with_suffix(suffix) for suffix in (".aasx", ".json", ".xml")):
+            if submodels:
+                break
+            if other != file and other.exists():  # same template, other format
+                submodels = readTemplateSubmodels(other)
         if not submodels:
-            QMessageBox.warning(self, "Add existing submodel", f"No submodels found in: {filepath}")
+            QMessageBox.warning(self, "Add submodel from template", f"No submodels found in: {filepath}")
             return
+        submodels.sort(key=lambda sm: sm.id_short or sm.id)
         byLabel = {f"{sm.id_short} ({sm.id})" if sm.id_short else sm.id: sm for sm in submodels}
-        label, ok = QInputDialog.getItem(self, "Add existing submodel",
-                                         f"Submodels in {filepath.name}:", list(byLabel), 0, False)
-        if ok:
-            self.pasteSubmodel(byLabel[label])
+        if len(byLabel) == 1:
+            [submodel] = byLabel.values()
+        else:
+            label, ok = QInputDialog.getItem(self, "Add submodel from template",
+                                             f"Submodels in {filepath.name}:", list(byLabel), 0, False)
+            if not ok:
+                return
+            submodel = byLabel[label]
+        # A new submodel of this asset, not the template itself
+        submodel.id = f"urn:uuid:{uuid.uuid4()}"
+        submodel.kind = ModellingKind.INSTANCE
+        self.pasteSubmodel(submodel)
 
     def pasteSubmodel(self, submodel: Submodel):
         self.treeClipboard.clear()
@@ -398,7 +421,7 @@ class PackTreeView(TreeView):
     # Create Menu for adding existing submodels.
     def initMenuAddExistingSubmodels(self):
         # 1. Initialize the root submenu
-        self.addExistSubmodelsMenu = QMenu("Add existing submodel", self.attrsMenu)
+        self.addExistSubmodelsMenu = QMenu("Add submodel from template", self.attrsMenu)
         self.addExistSubmodelsMenu.setIcon(ADD_ICON)
         self.addExistSubmodelsMenu.menuAction().setEnabled(False)
 
@@ -407,8 +430,7 @@ class PackTreeView(TreeView):
             # current_level tracks where we are in the tree for this specific file
             current_level = self.addExistSubmodelsMenu
 
-            # Filter out parts that are purely numeric (Submodel Versions)
-            clean_parts = [p for p in filepath.parts if not p.isdigit()]
+            clean_parts = templateMenuPath(filepath)
 
             # Use parts to build the nested structure; last part is the file itself
             for part in clean_parts[:-1]:
