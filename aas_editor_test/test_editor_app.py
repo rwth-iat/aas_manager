@@ -133,3 +133,22 @@ def test_orientation_is_restored(qapp) -> None:
 def test_title_names_current_file(opened) -> None:
     opened.mainTreeView.setCurrentIndex(firstItem(opened))
     assert opened.windowTitle().startswith("file.json")
+
+
+def test_menus_show_current_theme_and_orientation(window) -> None:
+    from PyQt6.QtCore import Qt
+
+    window.setOrientation(Qt.Orientation.Horizontal)
+    assert window.setHOrientationAct.isChecked() and not window.setVOrientationAct.isChecked()
+    window.toggleTheme("light")
+    assert [a.text() for a in window.themeActs if a.isChecked()] == ["light"]
+    window.toggleTheme("grey")
+    window.setOrientation(Qt.Orientation.Vertical)
+
+
+def test_check_without_files_says_so(window, qapp) -> None:
+    window.problemsPanel.check()
+    end = time.monotonic() + 10
+    while window.problemsPanel.summaryLabel.text() == "Checking…" and time.monotonic() < end:
+        qapp.processEvents()
+    assert window.problemsPanel.summaryLabel.text() == "No files open"

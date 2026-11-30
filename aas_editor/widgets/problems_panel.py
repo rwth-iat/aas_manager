@@ -106,6 +106,7 @@ class ProblemsPanel(QWidget):
         threading.Thread(target=run, daemon=True).start()
 
     def _showResult(self, generation: int, result) -> None:
+        packs = list(self.packs())
         if generation != self._generation:
             return
         self._checked = True
@@ -121,7 +122,7 @@ class ProblemsPanel(QWidget):
             self._checkCount = count
             self.summaryLabel.setText(
                 f"{plural(count, 'problem')} in {plural(len(result), 'object')}"
-                if result else "No problems")
+                if result else "No problems" if packs else "No files open")
             self.resultsView.expandAll()
         self.countChanged.emit(self.count())
         self.checkFinished.emit()

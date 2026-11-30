@@ -172,7 +172,7 @@ def templateMenuPath(filepath: Path) -> typing.List[str]:
 
 
 class PackTreeView(TreeView):
-    EMPTY_VIEW_MSG = "Drop AAS files here"
+    EMPTY_VIEW_MSG = "Drop AAS files here or use File > Open"
     EMPTY_VIEW_ICON = OPEN_DRAG_ICON
     # Emitted from pool threads; queued to the GUI thread as the view lives there
     packRead = pyqtSignal(str, object)

@@ -313,10 +313,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                                           statusTip="Check GitHub for a newer release",
                                           triggered=lambda: self.checkForUpdates(manual=True))
 
-        # Theme actions
+        # Theme actions: checkable, so the menu shows the current one
         self.themeActs = []
+        themeGroup = QActionGroup(self)
         for theme in self.themes:
-            self.themeActs.append(QAction(theme, self,
+            self.themeActs.append(QAction(theme, themeGroup, checkable=True,
                                           statusTip=f"Choose {theme} theme",
                                           triggered=lambda: self.toggleThemeSlot()))
 
@@ -326,6 +327,15 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.setVOrientationAct = QAction("Vertical", self,
                                           statusTip=f"Set vertical orientation",
                                           triggered=lambda: self.setOrientation(QtCore.Qt.Orientation.Vertical))
+        orientationGroup = QActionGroup(self)
+        for act in (self.setHOrientationAct, self.setVOrientationAct):
+            act.setCheckable(True)
+            orientationGroup.addAction(act)
+
+    def setOrientation(self, o: QtCore.Qt.Orientation) -> None:
+        super().setOrientation(o)
+        self.setHOrientationAct.setChecked(o == QtCore.Qt.Orientation.Horizontal)
+        self.setVOrientationAct.setChecked(o == QtCore.Qt.Orientation.Vertical)
 
     def initMenu(self):
         self.menubar = QMenuBar(self)
@@ -481,6 +491,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         if theme in self.themes:
             toggleStylesheet(self.themes[theme])
             self.currTheme = theme
+            for act in self.themeActs:
+                act.setChecked(act.text() == theme)
 
     def closeEvent(self, a0: QCloseEvent) -> None:
         panes = [self.itemPane, *ItemPane.openedWindows]
