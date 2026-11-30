@@ -807,8 +807,8 @@ class PackTreeView(TreeView):
         overwrites = target == pack.file
         if not overwrites and target in self.model().data(QModelIndex(), OPENED_FILES_ROLE):
             QMessageBox.warning(self, "Not saved",
-                                f"{target.name} is open in AAS Manager. Close it first "
-                                f"or choose another file.")
+                                f"Close it first or choose another file. Open in AAS Manager: "
+                                f"{target.name}")
             return False
         if pack.dropped and overwrites:
             answer = self._askSaveWithoutDropped(pack)
@@ -827,8 +827,9 @@ class PackTreeView(TreeView):
                 return False
         try:
             pack.write(file)
-        except (TypeError, ValueError, OSError) as e:
-            QMessageBox.warning(self, "Not saved", f"{target.name} could not be saved: {e}")
+        except Exception as e:  # any: the caller (e.g. quitting) must know it failed
+            logging.exception(f"Could not save {target}")
+            QMessageBox.warning(self, "Not saved", f"Could not save {target.name}: {e}")
             return False
         if pack.dropped:  # the original is overwritten or left as it was
             pack.dropped = []
@@ -921,7 +922,7 @@ class PackTreeView(TreeView):
         if pack is None:
             return
         if not pack.file.exists():
-            QMessageBox.warning(self, "Revert to saved", f"{pack.file.name} was never saved.")
+            QMessageBox.warning(self, "Revert to saved", f"Never saved: {pack.file.name}")
             return
         if pack.changed:
             answer = QMessageBox.question(

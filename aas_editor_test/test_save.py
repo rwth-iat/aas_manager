@@ -74,7 +74,7 @@ def test_save_as_onto_other_open_file_is_refused(qapp, copies, boxes) -> None:
     assert not view.savePack(packA, str(b))
     assert b.read_bytes() == before
     assert packA.file == a
-    assert boxes and "open" in boxes[0][2]
+    assert boxes and "Open in AAS Manager: b.json" in boxes[0][2]
 
 
 def test_save_as_json_asks_before_dropping_embedded_files(qapp, tmp_path,
@@ -276,3 +276,17 @@ def test_group_rows_have_readable_names(qapp) -> None:
     assert shown["concept_descriptions"].startswith("Concept descriptions (")
     assert shown["fileStore"] == "Files (1)"
     assert "SetIdentifiableStore" not in types.values()
+
+
+def test_any_save_error_is_reported_and_returns_false(qapp, copies, boxes, monkeypatch) -> None:
+    a, _ = copies
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    pack.changed = True
+
+    def fail(*args):
+        raise KeyError("odd value")
+    monkeypatch.setattr(pack, "write", fail)
+    assert not view.saveAll()
+    [(kind, title, text)] = boxes
+    assert kind == "warning" and text.startswith("Could not save") and "odd value" in text
