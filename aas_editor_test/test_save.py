@@ -290,3 +290,25 @@ def test_any_save_error_is_reported_and_returns_false(qapp, copies, boxes, monke
     assert not view.saveAll()
     [(kind, title, text)] = boxes
     assert kind == "warning" and text.startswith("Could not save") and "odd value" in text
+
+
+def test_revert_keeps_tolerant_reading_and_clears_undo(qapp, tmp_path, monkeypatch) -> None:
+    from aas_editor.package import Package
+    from aas_editor_test.test_open_async import waitUntil
+
+    broken = tmp_path / "broken.json"
+    broken.write_text(SAMPLE.read_text().replace('"valueType": "xs:string"', '"valueType": "xs:strin"', 1))
+    view = newPackTreeView()
+    pack = Package(broken, failsafe=True)
+    assert pack.dropped
+    view.add_pack_to_tree(pack)
+    pack.changed = True
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: QMessageBox.StandardButton.Cancel)
+    view.setCurrentIndex(view.model().index(0, 0))
+    view.revertPackWithDialog()
+    assert waitUntil(qapp, lambda: view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+                     and not view.loadingFiles())
+    [reopened] = view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+    assert reopened.dropped  # read tolerantly again
+    assert not view.sourceModel().undo  # undo cannot bring the discarded file back
