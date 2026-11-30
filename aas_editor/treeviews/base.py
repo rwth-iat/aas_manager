@@ -52,6 +52,8 @@ class HeaderView(QHeaderView):
         self.setSectionsMovable(True)
         self.setStretchLastSection(True)
         self.setFixedHeight(TOOLBARS_HEIGHT)
+        # Unsorted: file order. Qt's default would sort column 0 Z to A
+        self.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
 
         self.currSortSection = self.sortIndicatorSection()
         self.currOrder = self.sortIndicatorOrder()
