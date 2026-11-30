@@ -463,6 +463,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                 self.mainTreeView.setCurrentIndex(item)
 
     def onSelectedPackItemChanged(self, item: QModelIndex):
+        pack = item.data(PACKAGE_ROLE)
+        self.setWindowTitle(f"{pack.name} – {WINDOW_TITLE}[*]" if pack else f"{WINDOW_TITLE}[*]")
         if self.mainTreeView.autoScrollToSrcAct.isChecked():
             self.itemPane.openItem(item)
 

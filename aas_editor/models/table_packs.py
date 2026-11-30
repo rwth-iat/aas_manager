@@ -41,7 +41,18 @@ class PacksTable(StandardTable):
         files = set([pack.file for pack in self.openedPacks()])
         return files
 
+    def _packChanged(self, pack: Package) -> None:
+        for row in range(self.rowCount()):
+            index = self.index(row, 0)
+            if self.objByIndex(index).obj is pack:
+                self.dataChanged.emit(index, index, [Qt.ItemDataRole.DisplayRole])
+
     def data(self, index: QModelIndex, role: int = ...) -> Any:
+        if role == Qt.ItemDataRole.DisplayRole and index.column() == 0 \
+                and not index.parent().isValid():
+            pack = self.objByIndex(index).obj
+            if isinstance(pack, Package) and pack.changed:
+                return f"{super().data(index, role)} *"  # unsaved changes
         if role == Qt.ItemDataRole.ForegroundRole:
             return self._getFgColor(index)
         elif role == OPENED_PACKS_ROLE:
@@ -95,6 +106,7 @@ class PacksTable(StandardTable):
     def _getKwargsForItemInit(self, obj: Union[Package, 'SubmodelElement', Iterable], parent):
         kwargs = super()._getKwargsForItemInit(obj, parent)
         if isinstance(obj, Package):
+            obj.onChanged = self._packChanged
             kwargs["parent"] = self._rootItem
             kwargs["new"] = False
         return kwargs

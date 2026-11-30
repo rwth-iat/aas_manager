@@ -155,3 +155,20 @@ def test_opening_open_file_selects_it(qapp, copies, boxes) -> None:
     assert boxes == []
     assert view.currentIndex().data(PACKAGE_ROLE) is packA
     assert not view.loadingFiles()
+
+
+def test_unsaved_file_row_is_marked(qapp, copies) -> None:
+    from PyQt6.QtCore import Qt
+
+    a, _ = copies
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    row = view.model().index(0, 0)
+    changes = []
+    view.model().dataChanged.connect(lambda *args: changes.append(args))
+    assert row.data(Qt.ItemDataRole.DisplayRole) == "a.json"
+    pack.changed = True
+    assert changes
+    assert row.data(Qt.ItemDataRole.DisplayRole) == "a.json *"
+    assert view.savePack(pack)
+    assert row.data(Qt.ItemDataRole.DisplayRole) == "a.json"

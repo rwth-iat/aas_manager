@@ -128,3 +128,8 @@ def test_orientation_is_restored(qapp) -> None:
             second.close()
     finally:
         first.close()
+
+
+def test_title_names_current_file(opened) -> None:
+    opened.mainTreeView.setCurrentIndex(firstItem(opened))
+    assert opened.windowTitle().startswith("file.json")

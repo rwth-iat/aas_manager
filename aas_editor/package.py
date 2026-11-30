@@ -99,6 +99,7 @@ class Package:
             if obj.id not in DEFAULT_COMPLETIONS[Key]["value"]:
                 DEFAULT_COMPLETIONS[Key]["value"].append(obj.id)
         self._changed = False
+        self.onChanged = None  # called when changed flips, e.g. to mark the tree row
 
     @property
     def file(self):
@@ -115,7 +116,10 @@ class Package:
 
     @changed.setter
     def changed(self, value: bool):
-        self._changed = bool(value)
+        if self._changed != bool(value):
+            self._changed = bool(value)
+            if self.onChanged is not None:
+                self.onChanged(self)
 
     @property
     def writeJsonInAasx(self):
