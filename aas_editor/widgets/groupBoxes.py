@@ -7,6 +7,7 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import logging
 import copy
 from enum import unique, Enum
 from inspect import isabstract
@@ -135,7 +136,7 @@ class ObjGroupBox(GroupBox):
 
     def getInputWidget(self, param: str, val, **kwargs) -> QWidget:
         paramTypeHint = self.reqParamsDict[param]
-        print(f"Getting widget for param: {param} of type: {paramTypeHint}")
+        logging.debug(f"Getting widget for param: {param} of type: {paramTypeHint}")
         widget = InputWidgetUtil.getInputWidget(paramTypeHint, objVal=val, **kwargs)
         self.paramWidgets[param] = widget
         if isinstance(widget, StandardInputWidget) and issubtype(widget.objType, str):
@@ -247,7 +248,7 @@ class ObjGroupBox(GroupBox):
                 self.delInputWidget(widget)
             self.initLayout()
         else:
-            print("Value does not fit to req obj type", type(val), self.objTypeHint)
+            logging.debug(f"Value does not fit to req obj type {type(val)} {self.objTypeHint}")
 
 
 class SingleWidgetGroupBox(GroupBox):
@@ -355,7 +356,7 @@ class IterableGroupBox(GroupBox):
             for val in self.objVal:
                 self._addInputWidget(val)
         else:
-            print("Value is not iterable")
+            logging.debug("Value is not iterable")
             for widget in reversed(self.inputWidgets):
                 self.delInputWidget(widget)
 
@@ -478,13 +479,13 @@ class ModelReferenceGroupBox(ObjGroupBox):
             validator=lambda chosenIndex: isinstance(chosenIndex.data(OBJECT_ROLE), Referable))
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            print("Item adding accepted")
+            logging.debug("Item adding accepted")
             item = dialog.getChosenItem()
             referable = item.data(OBJECT_ROLE)
             reference = ModelReference.from_referable(referable)
             self.setVal(reference)
         else:
-            print("Item adding cancelled")
+            logging.debug("Item adding cancelled")
         dialog.deleteLater()
 
 

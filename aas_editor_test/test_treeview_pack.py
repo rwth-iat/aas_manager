@@ -89,3 +89,32 @@ class TestReadTemplateSubmodels:
         (tmp_path / "broken.json").write_text("not json")
 
         assert readTemplateSubmodels(tmp_path / "broken.json") == []
+
+
+class TestDragAndDrop:
+    def test_only_local_aas_files_are_taken(self, qapp: object) -> None:
+        from PyQt6.QtCore import QMimeData, QUrl
+
+        from aas_editor.treeviews.treeview_pack import PackTreeView
+
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile("/a/b.AASX"), QUrl.fromLocalFile("/a/c.pdf"),
+                      QUrl("https://example.com/d.json")])
+        assert PackTreeView.droppedAasFiles(data) == ["/a/b.AASX"]
+        text = QMimeData()
+        text.setText("just text")
+        assert PackTreeView.droppedAasFiles(text) == []
+
+
+def test_collapse_recursively_collapses_children(qapp: object) -> None:
+    from aas_editor_test.test_performance import newPackTreeView
+    from aas_editor.package import Package
+    from aas_editor_test.conftest import TEST_FILES_DIR
+
+    view = newPackTreeView()
+    view.add_pack_to_tree(Package(TEST_FILES_DIR / "IDTA 02002-1-0_Template_ContactInformation.json"))
+    view.expandAll()
+    pack = view.model().index(0, 0)
+    child = view.model().index(0, 0, pack)
+    view.collapseRecursively(pack)
+    assert not view.isExpanded(pack) and not view.isExpanded(child)

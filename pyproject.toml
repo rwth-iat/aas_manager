@@ -36,13 +36,13 @@ maintainers = [
   {name = "Igor Garmaev", email = "i.garmaev@iat.rwth-aachen.de"},
 ]
 description = """
-AAS Manager is a free, open source, cross-platform viewer/editor based for Asset Administration Shell (AAS).
+AAS Manager is a free, open source, cross-platform viewer/editor for Asset Administration Shell (AAS).
 The editor is based on PyQt Framework and Eclipse BaSyx Python SDK (https://github.com/eclipse-basyx/basyx-python-sdk).
 Developed at the Chair of Information and Automation Systems for Process and Material Technology at RWTH Aachen.
 """
 readme = "README.md"
 license = {text = "GNU General Public License v3.0"}
-keywords = ["AAX"]
+keywords = ["AAS", "Asset Administration Shell", "AASX"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python"

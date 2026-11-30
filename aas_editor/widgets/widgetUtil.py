@@ -7,6 +7,7 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import logging
 from inspect import isabstract
 from typing import Union
 
@@ -41,7 +42,7 @@ class InputWidgetUtil:
         objTypeHint = cls.handleTypeHint(objTypeHint, parent)
 
         if objVal and not isValOk4Typehint(objVal, objTypeHint):
-            print("Given object type does not match to real object type:", objTypeHint, objVal)
+            logging.debug(f"Given object type does not match to real object type: {objTypeHint} {objVal}")
             objVal = None
 
         paramsToAttrs = paramsToAttrs if paramsToAttrs else ClassesInfo.paramsToAttrs(objTypeHint)

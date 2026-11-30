@@ -847,9 +847,10 @@ class PackTreeView(TreeView):
                                          f"Do you want to save your changes in {pack} before closing?",
                                          standardButtons=QMessageBox.StandardButton.Save |
                                                          QMessageBox.StandardButton.Cancel |
-                                                         QMessageBox.StandardButton.Discard)
+                                                         QMessageBox.StandardButton.Discard,
+                                         parent=self)
                     dialog.setDefaultButton(QMessageBox.StandardButton.Save)
-                    dialog.button(QMessageBox.StandardButton.Save).setText("&Save&Close")
+                    dialog.button(QMessageBox.StandardButton.Save).setText("&Save and Close")
                     res = dialog.exec()
                     if res == QMessageBox.StandardButton.Save:
                         if not self.savePack():
@@ -984,18 +985,26 @@ class PackTreeView(TreeView):
                     break
                 i += delta
 
+    @staticmethod
+    def droppedAasFiles(mimeData) -> list[str]:
+        return [url.toLocalFile() for url in mimeData.urls()
+                if url.isLocalFile() and Path(url.toLocalFile()).suffix.lower() in (".aasx", ".json", ".xml")]
+
     def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls:
+        if self.droppedAasFiles(event.mimeData()):
             event.accept()
+        else:
+            event.ignore()
 
     def dragMoveEvent(self, event):
-        if event.mimeData().hasUrls:
+        if self.droppedAasFiles(event.mimeData()):
             event.accept()
+        else:
+            event.ignore()
 
     def dropEvent(self, e: QDropEvent) -> None:
         self.userOpenStarted.emit()
-        for url in e.mimeData().urls():
-            file = str(url.toLocalFile())
+        for file in self.droppedAasFiles(e.mimeData()):
             self.openPack(file)
 
     def onOneItemDelClear(self, index: QModelIndex):

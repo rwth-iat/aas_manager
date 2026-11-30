@@ -25,7 +25,7 @@ class AboutMessageBox(QMessageBox):
         self.setText(
             f"{APPLICATION_NAME}<br>"
             f"{APPLICATION_INFO}<br><br>"
-            f"Website: <a href='{DEVELOPER_WEB}'>{DEVELOPER_WEB}</a><br>"
+            f"Website: <a href='https://{DEVELOPER_WEB}'>{DEVELOPER_WEB}</a><br>"
             f"Project Homepage: <a href='{APPLICATION_LINK}'>{APPLICATION_LINK}</a><br>"
             f"Version: {VERSION}<br>"
             f"AAS Metamodel Version: {AAS_METAMODEL_VERSION}<br>"

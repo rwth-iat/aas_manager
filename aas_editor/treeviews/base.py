@@ -231,6 +231,13 @@ class BasicTreeView(QTreeView):
         super(BasicTreeView, self).setModel(model)
         self.modelChanged.emit(model)
 
+    def collapseRecursively(self, index: QModelIndex) -> None:
+        """Collapse the item and all items below it, so expanding shows one level."""
+        model = self.model()
+        for row in range(model.rowCount(index) if self.isExpanded(index) else 0):
+            self.collapseRecursively(model.index(row, 0, index))
+        QTreeView.collapse(self, index)
+
     def setModelWithProxy(self, model: QtCore.QAbstractItemModel) -> None:
         # proxy model will always be used by setting new models
         proxyModel = SearchProxyModel()
@@ -425,7 +432,7 @@ class TreeView(BasicTreeView):
                                       shortcut=SC_COLLAPSE_RECURS,
                                       shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut,
                                       statusTip="Collapse recursively selected item",
-                                      triggered=lambda: self.collapse(self.currentIndex()))
+                                      triggered=lambda: self.collapseRecursively(self.currentIndex()))
         self.addAction(self.collapseRecAct)
 
         self.collapseAllAct = QAction(COLLAPSE_ALL_ICON, "Collapse all", self,
@@ -635,7 +642,7 @@ class TreeView(BasicTreeView):
             self.model().setData(QModelIndex(), font, Qt.ItemDataRole.FontRole)
             self.setFont(font)
         else:
-            print("zoom pressed with no model")
+            logging.debug("zoom pressed with no model")
 
     def onUndo(self):
         self._setItemData(QModelIndex(), NOT_GIVEN, UNDO_ROLE)
@@ -826,7 +833,7 @@ class TreeView(BasicTreeView):
                 continue
             result = self._setItemData(parent, obj, ADD_ITEM_ROLE)
         if dialog.result() == QDialog.DialogCode.Rejected:
-            print("Item adding cancelled")
+            logging.debug("Item adding cancelled")
         dialog.deleteLater()
         self.setFocus()
         return result
@@ -852,7 +859,7 @@ class TreeView(BasicTreeView):
                 continue
             result = self._setItemData(index, obj, Qt.ItemDataRole.EditRole)
         if dialog.result() == QDialog.DialogCode.Rejected:
-            print("Item editing cancelled")
+            logging.debug("Item editing cancelled")
         dialog.deleteLater()
         self.setFocus()
         self.setCurrentIndex(index)
