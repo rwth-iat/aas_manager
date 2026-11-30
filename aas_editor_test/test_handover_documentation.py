@@ -187,3 +187,12 @@ class TestPdfProcessingThread:
         assert errors == []
         assert "Encrypted hello" in prompts[0]
         assert json.loads(emitted[0]) == json.loads(answer)
+
+
+def test_api_key_is_not_shown_when_switching_to_ollama(handover_dialog) -> None:
+    dialog = handover_dialog
+    providers = dialog.providerLineEdit
+    providers.setCurrentIndex(next(i for i in range(providers.count()) if providers.itemText(i) != "Ollama"))
+    dialog.apiKeyLineEdit.setText("sk-secret")
+    providers.setCurrentText("Ollama")
+    assert dialog.apiKeyLineEdit.text() == ""

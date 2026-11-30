@@ -379,6 +379,8 @@ class HandoverDocumentationToolDialog(QDialog):
 
     def provider_changed(self):
         provider = self.providerLineEdit.currentText()
+        # Key and base URL share the field: a key must neither show nor go out as URL
+        self.apiKeyLineEdit.clear()
         self.modelLineEdit.setPlaceholderText(LLM_PROVIDERS[provider]["default_model"])
         if provider == "Ollama":
             self.apiKeyLabel.setText("Base URL:")
