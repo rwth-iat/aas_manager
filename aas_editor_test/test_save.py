@@ -123,3 +123,22 @@ def test_recent_files_menu_follows_save(qapp, copies, tmp_path) -> None:
     first = view.recentFileActs[0]
     assert first.isVisible() and first.text() == "recent.json"
     assert first.data() == target.as_posix()
+
+
+def test_failed_add_leaves_file_unchanged(qapp, copies, boxes) -> None:
+    import copy
+
+    from PyQt6.QtCore import QModelIndex
+
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, NAME_ROLE
+
+    a, _ = copies
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    model = view.model()
+    packIndex = model.index(0, 0)
+    submodels = next(model.index(r, 0, packIndex) for r in range(model.rowCount(packIndex))
+                     if model.index(r, 0, packIndex).data(NAME_ROLE) == "submodels")
+    duplicate = copy.deepcopy(next(iter(pack.submodels)))
+    assert not view._setItemData(submodels, duplicate, ADD_ITEM_ROLE)
+    assert not pack.changed and not view.isWindowModified()

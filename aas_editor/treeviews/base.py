@@ -889,8 +889,9 @@ class TreeView(BasicTreeView):
         else:
             raise ValueError("Role can be only of Item Edit type: "
                              "EditRole, AddItemRole, CLEAR_ROLE, UNDO_ROLE, REDO_ROLE")
-        self.setWindowModified(True)
-        self.markPackChanged(index)
+        if result:  # a failed or cancelled change leaves the file as it was
+            self.setWindowModified(True)
+            self.markPackChanged(index)
         return result
 
     def commitData(self, editor: QWidget) -> None:
