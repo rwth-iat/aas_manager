@@ -7,6 +7,7 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import ast
 import datetime
 import decimal
 from abc import abstractmethod
@@ -18,7 +19,8 @@ import dateutil
 import pytz
 from PyQt6 import QtGui
 from PyQt6.QtCore import pyqtSignal, Qt, QTimer
-from PyQt6.QtGui import QMouseEvent, QIntValidator
+from PyQt6.QtCore import QRegularExpression
+from PyQt6.QtGui import QMouseEvent, QRegularExpressionValidator
 from PyQt6.QtWidgets import QLineEdit, QComboBox, QWidget, QCompleter, QHBoxLayout, QPlainTextEdit, QPushButton, \
     QFileDialog, QVBoxLayout, QDateEdit, QDateTimeEdit, QCheckBox
 from basyx.aas.model.datatypes import Date
@@ -28,6 +30,11 @@ from aas_editor.utils.util import inheritors
 from aas_editor.utils.util_classes import PreObject
 from aas_editor.utils.util_type import isoftype, issubtype, getTypeName, getArgs
 from aas_editor.widgets.buttons import CloseButton
+
+
+def intValidator() -> QRegularExpressionValidator:
+    """Any size of integer: QIntValidator stops at 32 bits, xs:long does not."""
+    return QRegularExpressionValidator(QRegularExpression(r"[+-]?\d*"))
 
 
 class LineEdit(QLineEdit):
@@ -164,16 +171,30 @@ class BytesEdit(QWidget):
         text = self.plainTextEdit.toPlainText()
         if not text:
             return PreObject(type(None), (), {})
-        elif text.startswith(("b'", 'b"')) and text.endswith(("'", '"')):
-            return PreObject(eval, (text,), {})
-        else:
+        try:
+            value = ast.literal_eval(text)  # a literal only, never code
+        except (ValueError, SyntaxError):
+            value = None
+        if not isinstance(value, bytes):
             raise ValueError("Value must be of type: b'text'")
+        return PreObject.useExistingObject(value)
 
     def getObj2add(self):
         return self.getPreObj().init()
 
     def setPlainText(self, text):
         self.plainTextEdit.setPlainText(text)
+
+
+def withZone(dateTime: datetime.datetime, tzinfo) -> datetime.datetime:
+    if hasattr(tzinfo, "localize"):  # pytz zones need localize, replace gives LMT
+        return tzinfo.localize(dateTime.replace(tzinfo=None))
+    return dateTime.replace(tzinfo=tzinfo)
+
+
+def _zone(data):
+    """Combo box data of a time zone: a pytz name or a fixed tzinfo."""
+    return pytz.timezone(data) if isinstance(data, str) else data
 
 
 class WidgetWithTZinfo(QWidget):
@@ -230,7 +251,7 @@ class DurationEdit(QWidget):
         for lineEdit in self.lineEdits:
             self.layout().addWidget(lineEdit)
             if self.useValidators:
-                lineEdit.setValidator(QIntValidator())
+                lineEdit.setValidator(intValidator())
 
     def duration(self) -> dateutil.relativedelta.relativedelta:
         return self.getObj2add()
@@ -243,13 +264,13 @@ class DurationEdit(QWidget):
             else:
                 val = Duration_kwargs(**val.kwargs)
         if isinstance(val, (dateutil.relativedelta.relativedelta, Duration_kwargs)):
-            self.yearsEdit.setText(val.years)
-            self.monthsEdit.setText(val.months)
-            self.daysEdit.setText(val.days)
-            self.hoursEdit.setText(val.hours)
-            self.minutesEdit.setText(val.minutes)
-            self.secondsEdit.setText(val.seconds)
-            self.microsecondsEdit.setText(val.microseconds)
+            self.yearsEdit.setText(str(val.years))
+            self.monthsEdit.setText(str(val.months))
+            self.daysEdit.setText(str(val.days))
+            self.hoursEdit.setText(str(val.hours))
+            self.minutesEdit.setText(str(val.minutes))
+            self.secondsEdit.setText(str(val.seconds))
+            self.microsecondsEdit.setText(str(val.microseconds))
         else:
             raise TypeError("arg1 must be instance of type dateutil.relativedelta.relativedelta:", type(val))
 
@@ -305,13 +326,11 @@ class DateTimeEdit(WidgetWithTZinfo):
 
     def dateTime(self) -> datetime.datetime:
         dateTime = self.dateTimeEdit.dateTime().toPyDateTime()
-        tzinfo = self.tzinfoEdit.getObj2add()
-        dateTime = dateTime.replace(tzinfo=tzinfo)
-        return dateTime
+        return withZone(dateTime, self.tzinfoEdit.getObj2add())
 
     def setDateTime(self, val: datetime.datetime):
         assert isinstance(val, datetime.datetime), "val must be instance of type datetime.datetime"
-        self.dateTimeEdit.setDateTime(val)
+        self.dateTimeEdit.setDateTime(val.replace(tzinfo=None))  # wall clock as given
         self.tzinfoEdit.setVal(val.tzinfo)
 
 
@@ -330,12 +349,13 @@ class TimeEdit(WidgetWithTZinfo):
     def time(self) -> datetime.time:
         time = self.timeEdit.time().toPyTime()
         tzinfo = self.tzinfoEdit.getObj2add()
-        time = time.replace(tzinfo=tzinfo)
-        return time
+        if hasattr(tzinfo, "localize"):  # pytz: offset of today, not of the year 1900
+            tzinfo = tzinfo.localize(datetime.datetime.now().replace(tzinfo=None)).tzinfo
+        return time.replace(tzinfo=tzinfo)
 
     def setTime(self, val: datetime.time):
         assert isinstance(val, datetime.time), "val must be instance of type datetime.time"
-        self.timeEdit.setTime(val)
+        self.timeEdit.setTime(val.replace(tzinfo=None))
         self.tzinfoEdit.setVal(val.tzinfo)
 
 
@@ -396,7 +416,7 @@ class StandardInputWidget(QWidget):
         elif issubtype(self.objType, int):
             widget = LineEdit(self)
             if self.useValidators:
-                widget.setValidator(QIntValidator())
+                widget.setValidator(intValidator())
         elif issubtype(self.objType, (float, decimal.Decimal)):
             widget = LineEdit(self)
         elif issubtype(self.objType, (Enum, Type)):
@@ -451,7 +471,7 @@ class StandardInputWidget(QWidget):
         elif issubtype(self.objType, (str, int, float)) and isoftype(val, (str, int, float)):
             self.widget.setText(str(val))
         elif issubtype(self.objType, decimal.Decimal) and isoftype(val, (decimal.Decimal, int, float)):
-            self.widget.setText(str(float(val)))
+            self.widget.setText(str(val))
         elif issubtype(self.objType, (Enum, Type)):
             index = self.widget.findData(val)
             if index >= 0:
@@ -486,11 +506,7 @@ class SpecialInputWidget(StandardInputWidget):
 
     def getPreObj(self):
         if issubtype(self.objType, datetime.tzinfo):
-            text = self.widget.currentData()
-            if text is not None:
-                return PreObject(pytz.timezone, (text,), {})
-            else:
-                return PreObject(type(None), (), {})
+            return PreObject.useExistingObject(_zone(self.widget.currentData()))
         elif issubtype(self.objType, datetime.datetime):
             return PreObject.useExistingObject(self.widget.dateTime())
         elif issubtype(self.objType, datetime.date):
@@ -503,11 +519,7 @@ class SpecialInputWidget(StandardInputWidget):
     def getObj2add(self):
         """Return resulting obj due to user input data"""
         if issubtype(self.objType, datetime.tzinfo):
-            text = self.widget.currentData()
-            if text is not None:
-                obj = pytz.timezone(text)
-            else:
-                obj = None
+            obj = _zone(self.widget.currentData())
         elif issubtype(self.objType, datetime.datetime):
             obj = self.widget.dateTime()
         elif issubtype(self.objType, datetime.date):
@@ -535,7 +547,11 @@ class SpecialInputWidget(StandardInputWidget):
             elif issubtype(self.objType, datetime.time) and isoftype(val, datetime.time):
                 self.widget.setTime(val)
             elif issubtype(self.objType, datetime.tzinfo) and isoftype(val, datetime.tzinfo):
-                self.widget.setCurrentIndex(self.widget.findData(val))
+                index = self.widget.findData(getattr(val, "zone", str(val)))
+                if index < 0:  # a fixed offset such as +02:00
+                    self.widget.addItem(str(val), val)
+                    index = self.widget.count() - 1
+                self.widget.setCurrentIndex(index)
             elif issubtype(self.objType, dateutil.relativedelta.relativedelta) \
                     and isoftype(val, dateutil.relativedelta.relativedelta):
                 self.widget.setDuration(val)

@@ -1,0 +1,108 @@
+"""Value editors give back what they were given, or what the user typed."""
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import datetime
+import decimal
+
+import dateutil.relativedelta as rd
+import pytest
+import pytz
+from basyx.aas.model import datatypes as dt
+
+
+@pytest.fixture
+def widgets(qapp):
+    from aas_editor.widgets import editWidgets
+
+    return editWidgets
+
+
+def test_duration_roundtrip(widgets) -> None:
+    value = rd.relativedelta(days=3, hours=2)
+    assert widgets.SpecialInputWidget(dt.Duration, objVal=value).getObj2add() == value
+
+
+@pytest.mark.parametrize("value", [
+    datetime.datetime(2024, 6, 1, 12, 0, tzinfo=datetime.timezone.utc),
+    datetime.datetime(2024, 6, 1, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=2))),
+    pytz.timezone("Europe/Berlin").localize(datetime.datetime(2024, 6, 1, 12, 0)),
+])
+def test_datetime_keeps_timezone(widgets, value) -> None:
+    out = widgets.SpecialInputWidget(dt.DateTime, objVal=value).getObj2add()
+    assert out == value and out.utcoffset() == value.utcoffset()
+
+
+def test_chosen_zone_gives_its_real_offset(widgets) -> None:
+    edit = widgets.SpecialInputWidget(dt.DateTime, objVal=datetime.datetime(2024, 6, 1, 12, 0))
+    zones = edit.widget.tzinfoEdit.widget
+    zones.setCurrentIndex(zones.findData("Europe/Berlin"))
+    assert edit.getObj2add().utcoffset() == datetime.timedelta(hours=2)
+
+
+def test_decimal_keeps_precision(widgets) -> None:
+    value = decimal.Decimal("12345678901234567890.123456789")
+    assert widgets.StandardInputWidget(dt.Decimal, objVal=value).getObj2add() == value
+
+
+def test_long_beyond_32_bits_is_accepted(widgets) -> None:
+    edit = widgets.StandardInputWidget(dt.Long, objVal=dt.Long(5000000000))
+    assert edit.widget.hasAcceptableInput()
+    assert edit.getObj2add() == 5000000000
+
+
+def test_bytes_are_not_evaluated_as_code(widgets) -> None:
+    edit = widgets.SpecialInputWidget(bytes)
+    edit.widget.plainTextEdit.setPlainText("b'' + bytes(str(__import__('os').getpid()), 'ascii') + b''")
+    with pytest.raises(ValueError):
+        edit.getObj2add()
+    edit.widget.plainTextEdit.setPlainText("b'\\x00ab'")
+    assert edit.getObj2add() == b"\x00ab"
+
+
+class TestCellEditor:
+    @pytest.fixture
+    def cell(self, qapp):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QStandardItem, QStandardItemModel
+        from PyQt6.QtWidgets import QStyleOptionViewItem, QTreeView
+
+        from aas_editor.delegates import EditDelegate
+
+        def make(value):
+            model = QStandardItemModel()
+            item = QStandardItem()
+            item.setData(value, Qt.ItemDataRole.EditRole)
+            model.appendRow(item)
+            view = QTreeView()
+            view.setModel(model)
+            delegate = EditDelegate(view)
+            index = model.index(0, 0)
+            editor = delegate.createEditor(view.viewport(), QStyleOptionViewItem(), index)
+            delegate.setEditorData(editor, index)
+            return view, delegate, editor, index
+        return make
+
+    def test_bool_cell(self, cell) -> None:
+        from PyQt6.QtCore import Qt
+
+        view, delegate, editor, index = cell(True)
+        editor.setChecked(False)
+        delegate.setModelData(editor, index.model(), index)
+        assert index.data(Qt.ItemDataRole.EditRole) is False
+
+    def test_empty_int_cell_keeps_value(self, cell) -> None:
+        from PyQt6.QtCore import Qt
+
+        view, delegate, editor, index = cell(5)
+        editor.setText("")
+        delegate.setModelData(editor, index.model(), index)
+        assert index.data(Qt.ItemDataRole.EditRole) == 5
+
+    def test_big_int_cell(self, cell) -> None:
+        from PyQt6.QtCore import Qt
+
+        view, delegate, editor, index = cell(5)
+        editor.setText("5000000000")
+        assert editor.hasAcceptableInput()
+        delegate.setModelData(editor, index.model(), index)
+        assert index.data(Qt.ItemDataRole.EditRole) == 5000000000
