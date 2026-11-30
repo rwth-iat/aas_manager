@@ -47,7 +47,7 @@ from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, PACKAGE_ROL
     CLEAR_ROW_ROLE, AppSettings, COLUMN_NAME_ROLE, OBJECT_COLUMN_NAME, \
     OBJECT_VALUE_COLUMN_NAME, DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, COPY_ROLE, SUBMODEL_TEMPLATES_FOLDER, UPDATE_ROLE, \
     RECOVERY_DIR, SETTINGS
-from aas_editor.settings.shortcuts import SC_OPEN, SC_SAVE_ALL
+from aas_editor.settings.shortcuts import SC_CLOSE_FILE, SC_OPEN, SC_SAVE_ALL, SC_SAVE_AS
 from aas_editor.settings.icons import NEW_PACK_ICON, OPEN_ICON, OPEN_DRAG_ICON, SAVE_ICON, SAVE_ALL_ICON, ADD_ICON, \
     EDIT_JSON_ICON
 from aas_editor.utils import util_type
@@ -285,6 +285,7 @@ class PackTreeView(TreeView):
                                enabled=False)
 
         self.saveAsAct = QAction("Save As...", self,
+                                 shortcut=SC_SAVE_AS,
                                  statusTip="Save current file as..",
                                  triggered=lambda: self.savePackAsWithDialog(),
                                  enabled=False)
@@ -304,6 +305,7 @@ class PackTreeView(TreeView):
                                   enabled=True)
 
         self.closeAct = QAction("Close AAS file", self,
+                                shortcut=SC_CLOSE_FILE,
                                 statusTip="Close current file",
                                 triggered=lambda: self.closeFileWithDialog(),
                                 enabled=False)
