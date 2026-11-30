@@ -12,6 +12,7 @@ import copy
 import logging
 import traceback
 from collections import namedtuple, deque
+from collections.abc import MutableSequence
 from typing import Any, Iterable, Union, AbstractSet, List, Optional
 
 from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QItemSelection, QSize, \
@@ -38,9 +39,9 @@ SetDataItem = namedtuple("SetDataItem", ("index", "value", "role"))
 Reinsert = namedtuple("Reinsert", ("obj", "row"))
 
 
-def insertAt(container: Union[list, dict, AbstractSet], obj, row: Optional[int]) -> None:
+def insertAt(container: Union[MutableSequence, dict, AbstractSet], obj, row: Optional[int]) -> None:
     """Add obj to the container so that iterating it yields obj at row."""
-    if isinstance(container, list):
+    if isinstance(container, MutableSequence):
         container.insert(len(container) if row is None else row, obj)
         return
     # Sets and dicts keep insertion order: re-add the items after row
@@ -50,11 +51,19 @@ def insertAt(container: Union[list, dict, AbstractSet], obj, row: Optional[int])
         container[obj.key] = obj.value
         container.update(tailItems)
     else:
-        for item in tail:
-            container.discard(item)
-        container.add(obj)
-        for item in tail:
-            container.add(item)
+        before = list(container)
+        try:
+            for item in tail:
+                container.discard(item)
+            container.add(obj)
+            for item in tail:
+                container.add(item)
+        except Exception:  # e.g. duplicate idShort: leave the set as it was
+            for item in list(container):
+                container.discard(item)
+            for item in before:
+                container.add(item)
+            raise
 
 
 class StandardTable(QAbstractItemModel):
@@ -205,8 +214,9 @@ class StandardTable(QAbstractItemModel):
 
     def _addItemObjToParentObj(self, obj: Union[Package, 'SubmodelElement', Iterable],
                                parent: QModelIndex, row: Optional[int] = None):
-        parentObj = parent.data(OBJECT_ROLE)
-        if isinstance(parentObj, (AbstractSet, list, dict)):
+        # Not parent.data(): Qt hands out a copy of a list or dict
+        parentObj = self.objByIndex(parent).obj
+        if isinstance(parentObj, (AbstractSet, MutableSequence, dict)):
             insertAt(parentObj, obj, row)
         else:
             raise AttributeError(
@@ -426,15 +436,20 @@ class StandardTable(QAbstractItemModel):
         if ClassesInfo.changedParentObject(type(parentObj)) and index.parent().isValid():
             parentObj = getattr(parentObj, ClassesInfo.changedParentObject(type(parentObj)))
 
-        if isinstance(parentObj, list):
+        if isinstance(parentObj, MutableSequence):
             oldValue = item.obj
             objIndex = parentObj.index(item.obj)
             parentObj[objIndex] = newValue
             item.obj = newValue
         elif isinstance(parentObj, AbstractSet):
             oldValue = item.obj
-            parentObj.remove(item.obj)
-            parentObj.add(newValue)
+            row = list(parentObj).index(oldValue)
+            parentObj.remove(oldValue)
+            try:
+                insertAt(parentObj, newValue, row)  # same place, not the end
+            except Exception:
+                insertAt(parentObj, oldValue, row)
+                raise
             item.obj = newValue
         elif isinstance(item.obj, DictItem):
             oldValue: DictItem = item.obj
@@ -505,8 +520,8 @@ class StandardTable(QAbstractItemModel):
 
         for currRow in range(row+count-1, row-1, -1):
             child = parentItem.children()[currRow]
-            if isinstance(parentObj, (list, dict, AbstractSet)):
-                if isinstance(parentObj, list):
+            if isinstance(parentObj, (MutableSequence, dict, AbstractSet)):
+                if isinstance(parentObj, MutableSequence):
                     oldValue = parentObj.pop(currRow)
                 elif isinstance(parentObj, dict):
                     oldValue: DictItem = child.data(OBJECT_ROLE)

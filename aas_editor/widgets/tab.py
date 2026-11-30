@@ -354,6 +354,10 @@ class ItemPane(QWidget):
 
     def _onDataChanged(self) -> None:
         """Edits elsewhere show in the JSON tab, unless it has own changes."""
+        if self.packItem.isValid() and self.packItem.data(OBJECT_ROLE) is not self.packItemObj:
+            # Replaced (dialog, JSON, paste): show and edit the new object
+            self._openItem(QModelIndex(self.packItem))
+            return
         if self.viewTabs.currentWidget() is self.jsonPage:
             self._showJson()
 

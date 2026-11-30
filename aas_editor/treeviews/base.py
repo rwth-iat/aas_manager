@@ -18,7 +18,7 @@
 import logging
 from typing import Optional, List, Any
 
-from PyQt6.QtCore import Qt, pyqtSignal, QRect, QPoint, QAbstractItemModel, QModelIndex, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QRect, QPoint, QAbstractItemModel, QModelIndex, QPersistentModelIndex, QTimer
 from PyQt6.QtGui import QMouseEvent, QPaintEvent, QPainter, QWheelEvent, QAction, QPalette, QColor, QClipboard, \
     QKeyEvent
 from PyQt6.QtWidgets import QTreeView, QHeaderView, QWidget, QMenu, QAbstractItemView, QApplication, QDialog
@@ -647,8 +647,16 @@ class TreeView(BasicTreeView):
         index = self.currentIndex()
         self.model().setData(index, NOT_GIVEN, UPDATE_ROLE)
 
+    @staticmethod
+    def oneIndexPerRow(indexes: List[QModelIndex]) -> List[QModelIndex]:
+        """A selected row is a selected cell per column: keep one, column 0 first."""
+        rows = {}
+        for index in sorted(indexes, key=lambda i: i.column()):
+            rows.setdefault((QPersistentModelIndex(index.parent()), index.row()), index)
+        return list(rows.values())
+
     def onDelClear(self):
-        indexes = self.getTopLevelSameLevelIndexes(self.selectedIndexes())
+        indexes = self.getTopLevelSameLevelIndexes(self.oneIndexPerRow(self.selectedIndexes()))
         if indexes and len(indexes) == 1:
             self.onOneItemDelClear(indexes[0])
         elif indexes:
@@ -668,7 +676,7 @@ class TreeView(BasicTreeView):
             self.onOneItemDelClear(index)
 
     def onCopy(self):
-        indexes = self.selectedIndexes()
+        indexes = self.oneIndexPerRow(self.selectedIndexes())
         if indexes and len(indexes) == 1:
             self.onOneItemCopy(indexes[0])
         elif indexes:

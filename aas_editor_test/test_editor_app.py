@@ -94,3 +94,20 @@ class TestClose:
         pane = ItemPane.openItemInNewWindow(firstItem(opened))
         assert opened.close()
         assert not pane.isVisible()
+
+
+class TestItemPaneFollowsReplace:
+    def test_detail_tab_shows_replacing_object(self, opened) -> None:
+        import copy
+
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.settings.app_settings import OBJECT_ROLE
+
+        tree = opened.mainTreeView
+        index = firstItem(opened)
+        tree.setCurrentIndex(index)
+        new = copy.deepcopy(index.data(OBJECT_ROLE))
+        new.parent = None
+        tree._setItemData(index, new, Qt.ItemDataRole.EditRole)
+        assert opened.itemPane.attrsTreeView.sourceModel().mainObj is new
