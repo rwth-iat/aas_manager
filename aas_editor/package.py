@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import threading
+import dataclasses
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -283,6 +284,8 @@ class Package:
             json.dump({
                 "original_path": original_file.as_posix(),
                 "recovery_filename": rec_path.name,
+                # Saving the restored package over the original must still warn
+                "dropped": [dataclasses.asdict(d) for d in self.dropped],
             }, f)
         return rec_path
 
@@ -304,9 +307,14 @@ class Package:
         """
         pack = cls(recovery_json)
         pack.file = original_path
+        meta = recovery_json.with_name(f"{recovery_json.stem}.meta.json")
+        if meta.exists():
+            pack.dropped = [DroppedObject(**d)
+                            for d in json.loads(meta.read_text(encoding="utf-8")).get("dropped", [])]
         if pack.file.suffix.lower() == ".aasx":
             if pack.file.exists():
-                original = cls(pack.file)  # its files, metadata and thumbnail
+                # Its files, metadata and thumbnail; tolerant: it may be the broken file
+                original = cls(pack.file, failsafe=True)
                 pack.fileStore = original.fileStore
                 pack.coreProperties, pack.thumbnail = original.coreProperties, original.thumbnail
             else:

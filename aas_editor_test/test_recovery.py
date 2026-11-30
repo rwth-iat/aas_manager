@@ -235,3 +235,14 @@ class TestStartup:
         windows.append(EditorApp())
         assert asked == []
         assert find_recovery_files(recDir)
+
+
+def test_restore_keeps_what_tolerant_opening_dropped(qapp, json_file: Path, tmp_path: Path) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text(json_file.read_text().replace('"valueType": "xs:string"',
+                                                    '"valueType": "xs:strin"', 1))
+    pack = Package(broken, failsafe=True)
+    assert pack.dropped
+    rec = pack.write_recovery(tmp_path / "rec")
+    restored = Package.restore_from_recovery(rec, broken)
+    assert restored.dropped == pack.dropped
