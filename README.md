@@ -20,11 +20,21 @@
 
 |                                                      Screenshots                                                      |                                                                                                                   |
 | :--------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------------: |
-|   ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/dark_theme.PNG) Grey theme        |        ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/light_theme.PNG) Light theme        |
+|   ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/dark_theme.PNG) Dark theme        |        ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/light_theme.PNG) Light theme        |
 |   ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/add_dialog.PNG) Dialog for creating objects   |   ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/edit_in_dialog.PNG) Dialog for value editing   |
 |   ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/edit_in_cell.PNG) Edit value in the treetable cell   |   ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/columns_management.PNG) Columns management in the treetable   |
 |   ![](https://github.com/rwth-iat/aas_manager/raw/master/screenshots/context_menu.PNG) Context menu of object in the treetable  |  |
 
+
+## Features
+- Open, edit and save AAS files as AASX, JSON and XML (AAS metamodel 3.1; 3.0 files are read as 3.1).
+- Add submodels from 45+ bundled IDTA submodel templates; they are added as new instances with a new id.
+- Edit objects in the tree, in dialogs or as JSON with schema check, autocomplete and quick fixes.
+- Search all fields of all objects; check whole files against the AAS 3.1 schema in the Problems tab.
+- Specific views for Digital Nameplate, Handover Documentation and Technical Data; plugins can add more.
+- Open broken files tolerantly or repair them as text.
+- Crash recovery of unsaved changes.
+- Tools: AAS Test Engines check and Handover Documentation extraction from PDFs with an LLM.
 
 For further information about the Asset Administration Shell, see the publication "Details of the Asset Administration Shell" [(Version 3) ](
 https://www.plattform-i40.de/PI40/Redaktion/EN/Downloads/Publikation/Details_of_the_Asset_Administration_Shell_Part1_V3.html
@@ -41,16 +51,21 @@ You can find binaries of the editor for Windows or Linux systems in [the release
    ```sh
    git clone https://github.com/rwth-iat/aas_manager.git
    ```
-2. Install requirements
+2. Install the requirements (Python 3.11 or newer), with [uv](https://docs.astral.sh/uv/)
+   ```sh
+   uv sync
+   ```
+   or with pip
    ```sh
    pip install .
    ```
-   Note: If errors occur, try installing the packages one by one in the same order like in dependencies in `pyproject.toml` file.
+   This installs the dependencies; the app itself runs from the cloned folder.
+   If errors occur, try installing the packages one by one in the same order as the dependencies in `pyproject.toml`.
   
    **Linux Dependencies:**
-   On some Linux distributions, you may encounter PyQt5-related errors when running the application. If this happens, you'll need to install missing system dependencies. See issue [#38](https://github.com/rwth-iat/aas_manager/issues/38) for detailed instructions and solutions.
+   On some Linux distributions, you may encounter PyQt6-related errors when running the application. If this happens, you'll need to install missing system dependencies. See issue [#38](https://github.com/rwth-iat/aas_manager/issues/38) for detailed instructions and solutions.
 
-3. Run ``main.py`` file
+3. Run ``main.py`` (``uv run python main.py``)
 
 OR
 
@@ -106,4 +121,4 @@ class BigValueView(ItemView):
 GPLv3. See [LICENSE](LICENSE).
 
 ## Contact
-If you have any questions, please contact [Igor Garmaev](https://github.com/zrgt): [i.garmaev@plt.rwth-aachen.de](mailto:i.garmaev@plt.rwth-aachen.de)
+If you have any questions, please contact [Igor Garmaev](https://github.com/zrgt): [i.garmaev@iat.rwth-aachen.de](mailto:i.garmaev@iat.rwth-aachen.de)
