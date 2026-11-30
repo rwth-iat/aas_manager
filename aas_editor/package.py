@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import List, Union, Iterable, Optional
 import mimetypes
 
+import pyecma376_2
+
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter
 from basyx.aas.adapter.json import write_aas_json_file, read_aas_json_file_into
 from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into
@@ -93,6 +95,8 @@ class Package:
         self.file = file
         # What tolerant reading skipped: missing here, lost when saving over the file
         self.dropped: List[DroppedObject] = []
+        self.coreProperties = None  # OPC metadata of an AASX (creator, dates...)
+        self.thumbnail = None  # (part name, bytes, content type) of an AASX
         if file:
             self._read(failsafe)
         for obj in self.objStore:
@@ -162,8 +166,15 @@ class Package:
         elif fileType == ".json":
             read_aas_json_file_into(self.objStore, self.file, failsafe=failsafe)
         elif fileType == ".aasx":
-            reader = AASXReader(self.file.as_posix(), failsafe=failsafe)
-            reader.read_into(self.objStore, self.fileStore)
+            with AASXReader(self.file.as_posix(), failsafe=failsafe) as reader:
+                reader.read_into(self.objStore, self.fileStore)
+                # Package metadata and thumbnail: written back on save
+                self.coreProperties = reader.get_core_properties()
+                thumbnails = reader.reader.get_related_parts_by_type().get(
+                    pyecma376_2.RELATIONSHIP_TYPE_THUMBNAIL, [])
+                if thumbnails:
+                    self.thumbnail = (thumbnails[0], reader.get_thumbnail(),
+                                      reader.reader.get_content_type(thumbnails[0]))
         else:
             raise TypeError("Wrong file type:", self.file.suffix)
 
@@ -203,6 +214,11 @@ class Package:
                 with AASXWriter(tmp_path.as_posix()) as writer:
                     writer.write_all_aas_objects("/aasx/data.{}".format("json" if self.writeJsonInAasx else "xml"),
                                                  self.objStore, self.fileStore, self.writeJsonInAasx)
+                    properties = self.coreProperties or pyecma376_2.OPCCoreProperties()
+                    properties.modified = datetime.now()
+                    writer.write_core_properties(properties)
+                    if self.thumbnail:
+                        writer.write_thumbnail(*self.thumbnail)
             else:
                 raise TypeError("Wrong file type:", target.suffix)
             if real.exists():
@@ -290,8 +306,9 @@ class Package:
         pack.file = original_path
         if pack.file.suffix.lower() == ".aasx":
             if pack.file.exists():
-                reader = AASXReader(pack.file.as_posix())
-                reader.read_into(SetIdentifiableStore(), pack.fileStore)
+                original = cls(pack.file)  # its files, metadata and thumbnail
+                pack.fileStore = original.fileStore
+                pack.coreProperties, pack.thumbnail = original.coreProperties, original.thumbnail
             else:
                 logging.warning("Original AASX missing, supplementary files not recovered: %s", pack.file)
         return pack

@@ -190,6 +190,26 @@ class TestPackageWrite:
         assert Package(real).numOfSubmodels == 2
         assert real.stat().st_mode & 0o777 == 0o640
 
+    def test_aasx_keeps_metadata_and_thumbnail(self, qapp: object, tmp_path: Path) -> None:
+        import pyecma376_2
+        from basyx.aas.adapter.aasx import AASXReader, AASXWriter
+
+        src = tmp_path / "src.aasx"
+        with AASXWriter(src.as_posix()) as writer:
+            writer.write_all_aas_objects("/aasx/data.json", Package().objStore,
+                                         DictSupplementaryFileContainer(), True)
+            props = pyecma376_2.OPCCoreProperties()
+            props.creator = "Alice"
+            writer.write_core_properties(props)
+            writer.write_thumbnail("/thumb.png", b"\x89PNG", "image/png")
+        pkg = Package(src)
+        pkg.add(Submodel("urn:sm1"))
+        pkg.write()
+        with AASXReader(src.as_posix()) as reader:
+            assert reader.get_core_properties().creator == "Alice"
+            assert reader.get_core_properties().modified is not None
+            assert reader.get_thumbnail() == b"\x89PNG"
+
     @staticmethod
     def _shell(id_: str) -> AssetAdministrationShell:
         return AssetAdministrationShell(AssetInformation(AssetKind.INSTANCE, global_asset_id=f"{id_}:asset"),
