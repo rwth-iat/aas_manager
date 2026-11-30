@@ -212,6 +212,52 @@ class TestPackageWrite:
             assert reader.get_core_properties().modified is not None
             assert reader.get_thumbnail() == b"\x89PNG"
 
+    def test_aasx_with_odd_metadata_still_opens(self, qapp: object, tmp_path: Path) -> None:
+        import re
+        import zipfile
+
+        import pyecma376_2
+        from basyx.aas.adapter.aasx import AASXWriter
+
+        src = tmp_path / "src.aasx"
+        with AASXWriter(src.as_posix()) as writer:
+            writer.write_all_aas_objects("/aasx/data.json", Package().objStore,
+                                         DictSupplementaryFileContainer(), True)
+            props = pyecma376_2.OPCCoreProperties()
+            props.created = __import__("datetime").datetime(2020, 5, 1)
+            writer.write_core_properties(props)
+        odd = tmp_path / "odd.aasx"
+        with zipfile.ZipFile(src) as old, zipfile.ZipFile(odd, "w") as new:
+            for info in old.infolist():
+                data = old.read(info)
+                if info.filename == "docProps/core.xml":  # year only: valid W3CDTF
+                    data = re.sub(rb"(created[^>]*>)[^<]*", rb"\g<1>2020", data)
+                new.writestr(info, data)
+        pkg = Package(odd)
+        pkg.write()  # and saves
+        assert Package(odd).coreProperties is not None
+
+    def test_shared_thumbnail_is_written_once(self, qapp: object, tmp_path: Path) -> None:
+        import io
+        import zipfile
+
+        from basyx.aas.adapter.aasx import AASXReader
+        from basyx.aas.model import Resource
+
+        pkg = Package()
+        shell = self._shell("urn:aas1")
+        shell.asset_information.default_thumbnail = Resource("/aasx/thumb.png", "image/png")
+        pkg.add(shell)
+        name = pkg.fileStore.add_file("/aasx/thumb.png", io.BytesIO(b"\x89PNG"), "image/png")
+        pkg.thumbnail = (name, b"\x89PNG", "image/png")
+        out = tmp_path / "out.aasx"
+        pkg.write(out)
+        with zipfile.ZipFile(out) as zf:
+            names = zf.namelist()
+        assert len(names) == len(set(names))
+        with AASXReader(out.as_posix()) as reader:
+            assert reader.get_thumbnail() == b"\x89PNG"
+
     @staticmethod
     def _shell(id_: str) -> AssetAdministrationShell:
         return AssetAdministrationShell(AssetInformation(AssetKind.INSTANCE, global_asset_id=f"{id_}:asset"),

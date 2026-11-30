@@ -175,15 +175,24 @@ class Package:
         elif fileType == ".aasx":
             with AASXReader(self.file.as_posix(), failsafe=failsafe) as reader:
                 reader.read_into(self.objStore, self.fileStore)
-                # Package metadata and thumbnail: written back on save
-                self.coreProperties = reader.get_core_properties()
-                thumbnails = reader.reader.get_related_parts_by_type().get(
-                    pyecma376_2.RELATIONSHIP_TYPE_THUMBNAIL, [])
-                if thumbnails:
-                    self.thumbnail = (thumbnails[0], reader.get_thumbnail(),
-                                      reader.reader.get_content_type(thumbnails[0]))
+                self._readMetadata(reader)
         else:
             raise TypeError("Wrong file type:", self.file.suffix)
+
+    def _readMetadata(self, reader: AASXReader) -> None:
+        """Package metadata and thumbnail, written back on save; optional extras."""
+        try:
+            self.coreProperties = reader.get_core_properties()
+        except Exception:  # e.g. a year-only date, which pyecma376_2 cannot read
+            logging.warning(f"Package metadata unreadable, not kept: {self.file}", exc_info=True)
+        try:
+            thumbnails = reader.reader.get_related_parts_by_type().get(
+                pyecma376_2.RELATIONSHIP_TYPE_THUMBNAIL, [])
+            if thumbnails:
+                self.thumbnail = (thumbnails[0], reader.get_thumbnail(),
+                                  reader.reader.get_content_type(thumbnails[0]))
+        except Exception:  # e.g. the relationship points to a missing part
+            logging.warning(f"Package thumbnail unreadable, not kept: {self.file}", exc_info=True)
 
     def write(self, file: str = None):
         # With several shells it is unknown which submodel belongs to which shell
@@ -225,7 +234,13 @@ class Package:
                     properties.modified = datetime.now()
                     writer.write_core_properties(properties)
                     if self.thumbnail:
-                        writer.write_thumbnail(*self.thumbnail)
+                        name = self.thumbnail[0]
+                        if name in writer._supplementary_part_names:
+                            # Also the shell's thumbnail, already written: only relate it.
+                            # shortcut: private attribute of basyx's writer, until it has an API
+                            writer._thumbnail_part = name
+                        else:
+                            writer.write_thumbnail(*self.thumbnail)
             else:
                 raise TypeError("Wrong file type:", target.suffix)
             if real.exists():
