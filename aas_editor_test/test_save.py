@@ -258,3 +258,21 @@ def test_duplicate_id_is_a_plain_warning(qapp, copies, monkeypatch) -> None:
     assert icon == QMessageBox.Icon.Warning
     assert "already" in text and "Traceback" not in text
     assert "Report Bug" not in buttons
+
+
+def test_group_rows_have_readable_names(qapp) -> None:
+    from PyQt6.QtCore import Qt
+
+    from aas_editor.settings.app_settings import NAME_ROLE
+
+    view = newPackTreeView()
+    opened(view, WITH_FILES)
+    model = view.model()
+    pack = model.index(0, 0)
+    rows = [model.index(r, 0, pack) for r in range(model.rowCount(pack))]
+    shown = {row.data(NAME_ROLE): row.data(Qt.ItemDataRole.DisplayRole) for row in rows}
+    types = {row.data(NAME_ROLE): row.siblingAtColumn(2).data(Qt.ItemDataRole.DisplayRole) for row in rows}
+    assert shown["submodels"] == "Submodels (1)"
+    assert shown["concept_descriptions"].startswith("Concept descriptions (")
+    assert shown["fileStore"] == "Files (1)"
+    assert "SetIdentifiableStore" not in types.values()
