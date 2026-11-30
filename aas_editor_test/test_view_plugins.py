@@ -1,3 +1,5 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
 from pathlib import Path
 
 import pytest
@@ -103,3 +105,28 @@ def test_readme_example_plugin_works(views, tmp_path) -> None:
     view = viewCls(None)
     view.showItem(item.index())
     assert view.widget.text() == "42"
+
+
+def test_plugin_exiting_or_using_dataclass_does_not_stop_start(views, tmp_path) -> None:
+    from aas_editor.views.plugins import loadPlugins
+
+    write(tmp_path, "a_exit.py", "import sys\nsys.exit(0)\n")
+    write(tmp_path, "b_dataclass.py", "from dataclasses import dataclass\n\n"
+                                      "@dataclass\nclass Row:\n    name: str\n")
+    errors = loadPlugins(tmp_path)
+    assert [file.name for file, _ in errors] == ["a_exit.py"]
+
+
+def test_failing_match_hides_only_that_view(views, caplog) -> None:
+    from aas_editor.views import ItemView, registerView, specificViews
+
+    @registerView
+    class Broken(ItemView):
+        name = "Broken"
+
+        @staticmethod
+        def match(obj) -> int:
+            raise KeyError("plugin bug")
+
+    assert Broken not in specificViews(object())
+    assert "plugin bug" in caplog.text

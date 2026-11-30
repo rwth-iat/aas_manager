@@ -22,6 +22,7 @@ Specific tab. Built-in views and plugins register the same way:
 
     registerView(NameplateView)
 """
+import logging
 from typing import List, Type
 
 from PyQt6.QtCore import QModelIndex
@@ -60,9 +61,17 @@ def registerView(view: Type[ItemView]) -> Type[ItemView]:
     return view
 
 
+def _score(view: Type[ItemView], obj) -> int:
+    try:
+        return view.match(obj)
+    except Exception:  # a broken (plugin) view must not break opening objects
+        logging.exception(f"View {view.name} failed to match {type(obj).__name__}")
+        return 0
+
+
 def specificViews(obj) -> List[Type[ItemView]]:
     """Views for obj, best match first."""
-    scored = [(view.match(obj), view) for view in SPECIFIC_VIEWS]
+    scored = [(_score(view, obj), view) for view in SPECIFIC_VIEWS]
     return [view for score, view in sorted(scored, key=lambda s: -s[0]) if score > 0]
 
 

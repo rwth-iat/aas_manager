@@ -14,6 +14,7 @@ ordinary Python with the rights of the app, like any add-on.
 """
 import importlib.util
 import logging
+import sys
 import traceback
 from pathlib import Path
 from typing import List, Tuple
@@ -31,9 +32,11 @@ def loadPlugins(folder: Path) -> List[Tuple[Path, str]]:
             spec = importlib.util.spec_from_file_location(
                 f"aas_manager_plugin_{file.stem}", file)
             module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module  # dataclasses and pickle look it up there
             spec.loader.exec_module(module)
             logging.info(f"Plugin loaded: {file}")
-        except Exception as e:  # a plugin must not stop the app
+        except (Exception, SystemExit) as e:  # a plugin must not stop the app
+            sys.modules.pop(f"aas_manager_plugin_{file.stem}", None)
             logging.error(f"Plugin failed: {file}\n{traceback.format_exc()}")
             errors.append((file, f"{type(e).__name__}: {e}"))
     return errors

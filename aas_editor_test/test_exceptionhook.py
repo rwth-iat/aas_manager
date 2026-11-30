@@ -5,10 +5,13 @@ import pytest
 
 class FakeMessageBox:
     Icon = type("Icon", (), {"Critical": None})
+    ButtonRole = type("ButtonRole", (), {"AcceptRole": 0, "DestructiveRole": 1})
     instances: list["FakeMessageBox"] = []
+    click = "Continue"
 
     def __init__(self, parent: object) -> None:
         self.detailedText = ""
+        self.buttons = {}
         FakeMessageBox.instances.append(self)
 
     def setIcon(self, icon: object) -> None:
@@ -17,8 +20,21 @@ class FakeMessageBox:
     def setText(self, text: str) -> None:
         pass
 
+    def setInformativeText(self, text: str) -> None:
+        pass
+
     def setDetailedText(self, text: str) -> None:
         self.detailedText = text
+
+    def addButton(self, text: str, role: int) -> str:
+        self.buttons[text] = role
+        return text
+
+    def setDefaultButton(self, button: str) -> None:
+        pass
+
+    def clickedButton(self) -> str:
+        return FakeMessageBox.click
 
     def exec(self) -> int:
         return 0
@@ -28,9 +44,8 @@ def raiseBoom() -> None:
     raise ValueError("boom")
 
 
-def test_crash_dialog_shows_formatted_traceback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.fixture
+def hook(monkeypatch: pytest.MonkeyPatch):
     # importing the module installs its excepthook; restore it after the test
     monkeypatch.setattr(sys, "excepthook", sys.excepthook)
     from aas_editor.utils import exceptionhook
@@ -43,12 +58,24 @@ def test_crash_dialog_shows_formatted_traceback(
         raiseBoom()
     except ValueError:
         excInfo = sys.exc_info()
+    return lambda: exceptionhook.handle_exception(*excInfo), exceptionhook
 
+
+def test_crash_dialog_shows_formatted_traceback(hook, monkeypatch) -> None:
+    handle, exceptionhook = hook
+    monkeypatch.setattr(FakeMessageBox, "click", "Quit")
     with pytest.raises(SystemExit):
-        exceptionhook.handle_exception(*excInfo)
+        handle()
 
     detailedText = FakeMessageBox.instances[-1].detailedText
     assert "<traceback object" not in detailedText
     assert "raiseBoom" in detailedText
     assert "ValueError: boom" in detailedText
+    assert exceptionhook._handling_exception is False
+
+
+def test_user_can_continue_working(hook) -> None:
+    handle, exceptionhook = hook
+    handle()  # no SystemExit
+    assert set(FakeMessageBox.instances[-1].buttons) == {"Continue", "Quit"}
     assert exceptionhook._handling_exception is False
