@@ -656,7 +656,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def applyLastSessionOrientation(self):
         orientation = AppSettings.ORIENTATION.value()
-        self.setOrientation(orientation)
+        self.setOrientation(QtCore.Qt.Orientation(orientation))  # stored as int
 
     def applyLastSessionMainWindowSize(self):
         size = AppSettings.SIZE.value()

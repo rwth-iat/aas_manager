@@ -111,3 +111,20 @@ class TestItemPaneFollowsReplace:
         new.parent = None
         tree._setItemData(index, new, Qt.ItemDataRole.EditRole)
         assert opened.itemPane.attrsTreeView.sourceModel().mainObj is new
+
+
+def test_orientation_is_restored(qapp) -> None:
+    from PyQt6.QtCore import Qt
+
+    from aas_editor.editorApp import EditorApp
+
+    first = EditorApp()
+    try:
+        for orientation in (Qt.Orientation.Vertical, Qt.Orientation.Horizontal):
+            first.setOrientation(orientation)
+            first.writeSettings()
+            second = EditorApp()
+            assert second.splitter.orientation() == orientation
+            second.close()
+    finally:
+        first.close()
