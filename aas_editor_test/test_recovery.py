@@ -250,3 +250,33 @@ def test_restore_keeps_what_tolerant_opening_dropped(qapp, json_file: Path, tmp_
     rec = pack.write_recovery(tmp_path / "rec")
     restored = Package.restore_from_recovery(rec, broken)
     assert restored.dropped == pack.dropped
+
+
+def test_recovery_of_unlisted_file_is_offered(qapp, json_file: Path, tmp_path: Path, monkeypatch) -> None:
+    """E.g. a second instance crashed: its files are not in the session list."""
+    import shutil
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor import editorApp
+    from aas_editor.editorApp import EditorApp
+    from aas_editor.settings.app_settings import AppSettings
+
+    recDir = tmp_path / "recovery"
+    monkeypatch.setattr(editorApp, "RECOVERY_DIR", recDir)
+    other = tmp_path / "other.json"
+    shutil.copy(json_file, other)
+    Package(other).write_recovery(recDir)
+    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2])
+                        or QMessageBox.StandardButton.Yes)
+    win = EditorApp()
+    try:
+        assert len(asked) == 1 and "other.json" in asked[0]
+        assert other.resolve() in {f.resolve() for f in win.packTreeModel.openedFiles()}
+    finally:
+        monkeypatch.setattr(QMessageBox, "question",
+                            lambda *a, **k: QMessageBox.StandardButton.Discard)
+        win.close()
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())

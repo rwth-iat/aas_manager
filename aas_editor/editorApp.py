@@ -545,10 +545,15 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # Recovery files restored this launch: kept through the sweep below until their
         # first save, so a native crash before that save still has the restored data.
         keptRecoveries = []
-        for file in openedAasFiles:
-            # resolve() to match find_recovery_files()'s resolved keys, so a
-            # symlinked or '..'-containing path still lines up with its recovery.
+        # resolve() to match find_recovery_files()'s resolved keys, so a
+        # symlinked or '..'-containing path still lines up with its recovery.
+        listed = {Path(file).resolve() for file in openedAasFiles}
+        # Recoveries of files not in the list, e.g. of a second instance that crashed:
+        # offered too, else the sweep below would delete them unasked
+        unlisted = [file for file in recovery_map if file not in listed]
+        for file in [*openedAasFiles, *unlisted]:
             file_path = Path(file).resolve()
+            inSession = file_path in listed
             if file_path in recovery_map:
                 reply = QMessageBox.question(
                     self, "Restore unsaved changes",
@@ -581,7 +586,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                         self.setWindowModified(True)
                 else:
                     delete_recovery_file(recovery_map[file_path])
-                    if not onlyRecovered:
+                    if inSession and not onlyRecovered:
                         self.openAASFile(file)
             elif not onlyRecovered:
                 self.openAASFile(file)
