@@ -236,3 +236,25 @@ def test_revert_to_saved_reloads_file(qapp, copies, monkeypatch) -> None:
     [reopened] = view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
     assert reopened is not pack and reopened.numOfSubmodels == before
     assert not reopened.changed
+
+
+def test_duplicate_id_is_a_plain_warning(qapp, copies, monkeypatch) -> None:
+    import copy
+
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, NAME_ROLE
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: shown.append(
+        (box.icon(), box.text(), [b.text() for b in box.buttons()])) or 0)
+    a, _ = copies
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    model = view.model()
+    packIndex = model.index(0, 0)
+    submodels = next(model.index(r, 0, packIndex) for r in range(model.rowCount(packIndex))
+                     if model.index(r, 0, packIndex).data(NAME_ROLE) == "submodels")
+    view._setItemData(submodels, copy.deepcopy(next(iter(pack.submodels))), ADD_ITEM_ROLE)
+    [(icon, text, buttons)] = shown
+    assert icon == QMessageBox.Icon.Warning
+    assert "already" in text and "Traceback" not in text
+    assert "Report Bug" not in buttons

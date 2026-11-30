@@ -21,7 +21,8 @@ from typing import Optional, List, Any
 from PyQt6.QtCore import Qt, pyqtSignal, QRect, QPoint, QAbstractItemModel, QModelIndex, QPersistentModelIndex, QTimer
 from PyQt6.QtGui import QMouseEvent, QPaintEvent, QPainter, QWheelEvent, QAction, QPalette, QColor, QClipboard, \
     QKeyEvent
-from PyQt6.QtWidgets import QTreeView, QHeaderView, QWidget, QMenu, QAbstractItemView, QApplication, QDialog
+from PyQt6.QtWidgets import QTreeView, QHeaderView, QWidget, QMenu, QAbstractItemView, QApplication, QDialog, \
+    QMessageBox
 
 import aas_editor.dialogs as dialogs
 import aas_editor.settings as settings
@@ -44,6 +45,8 @@ from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import isIterable, checkType, isoftype
 
 EMPTY_VIEW_MSG = "There are no elements in this view"
+# Exceptions of broken AAS rules (duplicate ids, constraints), not of bugs
+USER_ERRORS = ("AASConstraintViolation", "KeyError", "ValueError")
 EMPTY_VIEW_ICON = None
 
 class HeaderView(QHeaderView):
@@ -902,7 +905,16 @@ class TreeView(BasicTreeView):
     def itemDataChangeFailed(self, topLeft, bottomRight, roles):
         """Check dataChanged signal if data change failed and show Error dialog if failed"""
         if DATA_CHANGE_FAILED_ROLE in roles:
-            widgets.messsageBoxes.ErrorMessageBox.withDetailedText(self, self.model().data(topLeft, DATA_CHANGE_FAILED_ROLE)).exec()
+            message = self.model().data(topLeft, DATA_CHANGE_FAILED_ROLE)
+            lastLine = message.strip().splitlines()[-1] if message.strip() else ""
+            if lastLine.split(":")[0].endswith(USER_ERRORS):
+                # A rule of AAS was broken (e.g. a duplicate id): not a bug to report
+                text, _, details = message.partition("\n\n")
+                box = QMessageBox(QMessageBox.Icon.Warning, "Not changed", text, parent=self)
+                box.setDetailedText(details)
+                box.exec()
+            else:
+                widgets.messsageBoxes.ErrorMessageBox.withDetailedText(self, message).exec()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
