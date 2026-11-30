@@ -11,6 +11,7 @@ import html
 import logging
 import os
 import json
+from pathlib import Path
 import traceback
 from typing import List
 
@@ -418,9 +419,10 @@ class HandoverDocumentationToolDialog(QDialog):
         while dialog.exec():
             try:
                 json_str = dialog.text.text()
-                document = json2document(json_str, self.current_filename)
+                name = self.uniquePdfName(self.current_file)
+                document = json2document(json_str, name)
 
-                item = QListWidgetItem(self.current_filename)
+                item = QListWidgetItem(name)
                 item.setData(DOCUMENT_ROLE, document)
                 item.setToolTip(self.current_file)
                 self.documentList.addItem(item)
@@ -443,6 +445,15 @@ class HandoverDocumentationToolDialog(QDialog):
                 messsageBoxes.ErrorMessageBox.withTraceback(self, str(e)).exec()
                 continue
         dialog.deleteLater()
+
+    def uniquePdfName(self, path: str) -> str:
+        """Name of the PDF in the package: another PDF of the same name gets a suffix."""
+        taken = self.pdfFiles()
+        name, number = Path(path).name, 1
+        while name in taken and taken[name] != path:
+            number += 1
+            name = f"{Path(path).stem}_{number}{Path(path).suffix}"
+        return name
 
     def pdfFiles(self) -> dict:
         """File name in the extracted documents -> path of the PDF."""
