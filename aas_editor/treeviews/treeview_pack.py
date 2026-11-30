@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PyQt6 import QtCore
-from PyQt6.QtCore import Qt, QModelIndex, QPoint, QThreadPool, pyqtSignal
+from PyQt6.QtCore import Qt, QModelIndex, QPoint, QStandardPaths, QThreadPool, pyqtSignal
 from PyQt6.QtGui import QDropEvent, QDragEnterEvent, QKeyEvent, QClipboard, QAction
 from PyQt6.QtWidgets import QMessageBox, QFileDialog, QMenu, QWidget, QApplication, \
     QInputDialog, QProgressDialog
@@ -595,7 +595,7 @@ class PackTreeView(TreeView):
     def newPackWithDialog(self, filetype=None, filter=FILTER_AAS_FILES):
         saved = False
         filetype = self.defaultNewFileType if filetype is None else filetype
-        file = f'new_aas_file.{filetype}'
+        file = str(self.startFolder() / f"new_aas_file.{filetype}")
 
         while not saved:
             file, _ = QFileDialog.getSaveFileName(self, 'Create new AAS File', file,
@@ -611,8 +611,18 @@ class PackTreeView(TreeView):
                 # cancel pressed
                 return
 
+    @staticmethod
+    def startFolder() -> Path:
+        """Folder of the last opened or saved file, else Documents."""
+        files = SETTINGS.value("recentFiles", []) or []
+        for file in files:
+            if Path(file).parent.is_dir():
+                return Path(file).parent
+        return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
+
     def openPackWithDialog(self, filter=FILTER_AAS_FILES):
-        file, _ = QFileDialog.getOpenFileName(self, "Open AAS file", "", filter=filter)
+        file, _ = QFileDialog.getOpenFileName(self, "Open AAS file", str(self.startFolder()),
+                                              filter=filter)
         if file:
             self.userOpenStarted.emit()
             self.openPack(file)

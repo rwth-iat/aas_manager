@@ -172,3 +172,24 @@ def test_unsaved_file_row_is_marked(qapp, copies) -> None:
     assert row.data(Qt.ItemDataRole.DisplayRole) == "a.json *"
     assert view.savePack(pack)
     assert row.data(Qt.ItemDataRole.DisplayRole) == "a.json"
+
+
+def test_dialogs_start_in_folder_of_last_file(qapp, copies, tmp_path, monkeypatch) -> None:
+    a, _ = copies
+    view = newPackTreeView()
+    view.updateRecentFiles(a.as_posix())
+    asked = []
+    monkeypatch.setattr(QFileDialog, "getOpenFileName",
+                        lambda parent, caption, folder, **kwargs: asked.append(folder) or ("", ""))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda parent, caption, file, **kwargs: asked.append(file) or ("", ""))
+    view.openPackWithDialog()
+    view.newPackWithDialog("json")
+    assert asked == [str(tmp_path), str(tmp_path / "new_aas_file.json")]
+
+
+def test_start_folder_without_recent_files_is_documents(qapp, monkeypatch) -> None:
+    from aas_editor.treeviews import treeview_pack
+
+    monkeypatch.setattr(treeview_pack.SETTINGS, "value", lambda *args: [])
+    assert treeview_pack.PackTreeView.startFolder().is_dir()
