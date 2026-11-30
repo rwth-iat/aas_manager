@@ -18,7 +18,9 @@ def waitLoaded(qapp, win) -> None:
 @pytest.fixture
 def window(qapp: object):
     from aas_editor.editorApp import EditorApp
+    from aas_editor.settings.app_settings import AppSettings
 
+    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())  # no files of other tests
     win = EditorApp()
     yield win
     win.close()

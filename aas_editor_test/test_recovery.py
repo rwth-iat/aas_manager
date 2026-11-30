@@ -214,6 +214,7 @@ class TestStartup:
                             lambda *a, **k: QMessageBox.StandardButton.Discard)
         for win in windows:
             win.close()
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
 
     def test_file_argument_still_offers_restore(self, crashed, json_file, tmp_path) -> None:
         from aas_editor.editorApp import EditorApp
@@ -235,6 +236,9 @@ class TestStartup:
         windows.append(EditorApp())
         assert asked == []
         assert find_recovery_files(recDir)
+        windows[1].close()  # its (empty) file list must not replace the first one's
+        from aas_editor.settings.app_settings import AppSettings
+        assert crashedFile in {Path(f) for f in AppSettings.AAS_FILES_TO_OPEN_ON_START.value()}
 
 
 def test_restore_keeps_what_tolerant_opening_dropped(qapp, json_file: Path, tmp_path: Path) -> None:

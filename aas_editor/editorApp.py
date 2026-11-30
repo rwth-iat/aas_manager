@@ -85,7 +85,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         RECOVERY_DIR.mkdir(parents=True, exist_ok=True)
         self._recoveryLock = QLockFile((RECOVERY_DIR / "instance.lock").as_posix())
         self._recoveryLock.setStaleLockTime(0)  # stale only if its process is gone
-        if self._recoveryLock.tryLock(0):
+        # Only the owner keeps the session's file list: restores are matched to it
+        self._ownsRecovery = self._recoveryLock.tryLock(0)
+        if self._ownsRecovery:
             # With a file to open, other session files open only to restore them
             self.openLastSessionFiles(onlyRecovered=bool(fileToOpen))
         if fileToOpen:
@@ -595,7 +597,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # crash to offer them. Sync only when it changed to keep it off the disk on
         # every tick.
         openFiles = self.filesToOpenOnStart()
-        if openFiles != self._lastPersistedOpenFiles:
+        if self._ownsRecovery and openFiles != self._lastPersistedOpenFiles:
             AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(openFiles)
             SETTINGS.sync()
             self._lastPersistedOpenFiles = openFiles
@@ -687,7 +689,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         AppSettings.SIZE.setValue(self.size())
         AppSettings.LEFT_ZONE_SIZE.setValue(self.mainLayoutWidget.size())
         AppSettings.RIGHT_ZONE_SIZE.setValue(self.subLayoutWidget.size())
-        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(self.filesToOpenOnStart())
+        if self._ownsRecovery:
+            AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(self.filesToOpenOnStart())
         AppSettings.FONTSIZE_FILES_VIEW.setValue(PacksTable.currFont.pointSize())
         AppSettings.FONTSIZE_DETAILED_VIEW.setValue(DetailedInfoTable.currFont.pointSize())
         AppSettings.PACKTREEVIEW_HEADER_STATE.setValue(self.mainTreeView.header().saveState())
