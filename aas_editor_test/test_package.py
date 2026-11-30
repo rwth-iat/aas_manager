@@ -1,3 +1,5 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import io
 from pathlib import Path
 
@@ -281,3 +283,14 @@ class TestStoredFile:
     def test_setfilestore_rejects_wrong_type(self) -> None:
         with pytest.raises(TypeError):
             StoredFile(name="test", fileStore="not-a-filestore")
+
+
+def test_package_in_tree_can_be_copied(qapp: object, aasx_file: Path) -> None:
+    import copy
+
+    from aas_editor_test.test_performance import newPackTreeView
+
+    pkg = Package(aasx_file)
+    newPackTreeView().add_pack_to_tree(pkg)  # hooks the model to the package
+    copied = copy.deepcopy(pkg)
+    assert copied.onChanged is None and pkg.onChanged is not None

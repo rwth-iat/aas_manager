@@ -106,6 +106,12 @@ class Package:
         self._changed = False
         self.onChanged = None  # called when changed flips, e.g. to mark the tree row
 
+    def __getstate__(self):
+        # Copies (copy/paste of a file row) are not in the tree: no hook to the model
+        state = self.__dict__.copy()
+        state["onChanged"] = None
+        return state
+
     @property
     def file(self):
         return self._file
