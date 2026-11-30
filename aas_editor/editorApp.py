@@ -683,7 +683,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
     def openHandoverDocumentationTool(self):
         from aas_editor.tools.handover_doc_llm.handover_documentation_tool import HandoverDocumentationToolDialog
         dialog = HandoverDocumentationToolDialog(self)
-        dialog.handoverExtracted.connect(self.mainTreeView.add_handover_to_file)
+        dialog.handoverExtracted.connect(
+            lambda submodel: self.mainTreeView.add_handover_to_file(submodel, dialog.pdfFiles()))
         dialog.exec()
 
 

@@ -42,7 +42,7 @@ def boxes(monkeypatch) -> list:
             return QMessageBox.StandardButton.Cancel
         return box
 
-    for kind in ("warning", "question", "critical"):
+    for kind in ("warning", "question", "critical", "information"):
         monkeypatch.setattr(QMessageBox, kind, record(kind))
     monkeypatch.setattr(QMessageBox, "exec",
                         lambda box: shown.append(("exec", box.windowTitle(), box.text()))
@@ -193,3 +193,20 @@ def test_start_folder_without_recent_files_is_documents(qapp, monkeypatch) -> No
 
     monkeypatch.setattr(treeview_pack.SETTINGS, "value", lambda *args: [])
     assert treeview_pack.PackTreeView.startFolder().is_dir()
+
+
+def test_handover_pdf_is_added_to_package(qapp, copies, tmp_path, boxes) -> None:
+    from basyx.aas import model
+
+    a, _ = copies
+    pdf = tmp_path / "manual.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    view.setCurrentIndex(view.model().index(0, 0))
+    file = model.File("DigitalFile", "application/pdf", value="manual.pdf")
+    submodel = model.Submodel("urn:handover", id_short="HandoverDocumentation",
+                              submodel_element=[file])
+    view.add_handover_to_file(submodel, {"manual.pdf": str(pdf)})
+    assert file.value in pack.fileStore and file.value.startswith("/aasx/files/")
+    assert pack.missingSupplementaryFiles() == []

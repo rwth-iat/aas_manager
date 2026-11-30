@@ -442,6 +442,11 @@ class HandoverDocumentationToolDialog(QDialog):
                 continue
         dialog.deleteLater()
 
+    def pdfFiles(self) -> dict:
+        """File name in the extracted documents -> path of the PDF."""
+        items = (self.documentList.item(row) for row in range(self.documentList.count()))
+        return {item.text(): item.toolTip() for item in items}
+
     def finish_handover_documentation(self):
         try:
             if not self.documents:

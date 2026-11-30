@@ -33,7 +33,8 @@ from PyQt6.QtWidgets import QMessageBox, QFileDialog, QMenu, QWidget, QApplicati
 from basyx.aas.adapter.aasx import AASXReader, DictSupplementaryFileContainer
 from basyx.aas.adapter.json import read_aas_json_file, AASToJsonEncoder
 from basyx.aas.adapter.xml import read_aas_xml_file
-from basyx.aas.model import SetIdentifiableStore, Submodel, Referable, Identifiable, ModellingKind
+from basyx.aas.model import File, SetIdentifiableStore, Submodel, Referable, Identifiable, ModellingKind
+from basyx.aas.util import traversal
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.messsageBoxes
@@ -1099,12 +1100,20 @@ class PackTreeView(TreeView):
             if util_type.checkType(obj2paste, targetTypeHint):
                 self._onPasteReplace(index, obj2paste, withDialog=bool(reqAttrsDict))
 
-    def add_handover_to_file(self, handover_submodel: Submodel):
-        """Add the given handover submodel to the currently open package file."""
+    def add_handover_to_file(self, handover_submodel: Submodel, files: typing.Dict[str, str] = None):
+        """Add the given handover submodel to the currently open package file.
+
+        files: PDF name in the File elements -> its path; the PDFs go into the package."""
         try:
             package = self._ensure_package()
             if not package:
                 return
+            for name, path in (files or {}).items():
+                with open(path, "rb") as pdf:
+                    stored = package.fileStore.add_file(f"/aasx/files/{name}", pdf, "application/pdf")
+                for element in traversal.walk_submodel(handover_submodel):
+                    if isinstance(element, File) and element.value == name:
+                        element.value = stored
 
             packIndex = self.model().match(QModelIndex(), OBJECT_ROLE, package, hits=1)[0]
             for row in range(self.model().rowCount(packIndex)):
