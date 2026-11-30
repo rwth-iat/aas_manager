@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,8 +25,9 @@ import mimetypes
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter
 from basyx.aas.adapter.json import write_aas_json_file, read_aas_json_file_into
 from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into
+from basyx.aas.util import traversal
 from basyx.aas.model import AssetAdministrationShell, Submodel, ConceptDescription, \
-    SetIdentifiableStore, Key, ModelReference
+    SetIdentifiableStore, Key, ModelReference, File
 
 from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
 from aas_editor.settings.app_settings import AppSettings
@@ -165,12 +167,22 @@ class Package:
         # With several shells it is unknown which submodel belongs to which shell
         if self.allSubmodelRefsToAas and self.numOfShells == 1:
             self.all_submodels_to_aas()
-        if file:
-            self.file: Path = file
+        target = Path(file).absolute() if file else self.file
+        # Through a link: rewrite the file it points at, keep the link
+        real = target.resolve()
+        if real.exists() and not os.access(real, os.W_OK):
+            raise PermissionError(f"File is read-only: {real}")
 
-        fileType = self.file.suffix.lower().strip()
+        fileType = target.suffix.lower().strip()
+        if fileType == ".aasx":
+            missing = self.missingSupplementaryFiles()
+            if missing:
+                raise ValueError(
+                    f"Files referenced but not in the package (the AASX could not be "
+                    f"opened again), add them or change the references: "
+                    f"{', '.join(missing)}")
         # Temp file first: a write that fails halfway must not destroy the existing file.
-        tmp_path = self.file.with_name(f"{self.file.name}.tmp")
+        tmp_path = real.with_name(f"{real.name}.tmp")
         try:
             if fileType == ".xml":
                 # The file must be opened in binary mode! The XML writer will handle
@@ -188,11 +200,29 @@ class Package:
                     writer.write_all_aas_objects("/aasx/data.{}".format("json" if self.writeJsonInAasx else "xml"),
                                                  self.objStore, self.fileStore, self.writeJsonInAasx)
             else:
-                raise TypeError("Wrong file type:", self.file.suffix)
-            os.replace(tmp_path, self.file)
+                raise TypeError("Wrong file type:", target.suffix)
+            if real.exists():
+                shutil.copymode(real, tmp_path)
+            os.replace(tmp_path, real)
         except Exception:
             tmp_path.unlink(missing_ok=True)
             raise
+        self.file = target
+
+    def missingSupplementaryFiles(self) -> list[str]:
+        """Local files referenced by File elements or thumbnails, but not stored."""
+        names = []
+        for shell in self.shells:
+            thumbnail = shell.asset_information.default_thumbnail
+            if thumbnail and thumbnail.path:
+                names.append(thumbnail.path)
+        for submodel in self.submodels:
+            names.extend(element.value for element in traversal.walk_submodel(submodel)
+                         if isinstance(element, File) and element.value)
+        # Same rule as the AASX writer: absolute and network URIs are not local
+        local = [name for name in names
+                 if not name.startswith("//") and ":" not in name.split("/")[0]]
+        return sorted({name for name in local if name not in self.fileStore})
 
     def _recovery_stem(self, for_file: Path = None) -> str:
         file = self.file if for_file is None else Path(for_file)

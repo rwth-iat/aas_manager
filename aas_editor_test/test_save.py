@@ -1,0 +1,125 @@
+"""Saving from the file tree: what is written, what is refused, what is asked."""
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import shutil
+from pathlib import Path
+
+import pytest
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+from aas_editor_test.conftest import TEST_FILES_DIR
+from aas_editor_test.test_performance import newPackTreeView
+
+SAMPLE = TEST_FILES_DIR / "IDTA 02002-1-0_Template_ContactInformation.json"
+WITH_FILES = TEST_FILES_DIR / "IDTA 02023 _Template_CarbonFootprint.aasx"
+
+
+def opened(view, *files: Path) -> list:
+    from aas_editor.package import Package
+
+    packs = [Package(file) for file in files]
+    for pack in packs:
+        view.add_pack_to_tree(pack)
+    return packs
+
+
+@pytest.fixture
+def copies(tmp_path: Path) -> tuple:
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    shutil.copy(SAMPLE, a)
+    shutil.copy(SAMPLE, b)
+    return a, b
+
+
+@pytest.fixture
+def boxes(monkeypatch) -> list:
+    """Records message boxes and answers Cancel."""
+    shown = []
+
+    def record(kind):
+        def box(parent, title, text, *args, **kwargs):
+            shown.append((kind, title, text))
+            return QMessageBox.StandardButton.Cancel
+        return box
+
+    for kind in ("warning", "question", "critical"):
+        monkeypatch.setattr(QMessageBox, kind, record(kind))
+    monkeypatch.setattr(QMessageBox, "exec",
+                        lambda box: shown.append(("exec", box.windowTitle(), box.text()))
+                        or QMessageBox.StandardButton.Cancel)
+    return shown
+
+
+def test_save_all_writes_only_changed_files(qapp, copies) -> None:
+    a, b = copies
+    view = newPackTreeView()
+    packA, packB = opened(view, a, b)
+    packA.changed = True
+    before = b.read_bytes()
+    b.write_text("changed outside")  # proves b is not written
+    assert view.saveAll()
+    assert b.read_text() == "changed outside"
+    assert not packA.changed
+    b.write_bytes(before)
+
+
+def test_save_as_onto_other_open_file_is_refused(qapp, copies, boxes) -> None:
+    a, b = copies
+    view = newPackTreeView()
+    packA, _ = opened(view, a, b)
+    before = b.read_bytes()
+    assert not view.savePack(packA, str(b))
+    assert b.read_bytes() == before
+    assert packA.file == a
+    assert boxes and "open" in boxes[0][2]
+
+
+def test_save_as_json_asks_before_dropping_embedded_files(qapp, tmp_path,
+                                                          boxes) -> None:
+    view = newPackTreeView()
+    [pack] = opened(view, WITH_FILES)
+    target = tmp_path / "out.json"
+    assert not view.savePack(pack, str(target))
+    assert not target.exists()
+    assert "embedded" in boxes[0][2]
+
+
+def test_save_error_is_a_plain_warning(qapp, tmp_path, boxes) -> None:
+    from basyx.aas.model import File, Submodel
+
+    from aas_editor.package import Package
+
+    view = newPackTreeView()
+    pack = Package()
+    pack.add(Submodel("urn:sm", submodel_element=[
+        File("doc", "application/pdf", value="/aasx/files/missing.pdf")]))
+    view.add_pack_to_tree(pack)
+    assert not view.savePack(pack, str(tmp_path / "out.aasx"))
+    [(kind, title, text)] = boxes
+    assert kind == "warning" and "missing.pdf" in text
+
+
+def test_save_as_dialog_reports_success(qapp, copies, tmp_path, monkeypatch) -> None:
+    a, _ = copies
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    target = tmp_path / "c.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *args, **kwargs: (str(target), ""))
+    assert view.savePackAsWithDialog(pack=pack)
+    assert target.exists()
+
+
+def test_recent_files_menu_follows_save(qapp, copies, tmp_path) -> None:
+    from PyQt6.QtWidgets import QMenu
+
+    a, _ = copies
+    view = newPackTreeView()
+    menu = QMenu()
+    view.recentFilesSeparator = menu.addSeparator()
+    [pack] = opened(view, a)
+    target = tmp_path / "recent.json"
+    assert view.savePack(pack, str(target))
+    first = view.recentFileActs[0]
+    assert first.isVisible() and first.text() == "recent.json"
+    assert first.data() == target.as_posix()

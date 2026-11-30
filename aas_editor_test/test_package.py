@@ -140,6 +140,56 @@ class TestPackageWrite:
         assert out_file.read_bytes() == before
         assert not out_file.with_name("out.xml.tmp").exists()
 
+    def test_aasx_with_missing_embedded_file_is_refused(self, qapp: object,
+                                                         tmp_path: Path) -> None:
+        from basyx.aas.model import File
+
+        pkg = Package()
+        pkg.add(Submodel("urn:sm1", submodel_element=[
+            File("doc", "application/pdf", value="/aasx/files/missing.pdf"),
+            File("web", "text/html", value="https://example.com/x.html")]))
+        with pytest.raises(ValueError, match="/aasx/files/missing.pdf"):
+            pkg.write(tmp_path / "out.aasx")
+        assert not (tmp_path / "out.aasx").exists()
+
+    def test_failed_save_as_keeps_path(self, qapp: object, tmp_path: Path) -> None:
+        pkg = Package()
+        pkg.add(Submodel("urn:sm1"))
+        pkg.write(tmp_path / "a.json")
+        with pytest.raises(OSError):
+            pkg.write(tmp_path / "no_dir" / "b.json")
+        assert pkg.file == tmp_path / "a.json"
+
+    def test_read_only_file_is_not_overwritten(self, qapp: object, tmp_path: Path) -> None:
+        out = tmp_path / "a.json"
+        pkg = Package()
+        pkg.add(Submodel("urn:sm1"))
+        pkg.write(out)
+        before = out.read_bytes()
+        out.chmod(0o444)
+        pkg.add(Submodel("urn:sm2"))
+        try:
+            with pytest.raises(PermissionError):
+                pkg.write()
+            assert out.read_bytes() == before
+        finally:
+            out.chmod(0o644)
+
+    def test_save_keeps_mode_and_symlink(self, qapp: object, tmp_path: Path) -> None:
+        real = tmp_path / "real.json"
+        pkg = Package()
+        pkg.add(Submodel("urn:sm1"))
+        pkg.write(real)
+        real.chmod(0o640)
+        link = tmp_path / "link.json"
+        link.symlink_to(real)
+        linked = Package(link)
+        linked.add(Submodel("urn:sm2"))
+        linked.write()
+        assert link.is_symlink()
+        assert Package(real).numOfSubmodels == 2
+        assert real.stat().st_mode & 0o777 == 0o640
+
     @staticmethod
     def _shell(id_: str) -> AssetAdministrationShell:
         return AssetAdministrationShell(AssetInformation(AssetKind.INSTANCE, global_asset_id=f"{id_}:asset"),

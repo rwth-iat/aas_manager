@@ -269,9 +269,9 @@ class PackTreeView(TreeView):
         # Recent files actions
         self.recentFileActs = []
         for i in range(MAX_RECENT_FILES):
-            recentFileAct = QAction("", self,
-                                    statusTip=f"Open recent file",
-                                    visible=False)
+            recentFileAct = QAction("", self, visible=False)
+            recentFileAct.triggered.connect(
+                partial(lambda act: self._openRecent(act.data()), recentFileAct))
             self.recentFileActs.append(recentFileAct)
 
         self.saveAct = QAction(SAVE_ICON, "Save", self,
@@ -761,30 +761,45 @@ class PackTreeView(TreeView):
 
     def savePack(self, pack: Package = None, file: str = None) -> bool:
         pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
-        originalFile = pack.file  # write(file) may change pack.file on Save-As
-        overwrites = file is None or Path(file).absolute() == pack.file.absolute()
+        if pack is None:
+            return False
+        originalFile = pack.file  # write(file) changes pack.file on Save-As
+        target = pack.file if file is None else Path(file).absolute()
+        overwrites = target == pack.file
+        if not overwrites and target in self.model().data(QModelIndex(), OPENED_FILES_ROLE):
+            QMessageBox.warning(self, "Not saved",
+                                f"{target.name} is open in AAS Manager. Close it first "
+                                f"or choose another file.")
+            return False
         if pack.dropped and overwrites:
             answer = self._askSaveWithoutDropped(pack)
             if answer == QMessageBox.StandardButton.Yes:
                 return self.savePackAsWithDialog(pack=pack)
             if answer != QMessageBox.StandardButton.Save:
                 return False
+        if target.suffix.lower() != ".aasx" and len(pack.fileStore):
+            answer = QMessageBox.question(
+                self, "Embedded files would be lost",
+                f"{target.suffix[1:].upper()} files cannot hold the embedded files of "
+                f"{pack.name}. Save without them?",
+                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel)
+            if answer != QMessageBox.StandardButton.Save:
+                return False
         try:
             pack.write(file)
-            if pack.dropped:  # the original is overwritten or left as it was
-                pack.dropped = []
-                if overwrites:
-                    self.droppedObjectsSaved.emit(originalFile.absolute().as_posix())
-            pack.changed = False
-            pack.delete_recovery(RECOVERY_DIR, for_file=originalFile)
-            self.updateRecentFiles(pack.file.absolute().as_posix())
-            self.updateWindowModified()
-            return True
-        except (TypeError, ValueError, KeyError, OSError) as e:
-            widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"Package couldn't be saved: {file}: {e}").exec()
-        except AttributeError as e:
-            widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"No chosen package to save: {e}").exec()
-        return False
+        except (TypeError, ValueError, OSError) as e:
+            QMessageBox.warning(self, "Not saved", f"{target.name} could not be saved: {e}")
+            return False
+        if pack.dropped:  # the original is overwritten or left as it was
+            pack.dropped = []
+            if overwrites:
+                self.droppedObjectsSaved.emit(originalFile.absolute().as_posix())
+        pack.changed = False
+        pack.delete_recovery(RECOVERY_DIR, for_file=originalFile)
+        self.updateRecentFiles(pack.file.absolute().as_posix())
+        self.updateWindowModified()
+        return True
 
     def _askSaveWithoutDropped(self, pack: Package) -> QMessageBox.StandardButton:
         count = len(pack.dropped)
@@ -806,27 +821,24 @@ class PackTreeView(TreeView):
     def savePackInTypeWithDialog(self, filetype=None, pack: Package = None) -> bool:
         pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
         file = pack.file.as_posix() if filetype is None else pack.file.with_suffix(f".{filetype}").as_posix()
-        self.savePackAsWithDialog(file, pack)
+        return self.savePackAsWithDialog(file, pack)
 
     def savePackAsWithDialog(self, file=None, pack: Package = None, filter=FILTER_AAS_FILES) -> bool:
         pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
-        saved = False
+        if pack is None:
+            return False
         file = pack.file.as_posix() if file is None else file
-        while not saved:
-            try:
-                file, _ = QFileDialog.getSaveFileName(self, 'Save AAS File', file,
-                                                      filter=filter)
-            except AttributeError as e:
-                widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"No chosen package to save: {e}").exec()
-            else:
-                if file:
-                    saved = self.savePack(pack, file)
-                else:
-                    # cancel pressed
-                    return
+        while True:
+            file, _ = QFileDialog.getSaveFileName(self, "Save AAS File", file, filter=filter)
+            if not file:  # cancel pressed
+                return False
+            if self.savePack(pack, file):
+                return True
 
     def saveAll(self) -> bool:
-        saved = [self.savePack(pack) for pack in self.model().data(QModelIndex(), OPENED_PACKS_ROLE)]
+        # Unchanged files stay as they are on disk
+        saved = [self.savePack(pack) for pack in self.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+                 if pack.changed]
         self.updateWindowModified()
         return all(saved)
 
@@ -914,6 +926,7 @@ class PackTreeView(TreeView):
         files.insert(0, file)
         del files[MAX_RECENT_FILES:]
         SETTINGS.setValue('recentFiles', files)
+        self.updateRecentFileActs()
 
     def removeFromRecentFiles(self, file: str):
         files = SETTINGS.value('recentFiles', [])
@@ -924,6 +937,7 @@ class PackTreeView(TreeView):
         except AttributeError:
             files = []
         SETTINGS.setValue('recentFiles', files)
+        self.updateRecentFileActs()
 
     def updateRecentFileActs(self):
         files = SETTINGS.value('recentFiles', [])
@@ -934,15 +948,17 @@ class PackTreeView(TreeView):
 
         for i, file in enumerate(files):
             recentFileAct = self.recentFileActs[i]
-            display_text = file if len(file) < 30 else f"..{file[-30:]}"
-            recentFileAct.setText(display_text)
+            recentFileAct.setText(Path(file).name)
+            recentFileAct.setData(file)
+            recentFileAct.setStatusTip(file)
+            recentFileAct.setToolTip(file)
             recentFileAct.setVisible(True)
-            recentFileAct.triggered.connect(partial(self._openRecent, file))
 
         for i in range(len(files), MAX_RECENT_FILES):
             self.recentFileActs[i].setVisible(False)
 
-        self.recentFilesSeparator.setVisible(bool(files))
+        if self.recentFilesSeparator is not None:
+            self.recentFilesSeparator.setVisible(bool(files))
 
     def collapse(self, index: QtCore.QModelIndex) -> None:
         newIndex = index.siblingAtColumn(0)
