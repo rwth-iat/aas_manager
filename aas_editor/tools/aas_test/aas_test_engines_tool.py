@@ -7,6 +7,8 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+from pathlib import Path
+
 import aas_test_engines.file as test_engines_file_check
 from PyQt6.QtWidgets import QDialog, QPushButton, QVBoxLayout, QFileDialog
 from aas_editor.settings import FILTER_AAS_FILES, AAS_METAMODEL_VERSION
@@ -39,7 +41,6 @@ class AasTestEnginesToolDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self)
         self.setLayout(layout)
 
     def chooseAndCheckFile(self):
@@ -50,16 +51,15 @@ class AasTestEnginesToolDialog(QDialog):
             return
 
     def checkFile(self, file):
+        checks = {".xml": test_engines_file_check.check_xml_file,
+                  ".json": test_engines_file_check.check_json_file,
+                  ".aasx": test_engines_file_check.check_aasx_file}
+        suffix = Path(file).suffix.lower()
         try:
-            with open(file, "r") as f:
-                if file.endswith(".xml"):
-                    result = test_engines_file_check.check_xml_file(f)
-                elif file.endswith(".json"):
-                    result = test_engines_file_check.check_json_file(f)
-                elif file.endswith(".aasx"):
-                    result = test_engines_file_check.check_aasx_file(f)
-                else:
-                    raise TypeError("File of unknown type:", file)
+            if suffix not in checks:
+                raise TypeError(f"File of unknown type: {file}")
+            with open(file, "rb" if suffix == ".aasx" else "r") as f:  # AASX is a zip
+                result = checks[suffix](f)
             self.html_renderer.setHtml(result.to_html())
         except Exception as e:
             ErrorMessageBox.withTraceback(self, str(e)).exec()
