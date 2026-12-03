@@ -179,3 +179,19 @@ def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
     showInWebView(view, b"x" * 3_000_000, "application/pdf", "big.pdf")
     assert loaded[0] == "content"
     assert loaded[1].toLocalFile().endswith("big.pdf")
+
+
+def test_temp_file_gets_extension_of_its_type(qapp) -> None:
+    from aas_editor.utils.util import writeTempFile
+
+    assert writeTempFile("Manual", b"%PDF", "application/pdf").name == "Manual.pdf"
+    assert writeTempFile("a.png", b"x", "application/pdf").name == "a.png"
+
+
+def test_same_named_temp_files_do_not_overwrite(qapp) -> None:
+    from aas_editor.utils.util import writeTempFile
+
+    first = writeTempFile("/aasx/files/manual.pdf", b"package A")
+    second = writeTempFile("/aasx/files/manual.pdf", b"package B")
+    assert first != second
+    assert first.read_bytes() == b"package A" and second.read_bytes() == b"package B"

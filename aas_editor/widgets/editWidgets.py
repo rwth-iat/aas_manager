@@ -28,6 +28,7 @@ from basyx.aas.model.datatypes import Date
 from aas_editor.additional.classes import DictItem
 from aas_editor.utils.util import inheritors
 from aas_editor.utils.util_classes import PreObject
+from aas_editor.utils.json_check import FieldRule
 from aas_editor.utils.util_type import isoftype, issubtype, getTypeName, getArgs
 from aas_editor.widgets.buttons import CloseButton
 
@@ -186,13 +187,14 @@ class BytesEdit(QWidget):
         self.plainTextEdit.setPlainText(text)
 
 
-def withZone(dateTime: datetime.datetime, tzinfo) -> datetime.datetime:
+def withZone(dateTime: datetime.datetime,
+             tzinfo: Optional[datetime.tzinfo]) -> datetime.datetime:
     if hasattr(tzinfo, "localize"):  # pytz zones need localize, replace gives LMT
         return tzinfo.localize(dateTime.replace(tzinfo=None))
     return dateTime.replace(tzinfo=tzinfo)
 
 
-def _zone(data):
+def _zone(data: str | datetime.tzinfo | None) -> Optional[datetime.tzinfo]:
     """Combo box data of a time zone: a pytz name or a fixed tzinfo."""
     return pytz.timezone(data) if isinstance(data, str) else data
 
@@ -361,6 +363,13 @@ class TimeEdit(WidgetWithTZinfo):
         self.tzinfoEdit.setVal(val.tzinfo)
 
 
+def updateOkButton(widget: QWidget) -> None:
+    """The dialog's OK button follows the rule checks of the fields it has."""
+    dialog = widget.window()
+    if hasattr(dialog, "updateOkButton"):
+        dialog.updateOkButton()
+
+
 class StandardInputWidget(QWidget):
     closeClicked = pyqtSignal()
 
@@ -383,7 +392,7 @@ class StandardInputWidget(QWidget):
         widgetLayout.addWidget(self.widget)
         self.setLayout(widgetLayout)
 
-    def setRule(self, rule) -> None:
+    def setRule(self, rule: FieldRule) -> None:
         """Check the text while typing: red frame and message; the dialog's OK
         button stays disabled while a field is invalid."""
         self.rule = rule
@@ -395,9 +404,7 @@ class StandardInputWidget(QWidget):
         self.invalid = message is not None
         self.widget.setStyleSheet("border: 1px solid #e74c3c;" if self.invalid else "")
         self.widget.setToolTip(message if self.invalid else self.rule.description)
-        dialog = self.window()
-        if hasattr(dialog, "updateOkButton"):
-            dialog.updateOkButton()
+        updateOkButton(self)
 
     def setClosable(self, closable=True):
         if closable:

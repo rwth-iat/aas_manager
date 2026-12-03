@@ -56,7 +56,8 @@ def validate(packs: Iterable, cancelled: Callable[[], bool] = lambda: False) \
     return list(found.values())
 
 
-def objectsAlong(identifiable, path: JsonPath) -> Tuple[Tuple[object, ...], JsonPath]:
+def objectsAlong(identifiable: model.Identifiable,
+                 path: JsonPath) -> Tuple[Tuple[object, ...], JsonPath]:
     """Tree objects a JSON path runs through, and the rest of the path inside
     the last one: ("submodelElements", 0, "value", 1, "idShort") gives
     (submodel, collection, element) and ("idShort",). Children are matched by

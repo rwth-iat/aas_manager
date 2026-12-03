@@ -51,7 +51,7 @@ class NameplateView(ItemView):
     name = "Nameplate"
 
     @staticmethod
-    def match(obj) -> int:
+    def match(obj: object) -> int:
         if not isinstance(obj, model.Submodel) or not obj.semantic_id:
             return 0
         values = [key.value for key in obj.semantic_id.key]
@@ -108,7 +108,7 @@ def _cardHtml(nameplate: model.Submodel, hasLogo: bool) -> str:
     return "".join(parts)
 
 
-def _addressLines(address) -> List[str]:
+def _addressLines(address: Optional[model.SubmodelElement]) -> List[str]:
     def get(*path: str) -> str:
         element = address
         for idShort in path:
@@ -122,7 +122,7 @@ def _addressLines(address) -> List[str]:
     return [line for line in lines if line]
 
 
-def _markingText(marking) -> str:
+def _markingText(marking: model.SubmodelElement) -> str:
     names = ("MarkingName", "DesignationOfCertificateOrApproval",
              "MarkingAdditionalText")
     return " · ".join(t for t in (text(child(marking, n)) for n in names) if t)

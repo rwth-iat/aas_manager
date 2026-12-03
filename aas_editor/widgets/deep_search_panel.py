@@ -14,9 +14,10 @@ import re
 import threading
 from typing import Callable, Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QModelIndex, QObject, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAbstractTextDocumentLayout, QIcon, QKeySequence, QPalette, \
-    QShortcut, QStandardItem, QStandardItemModel, QTextDocument
+from PyQt6.QtCore import QModelIndex, QObject, QSize, Qt, QTimer, pyqtBoundSignal, \
+    pyqtSignal
+from PyQt6.QtGui import QAbstractTextDocumentLayout, QIcon, QKeySequence, QPainter, \
+    QPalette, QShortcut, QStandardItem, QStandardItemModel, QTextDocument
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QStyle, \
     QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QTreeView, QVBoxLayout, \
     QWidget
@@ -44,7 +45,8 @@ class DeepSearchPanel(QWidget):
     resultSelected = pyqtSignal(tuple, tuple)  # objects, field path (() = object)
     resultActivated = pyqtSignal(tuple, tuple)  # double click or Enter
 
-    def __init__(self, packs: Callable[[], List[Package]], parent: QWidget = None):
+    def __init__(self, packs: Callable[[], List[Package]],
+                 parent: QWidget = None) -> None:
         super().__init__(parent)
         self.packs = packs
         self.limit = DEFAULT_LIMIT
@@ -146,7 +148,8 @@ class DeepSearchPanel(QWidget):
 
         threading.Thread(target=run, daemon=True).start()
 
-    def _showResult(self, generation: int, result) -> None:
+    def _showResult(self, generation: int,
+                    result: SearchResult | ValueError) -> None:
         if generation != self._generation:
             return  # a newer search is running
         model: QStandardItemModel = self.resultsView.model()
@@ -195,7 +198,7 @@ class DeepSearchPanel(QWidget):
                 fieldItem.setToolTip(f"{' › '.join(hit.field)}\n{hit.text}")
                 objItem.appendRow(fieldItem)
 
-    def _icon(self, obj) -> QIcon:
+    def _icon(self, obj: object) -> QIcon:
         short = next((s for cls, s in settings.TYPE_SHORTS_DICT.items()
                       if isinstance(obj, cls)), None)
         if short is None:
@@ -205,7 +208,7 @@ class DeepSearchPanel(QWidget):
         return self._icons[short]
 
     @staticmethod
-    def _emitHit(index: QModelIndex, signal) -> None:
+    def _emitHit(index: QModelIndex, signal: pyqtBoundSignal) -> None:
         hit = index.data(HIT_ROLE)
         if hit:
             signal.emit(*hit)
@@ -215,7 +218,7 @@ def plural(count: int, word: str) -> str:
     return f"{count:,} {word}{'' if count == 1 else 's'}".replace(",", " ")
 
 
-def objectName(obj) -> str:
+def objectName(obj: object) -> str:
     """idShort, id or file name: how results name an object."""
     if isinstance(obj, (Package, StoredFile)):
         return obj.name
@@ -260,7 +263,8 @@ def _snippetHtml(hit: FieldHit) -> str:
 class _HtmlDelegate(QStyledItemDelegate):
     """Paints rows that have HTML_ROLE as rich text (bold matches)."""
 
-    def paint(self, painter, option, index) -> None:
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem,
+              index: QModelIndex) -> None:
         html_ = index.data(HTML_ROLE)
         if html_ is None:
             return super().paint(painter, option, index)

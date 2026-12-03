@@ -15,6 +15,7 @@ from basyx.aas import model
 from PyQt6.QtCore import QModelIndex
 from PyQt6.QtWidgets import QWidget
 
+from aas_editor.package import Package
 from aas_editor.settings.app_settings import OBJECT_ROLE, PACKAGE_ROLE
 from aas_editor.views import ItemView, registerView
 from aas_editor.views.card import Card, esc, packageImage, valueHtml
@@ -39,7 +40,7 @@ class TechnicalDataView(ItemView):
     name = "Technical Data"
 
     @staticmethod
-    def match(obj) -> int:
+    def match(obj: object) -> int:
         if not isinstance(obj, model.Submodel) or not obj.semantic_id:
             return 0
         values = [key.value for key in obj.semantic_id.key]
@@ -74,7 +75,8 @@ class TechnicalDataView(ItemView):
             parts += ["<h3>Further information</h3>", *further]
         self.widget.setHtml("".join(parts))
 
-    def _general(self, pack, general) -> List[str]:
+    def _general(self, pack: Optional[Package],
+                 general: Optional[model.SubmodelElement]) -> List[str]:
         parts = []
         for image in elements(child(general, "ProductImages")):
             file = child(image, "ImageFile")
@@ -92,7 +94,7 @@ class TechnicalDataView(ItemView):
         return parts
 
 
-def _classifications(classifications) -> List[str]:
+def _classifications(classifications: Optional[model.SubmodelElement]) -> List[str]:
     lines = []
     for classification in elements(classifications):
         texts = [text(child(classification, f)) for f in CLASSIFICATION_FIELDS]
@@ -102,7 +104,8 @@ def _classifications(classifications) -> List[str]:
     return ["<h3>Product classifications</h3>", *lines] if lines else []
 
 
-def _propertyRows(pack, container, depth: int) -> List[str]:
+def _propertyRows(pack: Optional[Package], container: Optional[model.SubmodelElement],
+                  depth: int) -> List[str]:
     """One line per property; collections as indented groups."""
     rows = []
     indent = f"margin-left: {16 * depth}px"
@@ -121,7 +124,8 @@ def _propertyRows(pack, container, depth: int) -> List[str]:
     return rows
 
 
-def _fieldRows(pack, container) -> List[str]:
+def _fieldRows(pack: Optional[Package],
+               container: Optional[model.SubmodelElement]) -> List[str]:
     rows = []
     for element in elements(container):
         value = _valueText(element)
@@ -134,20 +138,21 @@ def _line(label: str, value: str) -> str:
     return f"<p>{esc(label)}: {valueHtml(value)}</p>"
 
 
-def _valueText(element) -> str:
+def _valueText(element: model.SubmodelElement) -> str:
     if isinstance(element, model.SubmodelElementList):
         return ", ".join(t for t in (_valueText(e) for e in element.value) if t)
     return text(element)
 
 
-def _label(element) -> str:
+def _label(element: model.SubmodelElement) -> str:
     """Display name, else the idShort with spaces."""
     names = element.display_name or {}
     return names.get("en") or next(iter(names.values()), "") \
         or (element.id_short or "").replace("_", " ")
 
 
-def _nameAndUnit(pack, element) -> Tuple[str, str]:
+def _nameAndUnit(pack: Optional[Package],
+                 element: model.SubmodelElement) -> Tuple[str, str]:
     """Preferred name and unit of the element's concept description, if in the
     package; else its label."""
     name = _label(element)
@@ -159,7 +164,8 @@ def _nameAndUnit(pack, element) -> Tuple[str, str]:
     return preferred or name, content.unit or ""
 
 
-def _iec61360(pack, element):
+def _iec61360(pack: Optional[Package], element: model.SubmodelElement
+              ) -> Optional[model.DataSpecificationIEC61360]:
     if pack is None or not element.semantic_id:
         return None
     for key in element.semantic_id.key:

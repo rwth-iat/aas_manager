@@ -27,7 +27,7 @@ from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init,
 from aas_editor.utils.util_classes import ClassesInfo, PreObject
 from aas_editor.utils.util_type import isOptional, issubtype, getTypeName, typeHintToType, isoftype, isIterable, isIterableType, getArgs
 from aas_editor.utils.util import isValOk4Typehint
-from aas_editor.widgets.editWidgets import StandardInputWidget
+from aas_editor.widgets.editWidgets import StandardInputWidget, updateOkButton
 from aas_editor.utils.json_check import fieldRule
 from aas_editor.widgets.messsageBoxes import ErrorMessageBox
 
@@ -193,6 +193,7 @@ class ObjGroupBox(GroupBox):
                 break
         self.layout().removeRow(widget)
         self.adjustSize()
+        updateOkButton(self)
 
     def replaceOptionalParamWidgetWithCreateBtn(self):
         widget = self.sender()
@@ -325,6 +326,7 @@ class IterableGroupBox(GroupBox):
             widget.setTitle(f"{res}{i + 1}")
         self.adjustSize()
         self.window().adjustSize()
+        updateOkButton(self)
 
     def getPreObj(self):
         listObj = []

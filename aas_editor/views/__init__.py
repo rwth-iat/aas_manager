@@ -14,7 +14,7 @@ Specific tab. Built-in views and plugins register the same way:
         name = "Nameplate"
 
         @staticmethod
-        def match(obj) -> int:
+        def match(obj: object) -> int:
             return 100 if isNameplate(obj) else 0
 
         def createWidget(self, parent): ...
@@ -33,7 +33,7 @@ class ItemView:
     name: str = ""
 
     @staticmethod
-    def match(obj) -> int:
+    def match(obj: object) -> int:
         """0: not for this object; higher: more specific. The best match is shown.
 
         Typical scores: exact semanticId of a submodel version 100, other
@@ -41,7 +41,7 @@ class ItemView:
         """
         return 0
 
-    def __init__(self, parent: QWidget):
+    def __init__(self, parent: QWidget) -> None:
         self.widget = self.createWidget(parent)
 
     def createWidget(self, parent: QWidget) -> QWidget:
@@ -61,7 +61,7 @@ def registerView(view: Type[ItemView]) -> Type[ItemView]:
     return view
 
 
-def _score(view: Type[ItemView], obj) -> int:
+def _score(view: Type[ItemView], obj: object) -> int:
     try:
         return view.match(obj)
     except Exception:  # a broken (plugin) view must not break opening objects
@@ -69,7 +69,7 @@ def _score(view: Type[ItemView], obj) -> int:
         return 0
 
 
-def specificViews(obj) -> List[Type[ItemView]]:
+def specificViews(obj: object) -> List[Type[ItemView]]:
     """Views for obj, best match first."""
     scored = [(_score(view, obj), view) for view in SPECIFIC_VIEWS]
     return [view for score, view in sorted(scored, key=lambda s: -s[0]) if score > 0]

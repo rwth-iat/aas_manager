@@ -155,3 +155,16 @@ def test_removed_object_empties_pane(pane, pack) -> None:  # noqa: F811
     assert model.setData(sourceIndex, NOT_GIVEN, CLEAR_ROW_ROLE)
     assert not pane.packItem.isValid()
     assert pane.pathBar.segments == []  # the pane shows nothing, not a stale object
+
+
+def test_rebuilt_row_stays_shown(pane, pack) -> None:  # noqa: F811
+    """An edit of an ancestor rebuilds the rows below it: the object is still there."""
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    o = objectsOf(pack)
+    pane.openItem(phoneIndex(pane, pack))
+    info = indexOf(pane, (pack, o["submodel"], o["info"]))
+    pane.keep.sourceModel().update(pane.keep.model().mapToSource(info))
+    assert pane.packItem.isValid()
+    assert pane.packItem.data(OBJECT_ROLE) is o["phone"]
+    assert pane.pathBar.segments

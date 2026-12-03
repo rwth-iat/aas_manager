@@ -40,7 +40,7 @@ class DocumentationView(ItemView):
     name = "Documentation"
 
     @staticmethod
-    def match(obj) -> int:
+    def match(obj: object) -> int:
         if not isinstance(obj, model.Submodel) or not obj.semantic_id:
             return 0
         values = [key.value for key in obj.semantic_id.key]
@@ -151,21 +151,22 @@ class DocumentationView(ItemView):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(file)))
 
 
-def _documents(submodel) -> List:
+def _documents(submodel: model.Submodel) -> List:
     documents = child(submodel, "Documents")  # v2: a list of documents
     if documents is not None:
         return list(elements(documents))
     return _startingWith(submodel, "Document")  # v1: Document01, Document02...
 
 
-def _versions(document) -> List:
+def _versions(document: model.SubmodelElement) -> List:
     versions = child(document, "DocumentVersions")
     if versions is not None:
         return list(elements(versions))
     return _startingWith(document, "DocumentVersion")
 
 
-def _rowTexts(document, version) -> List[str]:
+def _rowTexts(document: model.SubmodelElement,
+              version: model.SubmodelElement) -> List[str]:
     classes = child(document, "DocumentClassifications")
     classification = next(iter(elements(classes)), None) if classes is not None \
         else next(iter(_startingWith(document, "DocumentClassification")), None)
@@ -189,14 +190,14 @@ def _rowTexts(document, version) -> List[str]:
             text(child(version, "StatusValue")), languagesText]
 
 
-def _digitalFiles(version) -> List[model.File]:
+def _digitalFiles(version: model.SubmodelElement) -> List[model.File]:
     files = child(version, "DigitalFiles")
     found = list(elements(files)) if files is not None \
         else _startingWith(version, "DigitalFile")
     return [f for f in found if isinstance(f, model.File) and f.value]
 
 
-def _startingWith(container, prefix: str) -> List:
+def _startingWith(container: object, prefix: str) -> List:
     prefix = prefix.lower()
     return [e for e in elements(container)
             if (getattr(e, "id_short", None) or "").lower().startswith(prefix)

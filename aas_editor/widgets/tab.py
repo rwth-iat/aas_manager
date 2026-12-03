@@ -22,12 +22,13 @@ from typing import List, Optional
 from PyQt6.QtWebEngineCore import QWebEngineSettings, QWebEngineProfile
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtCore import pyqtSignal, QModelIndex, QPersistentModelIndex, QUrl, \
-    QStandardPaths, Qt
+    QStandardPaths, Qt, QAbstractItemModel, QAbstractProxyModel, QObject
 from PyQt6.QtGui import QAction, QShortcut, QIcon, QResizeEvent
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QTabWidget, QHBoxLayout, QFrame, \
     QSplitter, QPushButton, QMessageBox, QToolButton, QFileDialog, QLabel, QLayout, \
     QSizePolicy, QComboBox, QStackedWidget
 
+from aas_editor.models.search_proxy_model import treePath
 from aas_editor.models.table_standard import history
 from aas_editor.settings.app_settings import *
 from aas_editor.settings.icons import FORWARD_ICON, BACK_ICON
@@ -112,8 +113,9 @@ class ItemPane(QWidget):
     currItemChanged = pyqtSignal(['QModelIndex'])
     openedWindows: List["ItemPane"] = []  # keep "Open in new window" panes alive
 
-    def __init__(self, packItem=QModelIndex(), parent: QWidget = None,
-                 treeViewCls=None, treeViewClsKwargs=None):
+    def __init__(self, packItem: QModelIndex = QModelIndex(), parent: QWidget = None,
+                 treeViewCls: Optional[type] = None,
+                 treeViewClsKwargs: Optional[dict] = None) -> None:
         super().__init__(parent)
         self.icon = QIcon()
         self.initActions()
@@ -173,6 +175,8 @@ class ItemPane(QWidget):
         self._preferredPage: Optional[QWidget] = None  # user's last chosen tab
         self._switchingTab = False
         self._watchedModels = set()
+        # Model and rows of the shown item while the rows of an ancestor are rebuilt
+        self._rebuilt: Optional[tuple] = None
         history.replayed.connect(self._onReplayed)
 
         self.packItem = QPersistentModelIndex(QModelIndex())
@@ -260,6 +264,7 @@ class ItemPane(QWidget):
         model = packItem.model()
         if model is not None and id(model) not in self._watchedModels:
             self._watchedModels.add(id(model))
+            model.rowsAboutToBeRemoved.connect(self._onRowsAboutToBeRemoved)
             model.rowsRemoved.connect(self._onRowsRemoved)
             model.dataChanged.connect(self._onDataChanged)
 
@@ -280,11 +285,31 @@ class ItemPane(QWidget):
         self.forwardAct.setEnabled(bool(self.nextItems))
         self.backAct.setEnabled(bool(self.prevItems))
 
+    def _onRowsAboutToBeRemoved(self) -> None:
+        """Rows of an edited object are rebuilt: remember where the shown one is."""
+        model = self.packItem.model()
+        if model is not None and self._rebuilt is None and _refreshing(model):
+            self._rebuilt = (model, treePath(QModelIndex(self.packItem)))
+
     def _onRowsRemoved(self) -> None:
         """A removed object leaves no stale view or history entry behind."""
         self.prevItems = [i for i in self.prevItems if i.isValid()]
         self.nextItems = [i for i in self.nextItems if i.isValid()]
-        if not self.packItem.isValid() and self.pathBar.segments:
+        if not self.packItem.isValid() and self.pathBar.segments \
+                and self._rebuilt is None:  # rebuilt: found again in _onDataChanged
+            self.openEmptyItem()
+
+    def _openRebuilt(self) -> None:
+        """The rows are rebuilt (their last signal): show the object's new row."""
+        (model, rows), self._rebuilt = self._rebuilt, None
+        if self.packItem.isValid():
+            return  # not below the rebuilt rows
+        index = QModelIndex()
+        for row in rows:
+            index = model.index(row, 0, index)
+        if index.isValid() and index.data(OBJECT_ROLE) is self.packItemObj:
+            self._openItem(index)
+        else:
             self.openEmptyItem()
 
     def canFind(self) -> bool:
@@ -342,7 +367,7 @@ class ItemPane(QWidget):
                                 self.jsonView.errorLabel.text())
         self.jsonView.revert()
 
-    def _applyJson(self, obj) -> None:
+    def _applyJson(self, obj: object) -> None:
         index = QModelIndex(self.packItem)
         model = index.model()
         if not model.setData(index, obj, Qt.ItemDataRole.EditRole):
@@ -360,6 +385,8 @@ class ItemPane(QWidget):
 
     def _onDataChanged(self) -> None:
         """Edits elsewhere show in the JSON tab, unless it has own changes."""
+        if self._rebuilt is not None:
+            self._openRebuilt()
         if (
             self.packItem.isValid()
             and self.packItem.data(OBJECT_ROLE) is not self.packItemObj
@@ -370,7 +397,7 @@ class ItemPane(QWidget):
         if self.viewTabs.currentWidget() is self.jsonPage:
             self._showJson()
 
-    def _onReplayed(self, model) -> None:
+    def _onReplayed(self, model: QObject) -> None:
         """Undo or redo through another model: show the item as it is now."""
         if model is not self.attrsTreeView.sourceModel() and self.packItem.isValid():
             self._openItem(QModelIndex(self.packItem))
@@ -556,3 +583,10 @@ class ItemPane(QWidget):
         paneLayout = QVBoxLayout(self)
         paneLayout.setContentsMargins(0, 0, 0, 0)
         paneLayout.addWidget(self.paneStack)
+
+
+def _refreshing(model: QAbstractItemModel) -> bool:
+    """The source model rebuilds rows that keep their objects (see update)."""
+    if isinstance(model, QAbstractProxyModel):
+        model = model.sourceModel()
+    return getattr(model, "refreshing", False)

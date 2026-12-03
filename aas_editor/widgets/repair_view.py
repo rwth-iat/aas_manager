@@ -55,7 +55,7 @@ class RepairView(QWidget):
     saved = pyqtSignal(str)  # the repaired file: to be opened
     closed = pyqtSignal()
 
-    def __init__(self, parent: QWidget = None):
+    def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
         self.file: Optional[Path] = None
         self.part: Optional[str] = None  # the AAS part of an AASX

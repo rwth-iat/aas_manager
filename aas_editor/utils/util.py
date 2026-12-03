@@ -17,6 +17,8 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
 import functools
+import hashlib
+import mimetypes
 import tempfile
 from pathlib import Path
 import inspect
@@ -37,6 +39,9 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtWidgets import QApplication
 from basyx.aas.model import NamespaceSet, Namespace, Reference, LangStringSet
+
+if typing.TYPE_CHECKING:  # QtWebEngine loads slowly: only for type checkers
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 import aas_editor.additional.classes
 
@@ -470,9 +475,18 @@ def _tempFolder() -> Path:
     return Path(tempfile.mkdtemp(prefix="aas_manager_"))
 
 
-def writeTempFile(name: str, data: bytes) -> Path:
-    """Write an embedded file to open it outside; only its base name is used."""
-    file = _tempFolder() / Path(name).name
+def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
+    """Write an embedded file to open it outside; only its base name is used.
+
+    One folder per content: files of the same name from other packages are kept.
+    Without an extension it gets one of contentType: viewers go by the extension.
+    """
+    name = Path(name).name
+    if not Path(name).suffix:
+        name += mimetypes.guess_extension(contentType.split(";")[0].strip()) or ""
+    folder = _tempFolder() / hashlib.sha256(data).hexdigest()[:16]
+    folder.mkdir(mode=0o700, exist_ok=True)
+    file = folder / name
     file.write_bytes(data)
     return file
 
@@ -480,8 +494,9 @@ def writeTempFile(name: str, data: bytes) -> Path:
 MAX_WEB_CONTENT = 2_000_000  # QWebEngineView.setContent shows nothing above ~2 MB
 
 
-def showInWebView(view, data: bytes, contentType: str, name: str) -> None:
+def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
+                  name: str) -> None:
     if len(data) < MAX_WEB_CONTENT:
         view.setContent(QByteArray(data), contentType)
     else:
-        view.load(QUrl.fromLocalFile(str(writeTempFile(name, data))))
+        view.load(QUrl.fromLocalFile(str(writeTempFile(name, data, contentType))))

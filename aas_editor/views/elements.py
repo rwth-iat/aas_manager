@@ -8,12 +8,12 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Reading submodel elements for views: by idShort, as display text."""
-from typing import Iterable
+from typing import Iterable, Optional
 
 from basyx.aas import model
 
 
-def elements(container) -> Iterable:
+def elements(container: object) -> Iterable:
     if container is None:
         return ()
     if isinstance(container, model.Submodel):
@@ -22,14 +22,14 @@ def elements(container) -> Iterable:
     return value if isinstance(value, Iterable) and not isinstance(value, str) else ()
 
 
-def child(container, idShort: str):
+def child(container: object, idShort: str) -> Optional[model.SubmodelElement]:
     """Element by idShort, ignoring case: templates and files differ in case."""
     wanted = idShort.lower()
     return next((e for e in elements(container)
                  if (getattr(e, "id_short", None) or "").lower() == wanted), None)
 
 
-def text(element) -> str:
+def text(element: Optional[model.SubmodelElement]) -> str:
     if isinstance(element, model.MultiLanguageProperty):
         texts = element.value or {}
         return texts.get("en") or next(iter(texts.values()), "")

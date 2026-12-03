@@ -56,7 +56,7 @@ class DetailedInfoItem(StandardItem):
         else:
             self._populateUnknown(self.obj, **kwargs)
 
-    def _populateDict(self, obj: dict, **kwargs) -> None:
+    def _populateDict(self, obj: dict, **kwargs: object) -> None:
         # Typed rows (str for language strings): their edit dialogs need the types
         try:
             rowType = getIterItemTypeHint(self.data(settings.TYPE_HINT_ROLE))

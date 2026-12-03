@@ -17,7 +17,7 @@ from typing import Callable, List, Optional
 from basyx.aas.adapter.json import AASFromJsonDecoder, AASToJsonEncoder
 from PyQt6.Qsci import QsciLexer, QsciScintilla
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QKeySequence, QShortcut
+from PyQt6.QtGui import QColor, QIcon, QKeyEvent, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QListWidget, \
     QListWidgetItem, QMenu, QPushButton, QToolButton, QToolTip, QVBoxLayout, QWidget
 
@@ -39,7 +39,7 @@ class JsonView(QWidget):
 
     def __init__(self, parent: QWidget = None,
                  checker: Callable[[str], List[Problem]] = check,
-                 rootType: Optional[str] = None, lexer: QsciLexer = None):
+                 rootType: Optional[str] = None, lexer: QsciLexer = None) -> None:
         """checker: problems of the text; rootType: schema type of the text for
         completion, else the shown object's type or the text's modelType."""
         super().__init__(parent)
@@ -324,7 +324,8 @@ class JsonView(QWidget):
         grid.addWidget(replaceAllBtn, 1, 3, 1, 3)
         self.findBar.hide()
 
-    def _toolButton(self, icon, tip: str, checkable: bool = False) -> QToolButton:
+    def _toolButton(self, icon: QIcon, tip: str,
+                    checkable: bool = False) -> QToolButton:
         return QToolButton(self, icon=icon, toolTip=tip, checkable=checkable,
                            autoRaise=True)
 
@@ -423,10 +424,12 @@ class JsonView(QWidget):
         regex = self._regex()
         self.editor.beginUndoAction()
         self.editor.selectAll()
-        self.editor.replaceSelectedText(regex.sub(self._replacement, text))
+        # Empty matches are not counted or shown: they are not replaced either
+        self.editor.replaceSelectedText(regex.sub(
+            lambda m: self._replacement(m) if m.group() else "", text))
         self.editor.endUndoAction()
 
-    def showObject(self, obj) -> None:
+    def showObject(self, obj: object) -> None:
         self.obj = obj
         self.showText(json.dumps(obj, cls=AASToJsonEncoder, indent=2,
                                  ensure_ascii=False))  # „ü“, not \u201e\u00fc
@@ -461,7 +464,7 @@ class JsonView(QWidget):
             return False
         return True
 
-    def parse(self):
+    def parse(self) -> object:
         """:raise ValueError with a message for the user"""
         text = self.editor.text()
         try:

@@ -58,7 +58,7 @@ class Ui_MainWindow(object):
         filesLayout.addWidget(self.mainTreeView)
         model = self.packTreeModel
 
-        def openPacks():
+        def openPacks() -> list:
             return [model.index(row, 0).data(PACKAGE_ROLE)
                     for row in range(model.rowCount())]
 

@@ -475,6 +475,7 @@ class StoredFile:
         if self.savedInStore():
             file_content = io.BytesIO()
             self._fileStore.write_file(self.name, file_content)
+            file_content.seek(0)  # read from the start, e.g. by add_file
         else:
             with open(self._filePath, "rb") as f:
                 file_content = io.BytesIO(f.read())

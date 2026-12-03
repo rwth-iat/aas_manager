@@ -128,7 +128,7 @@ class AttrsTreeView(TreeView):
         index = index.siblingAtColumn(VALUE_COLUMN)
         return super().isEditableInsideCell(index)
 
-    def openRef(self, detailInfoItem: QModelIndex, newWindow=False):
+    def openRef(self, detailInfoItem: QModelIndex, newWindow: bool = False) -> None:
         """Open referenced item if clicked on Reference and item is saved locally"""
         if detailInfoItem.column() == VALUE_COLUMN and detailInfoItem.data(IS_LINK_ROLE):
             linkedPackItem = detailInfoItem.data(LINKED_ITEM_ROLE)

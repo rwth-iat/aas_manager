@@ -125,3 +125,12 @@ class TestOpenAndSave:
         asked = self.answer(monkeypatch, QMessageBox.StandardButton.Cancel)
         assert view.savePack(pack, str(tmp_path / "copy.json"))
         assert asked == []
+
+    def test_saving_as_other_file_forgets_the_original(
+            self, qapp, brokenJson, tmp_path, monkeypatch) -> None:
+        """The original is no longer open: its notice and problems are stale."""
+        view, pack = self.openTolerantly(qapp, brokenJson)
+        cleared = []
+        view.droppedObjectsSaved.connect(cleared.append)
+        assert view.savePack(pack, str(tmp_path / "copy.json"))
+        assert cleared == [str(brokenJson.absolute())]

@@ -273,6 +273,22 @@ class TestProblemsPanel:
         first.trigger()
         assert requested == [str(file)]
 
+    def test_open_file_offers_no_repair(self, qapp, tmp_path) -> None:
+        """Opened tolerantly: a repair would not reload the open file."""
+        from aas_editor.utils.file_check import FileCheck
+        from aas_editor.widgets.problems_panel import ProblemsPanel
+
+        file = tmp_path / "broken.json"
+
+        class OpenPack:
+            pass
+
+        OpenPack.file = file
+        panel = ProblemsPanel(packs=lambda: [OpenPack()])
+        panel.showFileCheck(FileCheck(file), "ValueError: bad file")
+        texts = [action.text() for action in panel.fileMenu(str(file)).actions()]
+        assert "Repair in AAS Manager" not in texts
+
     def test_remove_matches_relative_path(self, qapp, pack, tmp_path,  # noqa: F811
                                           monkeypatch) -> None:
         from aas_editor.utils.file_check import FileCheck

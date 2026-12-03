@@ -25,6 +25,7 @@ from aas_editor.settings.app_settings import *
 from aas_editor.utils.recovery import find_recovery_files, delete_recovery_file, \
     cleanup_recovery_dir, live_writers, writer_lock
 from aas_editor.package import Package
+from aas_editor.utils.file_check import FileCheck
 from aas_editor.utils.exceptionhook import set_crash_callback
 from aas_editor.settings.icons import EXIT_ICON, SETTINGS_ICON, NEW_PACK_ICON
 from aas_editor.settings import APPLICATION_NAME, REPORT_ERROR_LINK
@@ -122,12 +123,12 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.mainTreeView.setFocus()
         self.itemPane.openItem(index)
 
-    def showUnreadableFile(self, check, readerError: str) -> None:
+    def showUnreadableFile(self, check: FileCheck, readerError: str) -> None:
         """A file the reader refused: its schema problems in the Problems tab."""
         self._fileChecks[_key(check.file)] = check
         self.problemsPanel.showFileCheck(check, readerError)
 
-    def showDroppedObjects(self, pack) -> None:
+    def showDroppedObjects(self, pack: Package) -> None:
         """Tolerant reading left objects out: list them, they are lost on save."""
         self.problemsPanel.showDropped(pack)
         count = len(pack.dropped)
@@ -137,7 +138,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                          ["Show problems"])
 
     def _droppedObjectsSaved(self, file: str) -> None:
-        """Saved over the file: nothing is left to lose."""
+        """Saved over the file, or as another one: nothing of the file is at risk."""
         self.problemsPanel.removeFileCheck(Path(file))
         self._dismissNotice(file)
 
@@ -562,7 +563,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.applyLastSessionTreeFontSizes()
         self.applyLastSessionTreeStates()
 
-    def openLastSessionFiles(self, onlyRecovered: bool = False):
+    def openLastSessionFiles(self, onlyRecovered: bool = False) -> None:
         running = live_writers(RECOVERY_DIR)  # other instances: not crashed
         recovery_map = find_recovery_files(RECOVERY_DIR, skip_writers=running)
         openedAasFiles = AppSettings.AAS_FILES_TO_OPEN_ON_START.value()
@@ -734,5 +735,5 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         dialog.exec()
 
 
-def _key(file) -> str:
+def _key(file: str | Path) -> str:
     return str(Path(file).absolute())

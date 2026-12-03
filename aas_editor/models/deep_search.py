@@ -104,13 +104,13 @@ def _regex(pattern: str, matchCase: bool, wholeWord: bool, regExp: bool) -> re.P
         raise ValueError(f"Invalid regular expression: {e}") from e
 
 
-def isGroupRow(obj) -> bool:
+def isGroupRow(obj: object) -> bool:
     """Tree rows that only group objects: shells, submodels, files..."""
     return not isinstance(obj, (Referable, StoredFile)) \
         and not ClassesInfo.hasPackViewAttrs(type(obj))
 
 
-def _treeChildren(obj) -> list:
+def _treeChildren(obj: object) -> list:
     """Children as the file tree shows them (see PackTreeViewItem.populate)."""
     if ClassesInfo.hasPackViewAttrs(type(obj)):
         return [getattr(obj, attr) for attr in ClassesInfo.packViewAttrs(type(obj))]
@@ -121,7 +121,8 @@ def _treeChildren(obj) -> list:
     return []
 
 
-def _treeObjects(obj, objects: Tuple[object, ...]) -> Iterator[Tuple[object, ...]]:
+def _treeObjects(obj: object,
+                 objects: Tuple[object, ...]) -> Iterator[Tuple[object, ...]]:
     """Paths to all searchable tree objects, pre-order; groups are skipped."""
     if not isGroupRow(obj):
         objects = (*objects, obj)
@@ -130,7 +131,8 @@ def _treeObjects(obj, objects: Tuple[object, ...]) -> Iterator[Tuple[object, ...
         yield from _treeObjects(child, objects)
 
 
-def _fields(value, path: FieldPath, seen: set) -> Iterator[Tuple[FieldPath, str]]:
+def _fields(value: object, path: FieldPath,
+            seen: set) -> Iterator[Tuple[FieldPath, str]]:
     """Leaf texts as the detail tab shows them (see DetailedInfoItem.populate)."""
     if value is None or isinstance(value, (bytes, bytearray)):
         return

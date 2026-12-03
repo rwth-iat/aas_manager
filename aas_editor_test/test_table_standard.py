@@ -236,3 +236,15 @@ class TestDialogFieldCheck:
         idShort.setText("Good")
         assert dialog.buttonOk.isEnabled()
         assert "letter" in idShort.toolTip()  # the rule stays as help
+
+    def test_removing_invalid_field_enables_ok(self, dialog) -> None:
+        from aas_editor.widgets.groupBoxes import ObjGroupBox
+
+        form = next(box for box in dialog.findChildren(ObjGroupBox)
+                    if "category" in box.paramWidgets)
+        category = form.paramWidgets["category"]
+        category.widget.setText("")
+        assert not dialog.buttonOk.isEnabled()
+        category.closeClicked.emit()  # its X button
+        assert "category" not in form.paramWidgets
+        assert dialog.buttonOk.isEnabled()

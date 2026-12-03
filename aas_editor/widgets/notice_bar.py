@@ -22,7 +22,8 @@ class NoticeBar(QFrame):
     actionClicked = pyqtSignal(str)  # the action's text
     closed = pyqtSignal()
 
-    def __init__(self, text: str, actions: List[str], parent: QWidget = None):
+    def __init__(self, text: str, actions: List[str],
+                 parent: QWidget = None) -> None:
         super().__init__(parent)
         self.setObjectName("noticeBar")
         self.setStyleSheet(

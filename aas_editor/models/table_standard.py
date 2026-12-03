@@ -19,9 +19,10 @@ from typing import Any, Iterable, Iterator, Union, AbstractSet, List, Optional
 from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QItemSelection, QSize, \
     QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
+from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
 
 from aas_editor.models import StandardItem
-from aas_editor.package import Package
+from aas_editor.package import Package, StoredFile
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_COLUMN, \
     VALUE_COLUMN, PACKAGE_ROLE, PACK_ITEM_ROLE, DEFAULT_FONT, ADD_ITEM_ROLE, CLEAR_ROW_ROLE, \
     DATA_CHANGE_FAILED_ROLE, IS_LINK_ROLE, TYPE_COLUMN, \
@@ -98,7 +99,14 @@ class History(QObject):
     def redo(self) -> bool:
         return self._replay(self.redoSteps, self.undoSteps)
 
-    def _replay(self, source, target) -> bool:
+    def rollback(self) -> None:
+        """Undo the last step for good: what a failed action did halfway."""
+        if self.undo():
+            self.redoSteps.pop()
+            self.changed.emit()
+
+    def _replay(self, source: MutableSequence[Step],
+                target: MutableSequence[Step]) -> bool:
         if not source:
             return False
         step = source.pop()
@@ -134,7 +142,7 @@ class History(QObject):
 
     def forget(self, pack: Package) -> None:
         """Drop the steps of a closed file: undo must not change it."""
-        def kept(steps):
+        def kept(steps: Iterable[Step]) -> List[Step]:
             return [step for step in steps if all(e.pack is not pack for e in step)]
         self.undoSteps = deque(kept(self.undoSteps), maxlen=MAX_UNDOS)
         self.redoSteps = kept(self.redoSteps)
@@ -150,7 +158,7 @@ history = History()
 
 
 def insertAt(
-    container: Union[MutableSequence, dict, AbstractSet], obj, row: Optional[int]
+    container: Union[MutableSequence, dict, AbstractSet], obj: Any, row: Optional[int]
 ) -> None:
     """Add obj to the container so that iterating it yields obj at row."""
     if isinstance(container, MutableSequence):
@@ -365,7 +373,7 @@ class StandardTable(QAbstractItemModel):
         finally:
             self.refreshing = False
 
-    def _update(self, index: QModelIndex):
+    def _update(self, index: QModelIndex) -> bool:
         item = self.objByIndex(index)
         if not getattr(item, "populated", True):
             # Rows never built (never expanded): they get built from the new
@@ -614,8 +622,15 @@ class StandardTable(QAbstractItemModel):
 
         for currRow in range(row+count-1, row-1, -1):
             child = parentItem.children()[currRow]
-            if isinstance(parentObj, (MutableSequence, dict, AbstractSet)):
-                if isinstance(parentObj, MutableSequence):
+            if isinstance(parentObj, (MutableSequence, dict, AbstractSet,
+                                      DictSupplementaryFileContainer)):
+                if isinstance(parentObj, DictSupplementaryFileContainer):
+                    # A copy outside the package: undo adds the file again
+                    kept = DictSupplementaryFileContainer()
+                    oldValue = StoredFile(kept.add_file(
+                        child.obj.name, child.obj.file(), child.obj.mime_type), kept)
+                    parentObj.delete_file(child.obj.name)
+                elif isinstance(parentObj, MutableSequence):
                     oldValue = parentObj.pop(currRow)
                 elif isinstance(parentObj, dict):
                     oldValue: DictItem = child.data(OBJECT_ROLE)

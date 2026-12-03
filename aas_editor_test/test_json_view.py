@@ -219,6 +219,16 @@ class TestFindReplace:
         view.replaceAll()
         assert '"value": "0049-241"' in view.editor.text()
 
+    def test_replace_all_skips_empty_matches(self, view) -> None:
+        """Only what the count shows is replaced, not every gap between letters."""
+        view.regexBtn.setChecked(True)
+        view.caseBtn.setChecked(True)
+        self.find(view, "P*")
+        view.replaceLine.setText("X")
+        view.replaceAll()
+        assert '"idShort": "Xhone"' in view.editor.text()
+        assert view.editor.text().count("X") == 1
+
     def test_invalid_regex_shows_error(self, view) -> None:
         view.regexBtn.setChecked(True)
         self.find(view, "(")

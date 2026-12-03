@@ -19,7 +19,7 @@
 from bisect import bisect_left, bisect_right
 from typing import List, Optional, Tuple
 
-from PyQt6.QtCore import QModelIndex, QPersistentModelIndex, QTimer
+from PyQt6.QtCore import QAbstractItemModel, QModelIndex, QPersistentModelIndex, QTimer
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QTreeView, QWidget
 
@@ -111,12 +111,12 @@ class SearchBar(ToolBar):
         if self.view.selectionModel():
             self.view.selectionModel().currentChanged.connect(self.updateCount)
 
-    def onModelChanged(self, model) -> None:
+    def onModelChanged(self, model: QAbstractItemModel) -> None:
         """Search the new model too, but leave the selection to the user."""
         self.setModel(model)
         self.search(select=False)
 
-    def search(self, select: bool = True):
+    def search(self, select: bool = True) -> None:
         self.searchTimer.stop()
         # Drop old hits first: Qt updates every live persistent index on refilter
         self.foundItems = []
@@ -161,7 +161,7 @@ class SearchBar(ToolBar):
             self._rows = sorted(byPath.items())
         return [path for path, _ in self._rows]
 
-    def next(self):
+    def next(self) -> None:
         paths = self._paths()
         i = bisect_right(paths, treePath(self.view.currentIndex()))
         if i < len(paths):

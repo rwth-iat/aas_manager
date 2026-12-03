@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 from PyQt6 import QtCore
 from PyQt6.QtCore import (
     Qt,
+    QMimeData,
     QModelIndex,
     QPoint,
     QStandardPaths,
@@ -55,7 +56,7 @@ import aas_editor.widgets.messsageBoxes
 from aas_editor.delegates import EditDelegate
 from aas_editor.package import Package, StoredFile
 from aas_editor.settings import FILTER_AAS_FILES, AAS_FILE_TYPE_FILTERS, NOT_GIVEN, REFERABLE_INHERITORS_ATTRS, \
-    AAS_FILE_TYPES, SUBMODELS
+    AAS_FILE_TYPES, SUBMODELS, FILESTORE
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, PACKAGE_ROLE, \
     MAX_RECENT_FILES, OPENED_PACKS_ROLE, OPENED_FILES_ROLE, ADD_ITEM_ROLE, \
     CLEAR_ROW_ROLE, AppSettings, COLUMN_NAME_ROLE, OBJECT_COLUMN_NAME, \
@@ -69,6 +70,7 @@ from aas_editor.settings.shortcuts import (
 )
 from aas_editor.settings.icons import NEW_PACK_ICON, OPEN_ICON, OPEN_DRAG_ICON, SAVE_ICON, SAVE_ALL_ICON, ADD_ICON, \
     EDIT_JSON_ICON
+from aas_editor.models.table_standard import history
 from aas_editor.utils import util_type
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getAttrTypeHint
 from aas_editor.utils.util_classes import ClassesInfo
@@ -203,7 +205,8 @@ class PackTreeView(TreeView):
     # Without a listener the view asks with a message box instead.
     openFailed = pyqtSignal(str, bool, str)
     userOpenStarted = pyqtSignal()  # the user opens files: earlier failures are old
-    droppedObjectsSaved = pyqtSignal(str)  # file saved without its dropped objects
+    # Saved without its dropped objects, over the file or as another: stale notices
+    droppedObjectsSaved = pyqtSignal(str)
 
     def __init__(self, parent=None, **kwargs):
         self.scanFolderForExistFiles()
@@ -769,7 +772,8 @@ class PackTreeView(TreeView):
         if onOpened is not None:
             onOpened(pack)
 
-    def _onPackReadFailed(self, file: str, failsafe: bool, tb: str, check) -> None:
+    def _onPackReadFailed(self, file: str, failsafe: bool, tb: str,
+                          check: "Optional[FileCheck]") -> None:
         error = tb.strip().splitlines()[-1]
         if check is not None:
             self.fileChecked.emit(check, error)
@@ -873,10 +877,9 @@ class PackTreeView(TreeView):
             logging.exception(f"Could not save {target}")
             QMessageBox.warning(self, "Not saved", f"Could not save {target.name}: {e}")
             return False
-        if pack.dropped:  # the original is overwritten or left as it was
+        if pack.dropped:  # the original is overwritten or no longer open
             pack.dropped = []
-            if overwrites:
-                self.droppedObjectsSaved.emit(originalFile.absolute().as_posix())
+            self.droppedObjectsSaved.emit(originalFile.absolute().as_posix())
         pack.changed = False
         pack.delete_recovery(RECOVERY_DIR, for_file=originalFile)
         self.updateRecentFiles(pack.file.absolute().as_posix())
@@ -1113,7 +1116,7 @@ class PackTreeView(TreeView):
                 i += delta
 
     @staticmethod
-    def droppedAasFiles(mimeData) -> list[str]:
+    def droppedAasFiles(mimeData: QMimeData) -> list[str]:
         return [
             url.toLocalFile()
             for url in mimeData.urls()
@@ -1190,39 +1193,56 @@ class PackTreeView(TreeView):
                 self._onPasteReplace(index, obj2paste, withDialog=bool(reqAttrsDict))
 
     def add_handover_to_file(
-        self, handover_submodel: Submodel, files: typing.Dict[str, str] = None
-    ):
+        self, handover_submodel: Submodel,
+        files: Optional[typing.Dict[str, str]] = None
+    ) -> None:
         """Add the given handover submodel to the currently open package file.
 
         files: PDF name in the File elements -> its path.
-        The PDFs go into the package.
+        The PDFs go into the package with the submodel: one undo step, and
+        none of them stays if the submodel cannot be added.
         """
         try:
             package = self._ensure_package()
             if not package:
                 return
+            packIndex = self.model().match(QModelIndex(), OBJECT_ROLE, package,
+                                           hits=1)[0]
+            groups = {self.model().index(row, 0, packIndex).data(NAME_ROLE):
+                      self.model().index(row, 0, packIndex)
+                      for row in range(self.model().rowCount(packIndex))}
+            if SUBMODELS not in groups:
+                QMessageBox.warning(self, "Update Warning",
+                                    "Submodels node not found in package tree.")
+                return
+            # Read all PDFs first: a missing one changes nothing
+            read = DictSupplementaryFileContainer()
+            pdfs = {}
             for name, path in (files or {}).items():
                 with Path(path).open("rb") as pdf:
-                    stored = package.fileStore.add_file(
-                        f"/aasx/files/{name}", pdf, "application/pdf"
-                    )
-                for element in traversal.walk_submodel(handover_submodel):
-                    if isinstance(element, File) and element.value == name:
-                        element.value = stored
-
-            packIndex = self.model().match(QModelIndex(), OBJECT_ROLE, package, hits=1)[0]
-            for row in range(self.model().rowCount(packIndex)):
-                currIndex = self.model().index(row, 0, packIndex)
-                if currIndex.data(NAME_ROLE) == SUBMODELS:
-                    self.setFocus()
-                    self.setCurrentIndex(currIndex)
-                    self.treeClipboard.clear()
-                    self.treeClipboard.append(handover_submodel)
-                    self._onPasteAdd(currIndex, handover_submodel, withDialog=False)
-                    QMessageBox.information(self, "Success", f"Handover submodel added to {package.file.name}")
-                    break
-            else:
-                QMessageBox.warning(self, "Update Warning", "Submodels node not found in package tree.")
+                    pdfs[name] = StoredFile(read.add_file(
+                        f"/aasx/files/{name}", pdf, "application/pdf"), read)
+            changed = package.changed
+            with history.group():
+                for name, stored in pdfs.items():
+                    # Added under its (maybe renamed) name in the package
+                    self.model().setData(groups[FILESTORE], stored, ADD_ITEM_ROLE)
+                    for element in traversal.walk_submodel(handover_submodel):
+                        if isinstance(element, File) and element.value == name:
+                            element.value = stored.name
+                self.setFocus()
+                self.setCurrentIndex(groups[SUBMODELS])
+                self.treeClipboard.clear()
+                self.treeClipboard.append(handover_submodel)
+                added = self._setItemData(groups[SUBMODELS], handover_submodel,
+                                          ADD_ITEM_ROLE)
+            if not added:
+                if pdfs:  # the PDFs just added, without a submodel
+                    history.rollback()
+                    package.changed = changed
+                return
+            QMessageBox.information(self, "Success",
+                                    f"Handover submodel added to {package.file.name}")
         except Exception as e:
             logging.exception("Failed to add handover submodel")
             widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"Failed to add handover submodel: {e}").exec()
@@ -1248,7 +1268,7 @@ class PackTreeView(TreeView):
         return None
 
 
-def _sameObject(a, b) -> bool:
+def _sameObject(a: object, b: object) -> bool:
     """StoredFile rows are rebuilt on each read: compare those by name."""
     if isinstance(a, StoredFile) and isinstance(b, StoredFile):
         return a.name == b.name
@@ -1270,7 +1290,7 @@ def _checkUnreadable(file: str) -> "Optional[FileCheck]":
         return None
 
 
-def _checkSummary(check) -> str:
+def _checkSummary(check: "FileCheck") -> str:
     if check is None or check.error:
         reason = f" ({check.error})" if check is not None else ""
         return f"The file might not align with the official schema{reason}."

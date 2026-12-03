@@ -130,7 +130,7 @@ def checkXmlText(text: str) -> List[FileProblem]:
         return [FileProblem(None, "", str(e))]
 
 
-def _xmlLocation(document, path: str) -> str:
+def _xmlLocation(document: etree._Element, path: str) -> str:
     """The element of an error path as 'submodels › submodel 'Nameplate' › ...'."""
     namespaces = {prefix: uri for prefix, uri in document.nsmap.items() if prefix}
     try:

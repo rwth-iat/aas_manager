@@ -827,7 +827,7 @@ class TreeView(BasicTreeView):
         with history.group():  # several objects: one step
             self._paste()
 
-    def _paste(self):
+    def _paste(self) -> None:
         index = self.currentIndex()
         if not self.isPasteOk(index):
             return

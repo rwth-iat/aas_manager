@@ -11,9 +11,10 @@
 import logging
 import threading
 from pathlib import Path
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-from PyQt6.QtCore import QModelIndex, QObject, QPoint, Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QModelIndex, QObject, QPoint, Qt, QUrl, pyqtBoundSignal, \
+    pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut, QStandardItem, \
     QStandardItemModel
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QPushButton, \
@@ -39,7 +40,8 @@ class ProblemsPanel(QWidget):
     resultActivated = pyqtSignal(tuple, tuple)  # double click or Enter
     repairRequested = pyqtSignal(str)  # file that could not be opened
 
-    def __init__(self, packs: Callable[[], List[Package]], parent: QWidget = None):
+    def __init__(self, packs: Callable[[], List[Package]],
+                 parent: QWidget = None) -> None:
         super().__init__(parent)
         self.packs = packs
         self._generation = 0
@@ -109,7 +111,8 @@ class ProblemsPanel(QWidget):
 
         threading.Thread(target=run, daemon=True).start()
 
-    def _showResult(self, generation: int, result) -> None:
+    def _showResult(self, generation: int,
+                    result: Optional[List[ObjectProblems]]) -> None:
         packs = list(self.packs())
         if generation != self._generation:
             return
@@ -166,7 +169,7 @@ class ProblemsPanel(QWidget):
             f"schema"
         )
 
-    def showDropped(self, pack) -> None:
+    def showDropped(self, pack: Package) -> None:
         """List what tolerant reading left out of a file: lost when saving over it."""
         count = len(pack.dropped)
         self._fileEntries[(Path(pack.file), "dropped")] = (
@@ -181,7 +184,7 @@ class ProblemsPanel(QWidget):
     def count(self) -> int:
         return self._checkCount + sum(entry[2] for entry in self._fileEntries.values())
 
-    def removeUnopened(self, openFiles) -> None:
+    def removeUnopened(self, openFiles: Iterable[str | Path]) -> None:
         """A new open: entries of files that are not open belong to old attempts."""
         openFiles = {Path(f).absolute() for f in openFiles}
         for key in [k for k in self._fileEntries if k[0].absolute() not in openFiles]:
@@ -244,7 +247,10 @@ class ProblemsPanel(QWidget):
 
     def fileMenu(self, file: str) -> QMenu:
         menu = QMenu(self)
-        if (Path(file), "check") in self._fileEntries:  # not opened: can be repaired
+        opened = {Path(pack.file).absolute() for pack in self.packs()}
+        # Not opened, not even tolerantly: a repair of an open file would not reload it
+        if (Path(file), "check") in self._fileEntries \
+                and Path(file).absolute() not in opened:
             menu.addAction("Repair in AAS Manager",
                            lambda: self.repairRequested.emit(file))
         menu.addAction("Copy the list", lambda: self.copyFileCheck(Path(file)))
@@ -254,7 +260,7 @@ class ProblemsPanel(QWidget):
         return menu
 
     @staticmethod
-    def _emitHit(index: QModelIndex, signal) -> None:
+    def _emitHit(index: QModelIndex, signal: pyqtBoundSignal) -> None:
         hit = index.data(HIT_ROLE)
         if hit:
             signal.emit(*hit)

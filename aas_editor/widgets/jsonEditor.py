@@ -9,10 +9,11 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 from PyQt6.Qsci import QsciLexer, QsciLexerJSON, QsciLexerXML, QsciScintilla
 from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QWidget
 
 
 class JSONEditor(QsciScintilla):
-    def __init__(self, parent=None, lexer: QsciLexer = None):
+    def __init__(self, parent: QWidget = None, lexer: QsciLexer = None) -> None:
         super().__init__(parent)
         # 1. Set the Lexer (Syntax Highlighting): JSON, or XML for repairing files
         self.lexer = lexer or QsciLexerJSON()

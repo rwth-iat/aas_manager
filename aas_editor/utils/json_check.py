@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass, field
 from json.decoder import scanstring
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple, Union
 
 from jsonschema import Draft201909Validator
 from jsonschema.exceptions import ValidationError
@@ -143,7 +143,7 @@ def _fast(schema: dict) -> dict:
     """oneOf over types (e.g. any submodel element) checks an object against
     every type, recursively: dispatch on its modelType instead. And the XML
     character pattern gets its code point form."""
-    def walk(node):
+    def walk(node: Any) -> None:
         if isinstance(node, dict):
             if node.get("pattern") == XML_CHARS_UTF16:
                 node["pattern"] = XML_CHARS
@@ -232,7 +232,7 @@ def _problemsOf(text: str, located: Located, validator: Draft201909Validator,
     return sorted(problems.values(), key=lambda p: p.start)
 
 
-def _unknownFields(data, path: JsonPath) -> Iterator[Tuple[JsonPath, str, str]]:
+def _unknownFields(data: Any, path: JsonPath) -> Iterator[Tuple[JsonPath, str, str]]:
     """Fields the schema does not know, in objects with a known modelType."""
     if isinstance(data, dict):
         modelType = data.get("modelType")
@@ -337,7 +337,7 @@ def fieldInfo(located: Located, path: JsonPath) -> str:
     return "\n".join(lines)
 
 
-def _get(data, path: JsonPath):
+def _get(data: Any, path: JsonPath) -> Any:
     for part in path:
         try:
             data = data[part]
@@ -444,7 +444,8 @@ def _schemaAt(rootType: str, path: JsonPath,
     return schema, _refName(schema, modelTypes.get(path))
 
 
-def _choiceAt(rootType: str, path: JsonPath, modelTypes) -> Optional[str]:
+def _choiceAt(rootType: str, path: JsonPath,
+              modelTypes: Dict[JsonPath, str]) -> Optional[str]:
     """The choice (e.g. any submodel element) an object at path is one of."""
     schema, _ = _schemaAt(rootType, path, modelTypes)
     name = schema.get("$ref", "").rsplit("/", 1)[-1]
@@ -631,7 +632,7 @@ def _fixFor(error: ValidationError, path: JsonPath, text: str, located: Located,
     return None
 
 
-def _insertFix(error, path: JsonPath, text: str, located: Located,
+def _insertFix(error: ValidationError, path: JsonPath, text: str, located: Located,
                rootType: str) -> Optional[Fix]:
     missing = re.match(r"'(.+?)' is a required property", error.message)
     if not missing or path not in located.values:
@@ -655,7 +656,8 @@ def _insertFix(error, path: JsonPath, text: str, located: Located,
     return Fix(f"Add '{name}'", first, first, f"{field}{separator}")
 
 
-def _objectsWithModelType(data, path: JsonPath):
+def _objectsWithModelType(data: Any,
+                          path: JsonPath) -> Iterator[Tuple[JsonPath, dict]]:
     if isinstance(data, dict):
         if isinstance(data.get("modelType"), str):
             yield path, data
@@ -666,7 +668,7 @@ def _objectsWithModelType(data, path: JsonPath):
             yield from _objectsWithModelType(value, (*path, index))
 
 
-def _default(schema: dict):
+def _default(schema: dict) -> Any:
     """An empty or typical value for a newly added field."""
     values = _enum(schema)
     if values:

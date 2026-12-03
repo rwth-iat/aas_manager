@@ -28,6 +28,6 @@ def typedDictItem(keyType: type, valueType: type) -> type:
 
     A subclass per type pair: changing DictItem's own annotations would
     leak into every other dict and into cached signatures."""
-    def __new__(cls, key: keyType, value: valueType):
+    def __new__(cls, key: keyType, value: valueType) -> DictItem:
         return DictItem.__new__(cls, key, value)
     return type("DictItem", (DictItem,), {"__new__": __new__, "__slots__": ()})

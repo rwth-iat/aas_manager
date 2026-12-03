@@ -16,22 +16,24 @@ from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QTextBrowser, QWidget
 
+from aas_editor.package import Package
+
 
 class Card(QTextBrowser):
     """HTML card; <img src='name'> shows images[name]."""
 
-    def __init__(self, parent: Optional[QWidget]):
+    def __init__(self, parent: Optional[QWidget]) -> None:
         super().__init__(parent, openExternalLinks=True)
         # Readable on the dark and the light themes; Qt's default pure blue is not
         self.document().setDefaultStyleSheet("a { color: #3daee9; }")
         self.images: Dict[str, QImage] = {}
 
-    def loadResource(self, type: int, url: QUrl):
+    def loadResource(self, type: int, url: QUrl) -> object:
         image = self.images.get(url.toString())
         return image if image is not None else super().loadResource(type, url)
 
 
-def packageImage(pack, path: Optional[str]) -> QImage:
+def packageImage(pack: Optional[Package], path: Optional[str]) -> QImage:
     """Image from the package's supplementary files; null if not there."""
     if pack is None or not path or path not in pack.fileStore:
         return QImage()

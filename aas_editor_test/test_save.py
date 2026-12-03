@@ -217,6 +217,8 @@ def test_start_folder_without_recent_files_is_documents(qapp, monkeypatch) -> No
 def test_handover_pdf_is_added_to_package(qapp, copies, tmp_path, boxes) -> None:
     from basyx.aas import model
 
+    from aas_editor.package import StoredFile
+
     a, _ = copies
     pdf = tmp_path / "manual.pdf"
     pdf.write_bytes(b"%PDF-1.4")
@@ -229,6 +231,80 @@ def test_handover_pdf_is_added_to_package(qapp, copies, tmp_path, boxes) -> None
     view.add_handover_to_file(submodel, {"manual.pdf": str(pdf)})
     assert file.value in pack.fileStore and file.value.startswith("/aasx/files/")
     assert pack.missingSupplementaryFiles() == []
+    assert StoredFile(file.value, pack.fileStore).value == b"%PDF-1.4"
+
+
+def test_handover_undo_removes_its_pdfs(qapp, copies, tmp_path, boxes) -> None:
+    from basyx.aas import model
+
+    from aas_editor.models.table_standard import history
+
+    a, _ = copies
+    pdf = tmp_path / "manual.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    view.setCurrentIndex(view.model().index(0, 0))
+    files = len(pack.fileStore)
+    submodels = pack.numOfSubmodels
+    file = model.File("DigitalFile", "application/pdf", value="manual.pdf")
+    submodel = model.Submodel("urn:handover", id_short="HandoverDocumentation",
+                              submodel_element=[file])
+    view.add_handover_to_file(submodel, {"manual.pdf": str(pdf)})
+    assert len(pack.fileStore) == files + 1
+    assert history.undo()
+    assert pack.numOfSubmodels == submodels and len(pack.fileStore) == files
+    assert history.redo()  # the PDF comes back with the submodel
+    assert file.value in pack.fileStore
+    assert pack.missingSupplementaryFiles() == []
+
+
+def test_failed_handover_leaves_no_pdfs(qapp, copies, tmp_path, boxes) -> None:
+    from basyx.aas import model
+
+    from aas_editor.models.table_standard import history
+
+    a, _ = copies
+    pdf = tmp_path / "manual.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    view.setCurrentIndex(view.model().index(0, 0))
+    files = len(pack.fileStore)
+    taken = next(iter(pack.submodels)).id  # same id: the submodel is refused
+    file = model.File("DigitalFile", "application/pdf", value="manual.pdf")
+    submodel = model.Submodel(taken, id_short="HandoverDocumentation",
+                              submodel_element=[file])
+    redoSteps = list(history.redoSteps)
+    view.add_handover_to_file(submodel, {"manual.pdf": str(pdf)})
+    assert len(pack.fileStore) == files
+    assert history.redoSteps == redoSteps and not pack.changed
+
+
+def test_deleted_embedded_file_comes_back_on_undo(qapp, copies, tmp_path) -> None:
+    from aas_editor.models.table_standard import history
+    from aas_editor.package import StoredFile
+    from aas_editor.settings import FILESTORE
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, CLEAR_ROW_ROLE, \
+        NAME_ROLE, NOT_GIVEN
+
+    a, _ = copies
+    pdf = tmp_path / "manual.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    view = newPackTreeView()
+    [pack] = opened(view, a)
+    model = view.sourceModel()
+    packIndex = model.index(0, 0)
+    files = next(model.index(row, 0, packIndex)
+                 for row in range(model.rowCount(packIndex))
+                 if model.index(row, 0, packIndex).data(NAME_ROLE) == FILESTORE)
+    assert model.setData(files, StoredFile(filePath=str(pdf)), ADD_ITEM_ROLE)
+    [name] = pack.fileStore
+    assert model.setData(model.index(0, 0, files), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert len(pack.fileStore) == 0
+    assert history.undo()
+    [back] = pack.fileStore
+    assert back == name and StoredFile(back, pack.fileStore).value == b"%PDF-1.4"
 
 
 def test_revert_to_saved_reloads_file(qapp, copies, monkeypatch) -> None:
