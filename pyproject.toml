@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools >= 61.0"]
+requires = ["setuptools >= 69.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -61,8 +61,13 @@ pythonpath = ["."]
 testpaths = ["aas_editor_test"]
 
 [tool.setuptools.packages.find]
-where = ["aas_editor"]
-include = ["."]
+include = ["aas_editor", "aas_editor.*"]
+exclude = ["aas_editor.icons*", "aas_editor.themes*", "aas_editor.schemas*",
+           "aas_editor.submodel_templates*", "aas_editor.import_feature*"]
+
+[tool.setuptools.package-data]
+aas_editor = ["*.json", "*.ui", "icons/**/*", "themes/**/*", "schemas/*",
+              "submodel_templates/**/*"]
 
 
 [project.urls]

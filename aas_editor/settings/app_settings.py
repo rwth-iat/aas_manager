@@ -10,6 +10,8 @@
 import datetime
 import typing
 from dataclasses import dataclass
+from email.utils import parseaddr
+from importlib.metadata import metadata
 from pathlib import Path
 
 import toml
@@ -30,7 +32,21 @@ def _register_search_path(path: Path) -> Path:
 
 SUBMODEL_TEMPLATES_FOLDER = _PACKAGE_DIR / "submodel_templates"
 
-PYPROJECT_TOML = toml.load(_PACKAGE_DIR.parent / "pyproject.toml")
+
+
+def readProject(pyproject: Path) -> dict:
+    """Project table of pyproject.toml, from package metadata when installed."""
+    if pyproject.is_file():  # source checkout and PyInstaller bundle
+        return toml.load(pyproject)
+    meta = metadata("aas_editor")
+    name, email = parseaddr(meta["Author-email"])
+    urls = dict(url.split(", ", 1) for url in meta.get_all("Project-URL"))
+    return {"project": {"version": meta["Version"], "description": meta["Summary"],
+                        "authors": [{"name": name, "email": email}],
+                        "urls": urls, "license": {"text": meta["License"]}}}
+
+
+PYPROJECT_TOML = readProject(_PACKAGE_DIR.parent / "pyproject.toml")
 
 VERSION = PYPROJECT_TOML["project"]["version"]
 APPLICATION_NAME = "AAS Manager"

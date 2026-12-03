@@ -31,6 +31,15 @@ class TestAppSettingsPaths:
         assert isinstance(app_settings.PYPROJECT_TOML, dict)
         assert "project" in app_settings.PYPROJECT_TOML
 
+    def test_installed_package_reads_project_metadata(self, app_settings, tmp_path):
+        # An installed wheel has no pyproject.toml next to the package
+        project = app_settings.readProject(tmp_path / "pyproject.toml")["project"]
+        assert project["version"] == app_settings.VERSION
+        assert project["urls"]["Issues"] == app_settings.REPORT_ERROR_LINK
+        assert project["authors"][0]["email"] == app_settings.CONTACT
+        assert project["license"]["text"] == app_settings.LICENSE
+        assert project["description"]
+
     def test_log_file_next_to_settings(self, app_settings):
         settingsDir = app_settings.SETTINGS_FILE.with_suffix("")
         assert app_settings.LOG_FILE.parent == settingsDir
