@@ -31,3 +31,32 @@ jobs:
       with:
         name: AAS_Manager_Win
         path: ./dist/AAS_Manager_Win.zip
+
+  build_mac:
+    name: Build package for macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            arch: AppleSilicon
+          - os: macos-15-intel
+            arch: Intel
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install dependencies
+      run: pip install -e .[build]
+    - name: Build with pyinstaller for macOS
+      run: |
+        pyinstaller aas_manager.spec
+        mkdir dmg && mv "dist/AAS Manager.app" dmg/ && ln -s /Applications dmg/
+        hdiutil create -volname "AAS Manager" -srcfolder dmg -format UDZO dist/AAS_Manager_macOS_${{ matrix.arch }}.dmg
+    - name: Save Build in artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: AAS_Manager_macOS_${{ matrix.arch }}
+        path: ./dist/AAS_Manager_macOS_${{ matrix.arch }}.dmg
