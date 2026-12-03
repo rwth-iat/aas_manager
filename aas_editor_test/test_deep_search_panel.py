@@ -142,3 +142,11 @@ def test_click_previews_and_double_click_activates(
     panel.resultsView.clicked.emit(objectRow)
     panel.resultsView.doubleClicked.emit(objectRow)
     assert selected == [()] and activated == [()]  # object row: no field
+
+
+def test_unexpected_search_error_is_shown(qapp, panel, monkeypatch) -> None:
+    def broken(*args, **kwargs):
+        raise TypeError("odd object")
+    monkeypatch.setattr("aas_editor.widgets.deep_search_panel.deepSearch", broken)
+    runSearch(qapp, panel, "x")  # finishes instead of staying on "Searching…"
+    assert "odd object" in panel.summaryLabel.text()

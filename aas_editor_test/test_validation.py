@@ -256,3 +256,11 @@ class TestCountAndStaleEntries:
         model = panel.resultsView.model()
         assert model.rowCount() == 1
         assert "open.json" in model.index(0, 0).data()
+
+
+def test_unexpected_check_error_is_shown(qapp, panel, monkeypatch) -> None:
+    def broken(*args, **kwargs):
+        raise TypeError("odd object")
+    monkeypatch.setattr("aas_editor.widgets.problems_panel.validate", broken)
+    runCheck(qapp, panel)  # finishes instead of staying on "Checking…"
+    assert "odd object" in panel.summaryLabel.text()

@@ -8,6 +8,7 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Problems panel: all open files checked against the AAS 3.1 schema."""
+import logging
 import threading
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
@@ -101,6 +102,9 @@ class ProblemsPanel(QWidget):
                     packs, cancelled=lambda: generation != self._generation)
             except RuntimeError as e:  # files edited meanwhile
                 result = e
+            except Exception as e:  # else the panel would wait forever
+                logging.exception("Check failed")
+                result = e
             self._worker.finished.emit(generation, result)
 
         threading.Thread(target=run, daemon=True).start()
@@ -114,7 +118,8 @@ class ProblemsPanel(QWidget):
         model.clear()
         self._addFileChecks()
         if isinstance(result, Exception):
-            self.summaryLabel.setText(f"Check failed, files changed: {result}")
+            reason = "files changed" if isinstance(result, RuntimeError) else "error"
+            self.summaryLabel.setText(f"Check failed, {reason}: {result}")
             self._checkCount = 0
         else:
             self._fillModel(model, result)

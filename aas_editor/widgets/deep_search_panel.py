@@ -9,6 +9,7 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Search panel for all fields of all objects, like the VS Code search view."""
 import html
+import logging
 import re
 import threading
 from typing import Callable, Dict, List, Optional, Tuple
@@ -138,6 +139,9 @@ class DeepSearchPanel(QWidget):
                 result = deepSearch(packs, pattern, **kwargs)
             except (ValueError, RuntimeError) as e:  # RuntimeError: edited meanwhile
                 result = e
+            except Exception as e:  # else the panel would wait forever
+                logging.exception("Search failed")
+                result = Exception(f"Search failed: {e}")
             self._worker.finished.emit(generation, result)
 
         threading.Thread(target=run, daemon=True).start()
