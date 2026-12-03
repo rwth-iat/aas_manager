@@ -5,17 +5,15 @@ from PyQt6.QtCore import QModelIndex
 
 
 class TestUndoLimit:
-    def test_reset_keeps_undo_limit(self, qapp: object) -> None:
-        from aas_editor.models import StandardTable
-        from aas_editor.settings.app_settings import MAX_UNDOS, UNDO_ROLE
+    def test_forget_keeps_undo_limit(self, qapp: object) -> None:
+        from aas_editor.models.table_standard import history
+        from aas_editor.settings.app_settings import MAX_UNDOS
 
-        model = StandardTable()
-        model.setData(QModelIndex(), [], UNDO_ROLE)
+        history.forget(object())
         for i in range(MAX_UNDOS + 5):
-            model.undo.append(i)
+            history.undoSteps.append([])
 
-        assert model.undo.maxlen == MAX_UNDOS
-        assert len(model.undo) == MAX_UNDOS
+        assert len(history.undoSteps) == MAX_UNDOS
 
 
 def newItems(count: int):

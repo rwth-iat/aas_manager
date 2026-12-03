@@ -580,7 +580,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                         self.openAASFile(file)
                     else:
                         self.mainTreeView.add_pack_to_tree(pack)
-                        self.packTreeModel.setData(QModelIndex(), [], UNDO_ROLE)
                         # Restored content is unsaved until the user writes it back
                         pack.changed = True
                         self.setWindowModified(True)
@@ -638,10 +637,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self._recoveryWriteFailed = writeFailed
 
     def openAASFile(self, filePath: str) -> None:
-        """Open the file in the background; its opening is not undoable."""
-        self.mainTreeView.openPack(
-            filePath,
-            onOpened=lambda _: self.packTreeModel.setData(QModelIndex(), [], UNDO_ROLE))
+        """Open the file in the background."""
+        self.mainTreeView.openPack(filePath)
 
     def filesToOpenOnStart(self) -> set[Path]:
         # Files still being read on quit belong to the session too

@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import QWidget, QVBoxLayout, QTabWidget, QHBoxLayout, QFram
     QSplitter, QPushButton, QMessageBox, QToolButton, QFileDialog, QLabel, QLayout, \
     QSizePolicy, QComboBox, QStackedWidget
 
+from aas_editor.models.table_standard import history
 from aas_editor.settings.app_settings import *
 from aas_editor.settings.icons import FORWARD_ICON, BACK_ICON
 from aas_editor.settings.shortcuts import SC_BACK, SC_FORWARD, SC_SEARCH
@@ -169,6 +170,7 @@ class ItemPane(QWidget):
         self._preferredPage: Optional[QWidget] = None  # user's last chosen tab
         self._switchingTab = False
         self._watchedModels = set()
+        history.replayed.connect(self._onReplayed)
 
         self.packItem = QPersistentModelIndex(QModelIndex())
         self.prevItems = []
@@ -361,6 +363,11 @@ class ItemPane(QWidget):
             return
         if self.viewTabs.currentWidget() is self.jsonPage:
             self._showJson()
+
+    def _onReplayed(self, model) -> None:
+        """Undo or redo through another model: show the item as it is now."""
+        if model is not self.attrsTreeView.sourceModel() and self.packItem.isValid():
+            self._openItem(QModelIndex(self.packItem))
 
     def _showJson(self) -> None:
         if self.packItem.isValid() and not self.jsonView.isDirty():

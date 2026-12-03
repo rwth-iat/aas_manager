@@ -73,7 +73,7 @@ DEFAULT_FONT = QFont()
 DEFAULT_FONT.setWeight(40)
 DEFAULT_FONT.setPointSize(12)
 
-MAX_UNDOS = 10
+MAX_UNDOS = 50  # steps of all files and views together
 MAX_RECENT_FILES = 10
 MAX_SIGNS_TO_SHOW = 1000
 MAX_SIGNS_TO_SHOW_IN_TREE = 150

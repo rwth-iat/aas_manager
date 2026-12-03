@@ -46,7 +46,7 @@ from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, PACKAGE_ROL
     MAX_RECENT_FILES, OPENED_PACKS_ROLE, OPENED_FILES_ROLE, ADD_ITEM_ROLE, \
     CLEAR_ROW_ROLE, AppSettings, COLUMN_NAME_ROLE, OBJECT_COLUMN_NAME, \
     OBJECT_VALUE_COLUMN_NAME, DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, COPY_ROLE, SUBMODEL_TEMPLATES_FOLDER, UPDATE_ROLE, \
-    RECOVERY_DIR, SETTINGS, UNDO_ROLE
+    RECOVERY_DIR, SETTINGS
 from aas_editor.settings.shortcuts import SC_CLOSE_FILE, SC_OPEN, SC_SAVE_ALL, SC_SAVE_AS
 from aas_editor.settings.icons import NEW_PACK_ICON, OPEN_ICON, OPEN_DRAG_ICON, SAVE_ICON, SAVE_ALL_ICON, ADD_ICON, \
     EDIT_JSON_ICON
@@ -935,9 +935,8 @@ class PackTreeView(TreeView):
         packItem, = self.model().match(QModelIndex(), OBJECT_ROLE, pack, hits=1)
         pack.delete_recovery(RECOVERY_DIR)
         self.closeFile(packItem)
-        # As it was opened (tolerantly or not); undo must not bring back the dropped edits
-        self.openPack(str(pack.file), failsafe=bool(pack.dropped),
-                      onOpened=lambda _: self.sourceModel().setData(QModelIndex(), [], UNDO_ROLE))
+        # As it was opened (tolerantly or not); closing dropped its undo steps
+        self.openPack(str(pack.file), failsafe=bool(pack.dropped))
 
     def closeAllFilesWithDialog(self):
         self.updateWindowModified()

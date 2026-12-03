@@ -302,7 +302,12 @@ def test_revert_keeps_tolerant_reading_and_clears_undo(qapp, tmp_path, monkeypat
     pack = Package(broken, failsafe=True)
     assert pack.dropped
     view.add_pack_to_tree(pack)
-    pack.changed = True
+    from basyx.aas.model import Property, datatypes
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+    submodelIndex = view.indexOfObjects((pack, next(iter(pack.submodels))))
+    assert view._setItemData(submodelIndex, Property("New", datatypes.String), ADD_ITEM_ROLE)
+    assert pack.changed and history.undoSteps
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
     monkeypatch.setattr(QMessageBox, "exec", lambda box: QMessageBox.StandardButton.Cancel)
     view.setCurrentIndex(view.model().index(0, 0))
@@ -311,4 +316,4 @@ def test_revert_keeps_tolerant_reading_and_clears_undo(qapp, tmp_path, monkeypat
                      and not view.loadingFiles())
     [reopened] = view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
     assert reopened.dropped  # read tolerantly again
-    assert not view.sourceModel().undo  # undo cannot bring the discarded file back
+    assert not history.undoSteps  # undo cannot bring the discarded file back

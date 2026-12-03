@@ -1,0 +1,91 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import gc
+
+from PyQt6.QtCore import QModelIndex, Qt
+
+from aas_editor_test.test_deep_search import objectsOf, pack  # noqa: F401  fixture
+from aas_editor_test.test_item_views import (  # noqa: F401  fixture
+    emailIndex, indexOf, pane, phoneIndex)
+
+PHONE = "+49 241 80 phone"
+
+
+def valueIndex(pane) -> QModelIndex:  # noqa: F811
+    from aas_editor.settings.app_settings import NAME_ROLE, VALUE_COLUMN
+
+    model = pane.attrsTreeView.sourceModel()
+    rows = (model.index(row, VALUE_COLUMN) for row in range(model.rowCount()))
+    return next(index for index in rows if index.data(NAME_ROLE) == "value")
+
+
+def editPhone(pane, pack, value: str) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    assert pane.attrsTreeView.sourceModel().setData(
+        valueIndex(pane), value, Qt.ItemDataRole.EditRole)
+
+
+def test_file_tree_undoes_item_pane_edit(pane, pack) -> None:  # noqa: F811
+    phone = objectsOf(pack)["phone"]
+    tree = pane.keep
+    editPhone(pane, pack, "edited")
+    assert tree.undoAct.isEnabled()  # one history for all views
+    tree.undoAct.trigger()
+    assert phone.value == PHONE
+    assert tree.redoAct.isEnabled() and pane.attrsTreeView.redoAct.isEnabled()
+    pane.attrsTreeView.redoAct.trigger()
+    assert phone.value == "edited"
+
+
+def test_undo_after_leaving_the_item(pane, pack) -> None:  # noqa: F811
+    phone = objectsOf(pack)["phone"]
+    editPhone(pane, pack, "edited")
+    pane.openItem(emailIndex(pane, pack))  # drops the model of the edit
+    gc.collect()
+    pane.attrsTreeView.undoAct.trigger()
+    assert phone.value == PHONE
+
+
+def test_undo_refreshes_item_shown_again(pane, pack) -> None:  # noqa: F811
+    editPhone(pane, pack, "edited")
+    pane.openItem(emailIndex(pane, pack))
+    pane.openItem(phoneIndex(pane, pack))  # a new model of the same item
+    pane.attrsTreeView.undoAct.trigger()
+    assert valueIndex(pane).data(Qt.ItemDataRole.DisplayRole) == PHONE
+
+
+def test_deleting_rows_is_one_step(pane, pack) -> None:  # noqa: F811
+    o = objectsOf(pack)
+    tree = pane.keep
+    tree.expandAll()
+    submodel = indexOf(pane, (pack, o["submodel"]))
+    tree.onMultipleDelClear([tree.model().index(row, 0, submodel) for row in range(2)])
+    assert not o["submodel"].submodel_element
+    tree.undoAct.trigger()
+    assert [e.id_short for e in o["submodel"].submodel_element] == ["Info", "Email"]
+
+
+def test_open_is_not_undoable_and_close_forgets_file(qapp, pack) -> None:  # noqa: F811
+    from basyx.aas.model import Property, datatypes
+
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+    from aas_editor_test.test_performance import newPackTreeView
+
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    assert not history.undoSteps
+    o = objectsOf(pack)
+    info = tree.indexOfObjects((pack, o["submodel"], o["info"]))
+    assert tree.model().setData(info, Property("New", datatypes.String), ADD_ITEM_ROLE)
+    assert history.undoSteps
+    tree.closeFile(tree.model().index(0, 0))
+    assert not history.undoSteps
+    assert not tree.undoAct.isEnabled()
+
+
+def test_undo_marks_file_changed(pane, pack) -> None:  # noqa: F811
+    editPhone(pane, pack, "edited")
+    pack.changed = False  # saved
+    pane.keep.undoAct.trigger()
+    assert pack.changed

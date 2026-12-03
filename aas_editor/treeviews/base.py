@@ -34,10 +34,11 @@ from aas_editor.settings.app_settings import *
 from aas_editor.additional.classes import DictItem
 from aas_editor.delegates import EditDelegate
 from aas_editor.models import StandardTable
+from aas_editor.models.table_standard import history
 from aas_editor.settings import TOOLBARS_HEIGHT, COPY_ICON, SC_COPY, PASTE_ICON, SC_PASTE, CUT_ICON, SC_CUT, ADD_ICON, SC_NEW, \
     EDIT_ICON, SC_EDIT_IN_DIALOG, DEL_ICON, SC_DELETE, UPDATE_ICON, UNDO_ICON, SC_UNDO, REDO_ICON, SC_REDO, SC_COLLAPSE, \
     SC_COLLAPSE_RECURS, COLLAPSE_ALL_ICON, SC_COLLAPSE_ALL, SC_EXPAND, SC_EXPAND_RECURS, EXPAND_ALL_ICON, SC_EXPAND_ALL, \
-    ZOOM_IN_ICON, SC_ZOOM_IN, ZOOM_OUT_ICON, SC_ZOOM_OUT, OBJECT_ROLE, NAME_ROLE, UNDO_ROLE, REDO_ROLE, DEFAULT_FONT, \
+    ZOOM_IN_ICON, SC_ZOOM_IN, ZOOM_OUT_ICON, SC_ZOOM_OUT, OBJECT_ROLE, NAME_ROLE, DEFAULT_FONT, \
     MAX_FONT_SIZE, MIN_FONT_SIZE, NOT_GIVEN, UPDATE_ROLE, PARENT_OBJ_ROLE, CLEAR_ROW_ROLE, COPY_ROLE, TYPE_HINT_ROLE, \
     ADD_ITEM_ROLE, DATA_CHANGE_FAILED_ROLE
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable
@@ -536,6 +537,7 @@ class TreeView(BasicTreeView):
         self.ctrlWheelScrolled.connect(lambda delta: self.zoom(delta=delta))
         self.updateTreeClipboard()
         QApplication.clipboard().dataChanged.connect(self.updateTreeClipboard)
+        history.changed.connect(self.updateUndoRedoActs)
 
     def onModelChanged(self, model: StandardTable):
         self.selectionModel().currentChanged.connect(self.onCurrentChanged)
@@ -553,19 +555,14 @@ class TreeView(BasicTreeView):
 
     def onDataChanged(self, topLeft: QModelIndex, bottomRight: QModelIndex, roles):
         self.itemDataChangeFailed(topLeft, bottomRight, roles)
-        # completion list will be hidden now; we will show it again after a delay
-        QTimer.singleShot(100, self.updateUndoRedoActs)
-        # self.setCurrentIndex(bottomRight)
 
     def onRowsInserted(self, parent: QModelIndex, first: int, last: int):
         if not getattr(self.sourceModel(), "refreshing", False):
             self.setCurrentFromSource(self.sourceModel().index(last, 0, parent))
-        QTimer.singleShot(100, self.updateUndoRedoActs)
 
     def onRowsRemoved(self, parent: QModelIndex, first: int, last: int):
         if not getattr(self.sourceModel(), "refreshing", False):
             self.setCurrentFromSource(parent)
-        QTimer.singleShot(100, self.updateUndoRedoActs)
 
     def setCurrentFromSource(self, index: QModelIndex) -> None:
         model = self.model()
@@ -615,13 +612,8 @@ class TreeView(BasicTreeView):
         self.addAct.setText(addActText)
 
     def updateUndoRedoActs(self):
-        """update undo/redo actions"""
-        # check if there is undo act
-        undoEnabled = bool(self.model().data(QModelIndex(), UNDO_ROLE))
-        self.undoAct.setEnabled(undoEnabled)
-        # check if there is redo act
-        redoEnabled = bool(self.model().data(QModelIndex(), REDO_ROLE))
-        self.redoAct.setEnabled(redoEnabled)
+        self.undoAct.setEnabled(bool(history.undoSteps))
+        self.redoAct.setEnabled(bool(history.redoSteps))
 
     def zoomIn(self):
         self.zoom(delta=+2)
@@ -648,10 +640,12 @@ class TreeView(BasicTreeView):
             logging.debug("zoom pressed with no model")
 
     def onUndo(self):
-        self._setItemData(QModelIndex(), NOT_GIVEN, UNDO_ROLE)
+        if history.undo():
+            self.setWindowModified(True)
 
     def onRedo(self):
-        self._setItemData(QModelIndex(), NOT_GIVEN, REDO_ROLE)
+        if history.redo():
+            self.setWindowModified(True)
 
     def onUpdate(self):
         index = self.currentIndex()
@@ -682,8 +676,10 @@ class TreeView(BasicTreeView):
             self._setItemData(index, NOT_GIVEN, CLEAR_ROW_ROLE)
 
     def onMultipleDelClear(self, indexes: List[QModelIndex]):
-        for index in sorted(indexes, key=lambda x: x.row(), reverse=True):  # reverse to avoid shifting rows
-            self.onOneItemDelClear(index)
+        with history.group():
+            # reverse to avoid shifting rows
+            for index in sorted(indexes, key=lambda x: x.row(), reverse=True):
+                self.onOneItemDelClear(index)
 
     def onCopy(self):
         indexes = self.oneIndexPerRow(self.selectedIndexes())
@@ -761,6 +757,10 @@ class TreeView(BasicTreeView):
             self.treeClipboard.append(txtInSystemClipboard)
 
     def onPaste(self):
+        with history.group():  # several objects: one step
+            self._paste()
+
+    def _paste(self):
         index = self.currentIndex()
         if not self.isPasteOk(index):
             return
@@ -872,6 +872,14 @@ class TreeView(BasicTreeView):
         return dialog.getObj2add()
 
     def _setItemData(self, index: QModelIndex, value: Any, role: int = ...) -> bool:
+        with history.group():  # several items or a follow-up change: one step
+            result = self._setModelData(index, value, role)
+        if result:  # a failed or cancelled change leaves the file as it was
+            self.setWindowModified(True)
+            self.markPackChanged(index)
+        return result
+
+    def _setModelData(self, index: QModelIndex, value: Any, role: int) -> bool:
         if role == Qt.ItemDataRole.EditRole:
             result = self.model().setData(index, value, Qt.ItemDataRole.EditRole)
         elif role == ADD_ITEM_ROLE:
@@ -885,16 +893,9 @@ class TreeView(BasicTreeView):
                 result = self.model().setData(index, value, ADD_ITEM_ROLE)
         elif role == CLEAR_ROW_ROLE:
             result = self.model().setData(index, value, CLEAR_ROW_ROLE)
-        elif role == UNDO_ROLE:
-            result = self.model().setData(index, value, UNDO_ROLE)
-        elif role == REDO_ROLE:
-            result = self.model().setData(index, value, REDO_ROLE)
         else:
             raise ValueError("Role can be only of Item Edit type: "
-                             "EditRole, AddItemRole, CLEAR_ROLE, UNDO_ROLE, REDO_ROLE")
-        if result:  # a failed or cancelled change leaves the file as it was
-            self.setWindowModified(True)
-            self.markPackChanged(index)
+                             "EditRole, AddItemRole, CLEAR_ROLE")
         return result
 
     def commitData(self, editor: QWidget) -> None:

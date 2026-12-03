@@ -13,10 +13,11 @@ import logging
 import traceback
 from collections import namedtuple, deque
 from collections.abc import MutableSequence
-from typing import Any, Iterable, Union, AbstractSet, List, Optional
+from contextlib import contextmanager
+from typing import Any, Iterable, Iterator, Union, AbstractSet, List, Optional
 
 from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QItemSelection, QSize, \
-    QPersistentModelIndex
+    QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 
 from aas_editor.models import StandardItem
@@ -32,11 +33,98 @@ from aas_editor.utils.util import actualizeAASParents
 
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.additional.classes import DictItem
-from aas_editor.utils.util_type import isIterable
 
 SetDataItem = namedtuple("SetDataItem", ("index", "value", "role"))
 # ADD_ITEM_ROLE value of a delete's undo: re-add obj at its old row
 Reinsert = namedtuple("Reinsert", ("obj", "row"))
+# item: what undoes the change in model; pack: the file it changed
+HistoryEntry = namedtuple("HistoryEntry", ("model", "item", "pack"))
+Step = List[HistoryEntry]
+
+
+class History(QObject):
+    """One undo/redo history for all models, in the order the changes were done.
+
+    An entry keeps its model alive, so it can be undone after a view dropped the
+    model (the item pane builds one per shown item). Undoing in reverse order
+    brings every object back to the state the entry was recorded in.
+    """
+    changed = pyqtSignal()
+    replayed = pyqtSignal(QObject)  # model a change was undone or redone in
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.undoSteps: deque[Step] = deque(maxlen=MAX_UNDOS)
+        self.redoSteps: List[Step] = []
+        self._step: Optional[Step] = None  # collects a group or a replay
+
+    def record(self, model: "StandardTable", item: SetDataItem) -> None:
+        pack = model.data(QModelIndex(item.index), PACKAGE_ROLE)
+        entry = HistoryEntry(model, item, pack)
+        if self._step is not None:
+            self._step.append(entry)
+            return
+        self._push([entry])
+
+    def _push(self, step: Step) -> None:
+        self.undoSteps.append(step)
+        self.redoSteps.clear()
+        self.changed.emit()
+
+    @contextmanager
+    def group(self) -> Iterator[None]:
+        """Changes done inside are undone as one step."""
+        if self._step is not None:  # inside a group or a replay already
+            yield
+            return
+        self._step = []
+        try:
+            yield
+        finally:
+            step, self._step = self._step, None
+            if step:
+                self._push(step)
+
+    def undo(self) -> bool:
+        return self._replay(self.undoSteps, self.redoSteps)
+
+    def redo(self) -> bool:
+        return self._replay(self.redoSteps, self.undoSteps)
+
+    def _replay(self, source, target) -> bool:
+        if not source:
+            return False
+        step = source.pop()
+        self._step = []  # the changes done now are what redoes (undoes) them
+        try:
+            done = [e for e in reversed(step) if e.model.setData(*e.item)]
+        finally:
+            inverse, self._step = self._step, None
+        if inverse:
+            target.append(inverse)
+        for entry in done:
+            if entry.pack is not None:
+                entry.pack.changed = True
+        for model in {id(entry.model): entry.model for entry in done}.values():
+            self.replayed.emit(model)
+        self.changed.emit()
+        return bool(done)
+
+    def forget(self, pack: Package) -> None:
+        """Drop the steps of a closed file: undo must not change it."""
+        def kept(steps):
+            return [step for step in steps if all(e.pack is not pack for e in step)]
+        self.undoSteps = deque(kept(self.undoSteps), maxlen=MAX_UNDOS)
+        self.redoSteps = kept(self.redoSteps)
+        self.changed.emit()
+
+    def clear(self) -> None:
+        self.undoSteps.clear()
+        self.redoSteps.clear()
+        self.changed.emit()
+
+
+history = History()
 
 
 def insertAt(container: Union[MutableSequence, dict, AbstractSet], obj, row: Optional[int]) -> None:
@@ -74,8 +162,6 @@ class StandardTable(QAbstractItemModel):
         self._rootItem = rootItem
         self._columns = columns
         self.lastErrorMsg = ""
-        self.undo: deque[SetDataItem] = deque(maxlen=MAX_UNDOS)
-        self.redo: List[SetDataItem] = []
 
     def index(self, row: int, column: int = 0, parent: QModelIndex = QModelIndex()) -> QModelIndex:
         # Called per role at every paint via the proxy: avoid hasIndex() -> rowCount()
@@ -234,8 +320,9 @@ class StandardTable(QAbstractItemModel):
             sibling.setParent(parentItem)
         self.endInsertRows()
         itemIndex = self.index(item.row(), 0, parent)
-        self.undo.append(SetDataItem(index=QPersistentModelIndex(itemIndex), value=NOT_GIVEN, role=CLEAR_ROW_ROLE))
-        self.redo.clear()
+        if not isinstance(item.obj, Package):  # opening a file is not undone
+            history.record(self, SetDataItem(index=QPersistentModelIndex(itemIndex),
+                                             value=NOT_GIVEN, role=CLEAR_ROW_ROLE))
         return itemIndex
 
     def insertRows(self, row: int, count: int, parent: QModelIndex = ...) -> bool:
@@ -287,9 +374,9 @@ class StandardTable(QAbstractItemModel):
         if role == DATA_CHANGE_FAILED_ROLE:
             return self.lastErrorMsg
         if role == UNDO_ROLE:
-            return self.undo
+            return history.undoSteps
         if role == REDO_ROLE:
-            return self.redo
+            return history.redoSteps
         if role == COLUMN_NAME_ROLE:
             column = index.column()
             return self._columns[column]
@@ -392,36 +479,17 @@ class StandardTable(QAbstractItemModel):
                 newValue, oldValue = self.editItem(index, value)
                 self.setChanged(index)
                 self.update(index)
-                self.undo.append(SetDataItem(index=QPersistentModelIndex(index), value=oldValue, role=role))
-                self.redo.clear()
+                history.record(self, SetDataItem(index=QPersistentModelIndex(index),
+                                                 value=oldValue, role=role))
                 return True
             except Exception as e:
                 tb = traceback.format_exc()
                 self.lastErrorMsg = f"Error occurred while setting {getattr(self.objByIndex(index), 'objectName', 'UNKNOWN_OBJECT')}: {e}\n\n{tb}"
                 self.dataChanged.emit(index, index, [DATA_CHANGE_FAILED_ROLE])
         elif role == UNDO_ROLE:
-            if value == NOT_GIVEN and self.undo:
-                lastUndo: SetDataItem = self.undo.pop()
-                tempRedoList = self.redo
-                self.redo = []
-                if self.setData(*lastUndo):
-                    self.redo = tempRedoList
-                    self.redo.append(self.undo.pop())
-                    return True
-            elif isIterable(value):
-                self.undo = deque(value, maxlen=MAX_UNDOS)
-                return True
+            return history.undo()
         elif role == REDO_ROLE:
-            if value == NOT_GIVEN and self.redo:
-                lastRedo: SetDataItem = self.redo.pop()
-                tempRedoList = self.redo
-                self.redo = []
-                if self.setData(*lastRedo):
-                    self.redo = tempRedoList
-                    return True
-            elif isIterable(value):
-                self.redo = list(value)
-                return True
+            return history.redo()
         elif role == UPDATE_ROLE:
             self.update(index)
         else:
@@ -535,21 +603,17 @@ class StandardTable(QAbstractItemModel):
                         f"object could not be deleted or set to default: "
                         f"{type(parentObj)}")
                 self.removeRow(currRow, parent)
-                self.undo.append(SetDataItem(index=QPersistentModelIndex(parent),
-                                             value=Reinsert(oldValue, currRow), role=ADD_ITEM_ROLE))
-                self.redo.clear()
+                history.record(self, SetDataItem(index=QPersistentModelIndex(parent),
+                                                 value=Reinsert(oldValue, currRow),
+                                                 role=ADD_ITEM_ROLE))
             else:
                 if not defaultVal == NOT_GIVEN:
                     index = self.index(currRow, 0, parent)
                     self.setData(index, defaultVal, Qt.ItemDataRole.EditRole)
                 elif isinstance(child.obj, Package):
-                    # close package
-                    oldValue = child.obj
+                    # close package: not undone, and its changes neither
                     self.removeRow(currRow, parent)
-                    self.undo.append(
-                        SetDataItem(index=QPersistentModelIndex(parent), value=oldValue,
-                                    role=ADD_ITEM_ROLE))
-                    self.redo.clear()
+                    history.forget(child.obj)
                 else:
                     raise TypeError(
                         f"Unknown parent object type: "
