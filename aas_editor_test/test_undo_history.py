@@ -114,3 +114,32 @@ def test_undo_in_left_item_with_rows(pane, pack, monkeypatch) -> None:  # noqa: 
     view.redoAct.trigger()
     assert not errors
     assert objectsOf(pack)["phone"].semantic_id is new
+
+
+def test_undo_after_rows_were_rebuilt(pane, pack, monkeypatch) -> None:  # noqa: F811
+    """Replacing the parent rebuilds the rows an older step points to."""
+    import copy
+
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    def fail(*args, **kwargs):
+        raise AssertionError(args)
+    monkeypatch.setattr(QMessageBox, "exec", fail)  # an error box would hang
+    monkeypatch.setattr(QMessageBox, "warning", fail)
+    o = objectsOf(pack)
+    tree = pane.keep
+    tree.expandAll()
+    phone = indexOf(pane, (pack, o["submodel"], o["info"], o["phone"]))
+    edited = model.Property("Phone", model.datatypes.String, "edited")
+    assert tree._setItemData(phone, edited, Qt.ItemDataRole.EditRole)
+    info = indexOf(pane, (pack, o["submodel"], o["info"]))
+    newInfo = copy.deepcopy(o["info"])
+    newInfo.parent = None
+    assert tree._setItemData(info, newInfo, Qt.ItemDataRole.EditRole)
+    tree.undoAct.trigger()
+    tree.undoAct.trigger()
+    [restored] = o["submodel"].get_referable("Info").value
+    assert restored is o["phone"]
+    tree.redoAct.trigger()
+    assert o["submodel"].get_referable("Info").get_referable("Phone").value == "edited"

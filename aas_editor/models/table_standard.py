@@ -37,8 +37,9 @@ from aas_editor.additional.classes import DictItem
 SetDataItem = namedtuple("SetDataItem", ("index", "value", "role"))
 # ADD_ITEM_ROLE value of a delete's undo: re-add obj at its old row
 Reinsert = namedtuple("Reinsert", ("obj", "row"))
-# item: what undoes the change in model; pack: the file it changed
-HistoryEntry = namedtuple("HistoryEntry", ("model", "item", "pack"))
+# item: what undoes the change in model; pack: the file it changed;
+# path: rows from the top to item.index, and its column
+HistoryEntry = namedtuple("HistoryEntry", ("model", "item", "pack", "path", "column"))
 Step = List[HistoryEntry]
 
 
@@ -59,8 +60,14 @@ class History(QObject):
         self._step: Optional[Step] = None  # collects a group or a replay
 
     def record(self, model: "StandardTable", item: SetDataItem) -> None:
-        pack = model.data(QModelIndex(item.index), PACKAGE_ROLE)
-        entry = HistoryEntry(model, item, pack)
+        index = QModelIndex(item.index)
+        path = []
+        parent = index
+        while parent.isValid():
+            path.insert(0, parent.row())
+            parent = parent.parent()
+        entry = HistoryEntry(model, item, model.data(index, PACKAGE_ROLE), path,
+                             index.column())
         if self._step is not None:
             self._step.append(entry)
             return
@@ -97,7 +104,8 @@ class History(QObject):
         step = source.pop()
         self._step = []  # the changes done now are what redoes (undoes) them
         try:
-            done = [e for e in reversed(step) if e.model.setData(*e.item)]
+            done = [e for e in reversed(step)
+                    if e.model.setData(self._index(e), e.item.value, e.item.role)]
         finally:
             inverse, self._step = self._step, None
         if inverse:
@@ -109,6 +117,20 @@ class History(QObject):
             self.replayed.emit(model)
         self.changed.emit()
         return bool(done)
+
+    @staticmethod
+    def _index(entry: HistoryEntry) -> QModelIndex:
+        """The entry's row; found again by its path if the rows were rebuilt.
+
+        Undone in reverse order, the tree has the shape it had at record time.
+        """
+        if entry.item.index.isValid():
+            return QModelIndex(entry.item.index)
+        index = QModelIndex()
+        for depth, row in enumerate(entry.path, start=1):
+            column = entry.column if depth == len(entry.path) else 0
+            index = entry.model.index(row, column, index)
+        return index
 
     def forget(self, pack: Package) -> None:
         """Drop the steps of a closed file: undo must not change it."""
