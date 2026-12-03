@@ -15,7 +15,10 @@ def panel(qapp, pack):  # noqa: F811
 
     panel = DeepSearchPanel(packs=lambda: [pack])
     panel.show()
-    return panel
+    yield panel
+    # Shown, a left panel is painted in later tests; its signal lambdas form a
+    # cycle, so the garbage collector may delete it in the middle of a paint
+    panel.close()
 
 
 def runSearch(qapp, panel, text: str) -> None:
