@@ -167,3 +167,32 @@ def test_removed_theme_falls_back_to_default(qapp) -> None:
         assert "default" not in win.themes
     finally:
         win.close()
+
+
+class TestToleranceNotice:
+    @pytest.fixture
+    def tolerant(self, window, tmp_path, json_file):
+        from aas_editor.package import Package
+
+        broken = tmp_path / "broken.json"
+        broken.write_text(json_file.read_text().replace(
+            '"valueType": "xs:string"', '"valueType": "xs:strin"', 1))
+        pack = Package(broken, failsafe=True)
+        assert pack.dropped
+        window.mainTreeView.add_pack_to_tree(pack)
+        window.showDroppedObjects(pack)
+        assert window._notices
+        window.mainTreeView.setCurrentIndex(window.mainTreeView.model().index(0, 0))
+        return window, pack
+
+    def test_saving_over_the_file_removes_it(self, tolerant, monkeypatch) -> None:
+        window, pack = tolerant
+        monkeypatch.setattr(type(window.mainTreeView), "_askSaveWithoutDropped",
+                            lambda self, p: QMessageBox.StandardButton.Save)
+        assert window.mainTreeView.savePack(pack)
+        assert not window._notices
+
+    def test_closing_the_file_removes_it(self, tolerant) -> None:
+        window, pack = tolerant
+        window.mainTreeView.closeFile(window.mainTreeView.model().index(0, 0))
+        assert not window._notices

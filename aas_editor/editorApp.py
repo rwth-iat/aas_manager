@@ -130,6 +130,20 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                          f"and would be lost when saving over the file.",
                          ["Show problems"])
 
+    def _droppedObjectsSaved(self, file: str) -> None:
+        """Saved over the file: nothing is left to lose."""
+        self.problemsPanel.removeFileCheck(Path(file))
+        self._dismissNotice(file)
+
+    def _onFilesClosing(self, parent: QModelIndex, first: int, last: int) -> None:
+        """A closed file's notice is about nothing open any more."""
+        if parent.isValid():
+            return
+        for row in range(first, last + 1):
+            pack = self.packTreeModel.index(row, 0).data(PACKAGE_ROLE)
+            if pack is not None:
+                self._dismissNotice(str(pack.file))
+
     def showOpenFailed(self, file: str, tolerant: bool, readerError: str) -> None:
         """A notice instead of a blocking question: the problems can be read first."""
         if _key(file) in self._repairedFiles:
@@ -457,8 +471,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.mainTreeView.fileChecked.connect(self.showUnreadableFile)
         self.mainTreeView.packOpenedTolerantly.connect(self.showDroppedObjects)
         self.mainTreeView.openFailed.connect(self.showOpenFailed)
-        self.mainTreeView.droppedObjectsSaved.connect(
-            lambda file: self.problemsPanel.removeFileCheck(Path(file)))
+        self.mainTreeView.droppedObjectsSaved.connect(self._droppedObjectsSaved)
+        self.packTreeModel.rowsAboutToBeRemoved.connect(self._onFilesClosing)
         self.problemsPanel.resultActivated.connect(self.goToProblem)
         self.problemsPanel.repairRequested.connect(self.repairFile)
         self.problemsPanel.countChanged.connect(self._showProblemCount)
