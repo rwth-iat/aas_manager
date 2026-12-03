@@ -280,7 +280,8 @@ def test_empty_id_short_is_reported_once() -> None:
 def test_duplicate_key_is_reported(qapp) -> None:
     from aas_editor.utils.json_check import check
 
-    text = '{"modelType": "Property", "idShort": "X", "valueType": "xs:string", "idShort": "Y"}'
+    text = ('{"modelType": "Property", "idShort": "X", '
+            '"valueType": "xs:string", "idShort": "Y"}')
     [problem] = [p for p in check(text) if "twice" in p.message]
     assert problem.path == ("idShort",)
     assert text[problem.start:problem.end] == '"idShort"'

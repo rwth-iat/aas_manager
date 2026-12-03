@@ -26,7 +26,15 @@ from abc import ABCMeta
 from enum import Enum
 from typing import List, Dict, Type, Set, Any
 
-from PyQt6.QtCore import Qt, QByteArray, QFile, QTextStream, QModelIndex, QIODevice, QUrl
+from PyQt6.QtCore import (
+    Qt,
+    QByteArray,
+    QFile,
+    QTextStream,
+    QModelIndex,
+    QIODevice,
+    QUrl,
+)
 from PyQt6.QtWidgets import QApplication
 from basyx.aas.model import NamespaceSet, Namespace, Reference, LangStringSet
 
@@ -428,7 +436,9 @@ def getIterItemTypeHint(iterableTypehint):
     if util_type.issubtype(iterableTypehint, LangStringSet):
         attrType = aas_editor.additional.classes.typedDictItem(str, str)
     elif util_type.issubtype(iterableTypehint, dict):
-        attrType = aas_editor.additional.classes.typedDictItem(*iterableTypehint.__args__)
+        attrType = aas_editor.additional.classes.typedDictItem(
+            *iterableTypehint.__args__
+        )
     elif args:
         if len(args) > 1:
             raise KeyError("Typehint of iterable has more then one attribute:", args)

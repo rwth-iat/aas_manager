@@ -58,7 +58,7 @@ class _DroppedCollector(logging.Handler):
     JSON = re.compile(r"Error while trying to convert JSON object into (?P<type>\w+): "
                       r"(?P<reason>.*?) >>> (?P<data>.*)", re.S)
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(level=logging.WARNING)
         self.thread = threading.get_ident()
         self.dropped: List[DroppedObject] = []
@@ -106,7 +106,7 @@ class Package:
         self._changed = False
         self.onChanged = None  # called when changed flips, e.g. to mark the tree row
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict:
         # Copies (copy/paste of a file row) are not in the tree: no hook to the model
         state = self.__dict__.copy()
         state["onChanged"] = None
@@ -166,7 +166,7 @@ class Package:
             logging.getLogger("basyx").removeHandler(collector)
         self.dropped = collector.dropped
 
-    def _readFile(self, failsafe):
+    def _readFile(self, failsafe: bool) -> None:
         fileType = self.file.suffix.lower().strip()
         if fileType == ".xml":
             read_aas_xml_file_into(self.objStore, self.file, failsafe=failsafe)
@@ -184,7 +184,9 @@ class Package:
         try:
             self.coreProperties = reader.get_core_properties()
         except Exception:  # e.g. a year-only date, which pyecma376_2 cannot read
-            logging.warning(f"Package metadata unreadable, not kept: {self.file}", exc_info=True)
+            logging.warning(
+                f"Package metadata unreadable, not kept: {self.file}", exc_info=True
+            )
         try:
             thumbnails = reader.reader.get_related_parts_by_type().get(
                 pyecma376_2.RELATIONSHIP_TYPE_THUMBNAIL, [])
@@ -192,7 +194,9 @@ class Package:
                 self.thumbnail = (thumbnails[0], reader.get_thumbnail(),
                                   reader.reader.get_content_type(thumbnails[0]))
         except Exception:  # e.g. the relationship points to a missing part
-            logging.warning(f"Package thumbnail unreadable, not kept: {self.file}", exc_info=True)
+            logging.warning(
+                f"Package thumbnail unreadable, not kept: {self.file}", exc_info=True
+            )
 
     def write(self, file: str = None):
         # With several shells it is unknown which submodel belongs to which shell
@@ -236,8 +240,10 @@ class Package:
                     if self.thumbnail:
                         name = self.thumbnail[0]
                         if name in writer._supplementary_part_names:
-                            # Also the shell's thumbnail, already written: only relate it.
-                            # shortcut: private attribute of basyx's writer, until it has an API
+                            # Also the shell's thumbnail, already written:
+                            # only relate it.
+                            # shortcut: private attribute of basyx's writer,
+                            # until it has an API
                             writer._thumbnail_part = name
                         else:
                             writer.write_thumbnail(*self.thumbnail)
@@ -332,14 +338,19 @@ class Package:
         pack.file = original_path
         meta = recovery_json.with_name(f"{recovery_json.stem}.meta.json")
         if meta.exists():
-            pack.dropped = [DroppedObject(**d)
-                            for d in json.loads(meta.read_text(encoding="utf-8")).get("dropped", [])]
+            pack.dropped = [
+                DroppedObject(**d)
+                for d in json.loads(meta.read_text(encoding="utf-8")).get("dropped", [])
+            ]
         if pack.file.suffix.lower() == ".aasx":
             if pack.file.exists():
                 # Its files, metadata and thumbnail; tolerant: it may be the broken file
                 original = cls(pack.file, failsafe=True)
                 pack.fileStore = original.fileStore
-                pack.coreProperties, pack.thumbnail = original.coreProperties, original.thumbnail
+                pack.coreProperties, pack.thumbnail = (
+                    original.coreProperties,
+                    original.thumbnail,
+                )
             else:
                 logging.warning("Original AASX missing, supplementary files not recovered: %s", pack.file)
         return pack

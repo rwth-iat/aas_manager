@@ -53,6 +53,9 @@ def test_settings_dialog_accepts_unknown_stored_value(qapp) -> None:
     AppSettings.DEFAULT_NEW_FILETYPE.setValue("no such type")
     try:
         SettingsDialog().accept()  # no crash
-        assert AppSettings.DEFAULT_NEW_FILETYPE.value() in AppSettings.DEFAULT_NEW_FILETYPE.options.values()
+        assert (
+            AppSettings.DEFAULT_NEW_FILETYPE.value()
+            in AppSettings.DEFAULT_NEW_FILETYPE.options.values()
+        )
     finally:
         AppSettings.DEFAULT_NEW_FILETYPE.setValue(before)

@@ -494,7 +494,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def onSelectedPackItemChanged(self, item: QModelIndex):
         pack = item.data(PACKAGE_ROLE)
-        self.setWindowTitle(f"{pack.name} – {WINDOW_TITLE}[*]" if pack else f"{WINDOW_TITLE}[*]")
+        self.setWindowTitle(
+            f"{pack.name} – {WINDOW_TITLE}[*]" if pack else f"{WINDOW_TITLE}[*]"
+        )
         if self.mainTreeView.autoScrollToSrcAct.isChecked():
             self.itemPane.openItem(item)
 
@@ -524,12 +526,15 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # so rebuild it from the packages before deciding whether to ask for saving
         self.mainTreeView.updateWindowModified()
         if self.packTreeModel.openedFiles() and self.isWindowModified():
-            reply = QMessageBox.question(self, "Window Close",
-                                         "Do you want to save files before closing the window?",
-                                         QMessageBox.StandardButton.Save
-                                         | QMessageBox.StandardButton.Discard
-                                         | QMessageBox.StandardButton.Cancel,
-                                         QMessageBox.StandardButton.Save)
+            reply = QMessageBox.question(
+                self,
+                "Window Close",
+                "Do you want to save files before closing the window?",
+                QMessageBox.StandardButton.Save
+                | QMessageBox.StandardButton.Discard
+                | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Save,
+            )
             if reply == QMessageBox.StandardButton.Save:
                 if not self.mainTreeView.saveAll():
                     return a0.ignore()
@@ -722,7 +727,10 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         from aas_editor.tools.handover_doc_llm.handover_documentation_tool import HandoverDocumentationToolDialog
         dialog = HandoverDocumentationToolDialog(self)
         dialog.handoverExtracted.connect(
-            lambda submodel: self.mainTreeView.add_handover_to_file(submodel, dialog.pdfFiles()))
+            lambda submodel: self.mainTreeView.add_handover_to_file(
+                submodel, dialog.pdfFiles()
+            )
+        )
         dialog.exec()
 
 

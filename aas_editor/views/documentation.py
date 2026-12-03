@@ -113,7 +113,9 @@ class DocumentationView(ItemView):
                      if isinstance(f, model.File) and self._inPackage(f.value)
                      and _previewable(f.content_type)), None)
         if shown is not None:
-            showInWebView(self.web, self._read(shown.value), shown.content_type, shown.value)
+            showInWebView(
+                self.web, self._read(shown.value), shown.content_type, shown.value
+            )
             self.previewStack.setCurrentWidget(self.web)
             self.preview = ("content", shown.value)
         elif inPackage:
@@ -173,8 +175,13 @@ def _rowTexts(document, version) -> List[str]:
     found = list(elements(languages)) if languages is not None \
         else _startingWith(version, "Language")
     # v2: one list "Language" of properties; v1: properties Language01...
-    languageTexts = [text(e) for item in found
-                     for e in (elements(item) if isinstance(item, model.SubmodelElementList) else [item])]
+    languageTexts = [
+        text(e)
+        for item in found
+        for e in (
+            elements(item) if isinstance(item, model.SubmodelElementList) else [item]
+        )
+    ]
     versionText = text(child(version, "Version")) \
         or text(child(version, "DocumentVersionId"))
     languagesText = ", ".join(t for t in languageTexts if t)

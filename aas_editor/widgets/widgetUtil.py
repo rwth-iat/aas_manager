@@ -42,7 +42,10 @@ class InputWidgetUtil:
         objTypeHint = cls.handleTypeHint(objTypeHint, parent)
 
         if objVal and not isValOk4Typehint(objVal, objTypeHint):
-            logging.debug(f"Given object type does not match to real object type: {objTypeHint} {objVal}")
+            logging.debug(
+                "Given object type does not match to real object type: "
+                f"{objTypeHint} {objVal}"
+            )
             objVal = None
 
         paramsToAttrs = paramsToAttrs if paramsToAttrs else ClassesInfo.paramsToAttrs(objTypeHint)

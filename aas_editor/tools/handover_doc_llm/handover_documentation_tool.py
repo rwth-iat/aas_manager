@@ -447,7 +447,10 @@ class HandoverDocumentationToolDialog(QDialog):
         dialog.deleteLater()
 
     def uniquePdfName(self, path: str) -> str:
-        """Name of the PDF in the package: another PDF of the same name gets a suffix."""
+        """Name of the PDF in the package.
+
+        Another PDF of the same name gets a suffix.
+        """
         taken = self.pdfFiles()
         name, number = Path(path).name, 1
         while name in taken and taken[name] != path:
@@ -457,7 +460,9 @@ class HandoverDocumentationToolDialog(QDialog):
 
     def pdfFiles(self) -> dict:
         """File name in the extracted documents -> path of the PDF."""
-        items = (self.documentList.item(row) for row in range(self.documentList.count()))
+        items = (
+            self.documentList.item(row) for row in range(self.documentList.count())
+        )
         return {item.text(): item.toolTip() for item in items}
 
     def finish_handover_documentation(self):

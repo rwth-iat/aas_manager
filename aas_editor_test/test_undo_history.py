@@ -104,9 +104,13 @@ def test_undo_in_left_item_with_rows(pane, pack, monkeypatch) -> None:  # noqa: 
     pane.openItem(phoneIndex(pane, pack))
     view = pane.attrsTreeView
     view.expandAll()
-    rows = (view.model().index(row, VALUE_COLUMN) for row in range(view.model().rowCount()))
+    rows = (
+        view.model().index(row, VALUE_COLUMN) for row in range(view.model().rowCount())
+    )
     semanticId = next(i for i in rows if i.data(NAME_ROLE) == "semantic_id")
-    new = model.ExternalReference((model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),))
+    new = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),)
+    )
     assert view._setItemData(semanticId, new, Qt.ItemDataRole.EditRole)
     pane.openItem(emailIndex(pane, pack))
     view.expandAll()

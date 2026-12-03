@@ -160,9 +160,11 @@ class ProblemsPanel(QWidget):
             f"the AAS 3.1 schema (normal opening failed)",
             self._fileCheckRows(check, readerError), len(check.problems))
         self._refreshFileEntries()
-        self.summaryLabel.setText(f"{check.file.name} could not be opened: "
-                                  f"{plural(len(check.problems), 'problem')} against the "
-                                  f"schema")
+        self.summaryLabel.setText(
+            f"{check.file.name} could not be opened: "
+            f"{plural(len(check.problems), 'problem')} against the "
+            f"schema"
+        )
 
     def showDropped(self, pack) -> None:
         """List what tolerant reading left out of a file: lost when saving over it."""

@@ -18,11 +18,28 @@
 import logging
 from typing import Optional, List, Any
 
-from PyQt6.QtCore import Qt, pyqtSignal, QRect, QPoint, QAbstractItemModel, QModelIndex, QPersistentModelIndex, QTimer
+from PyQt6.QtCore import (
+    Qt,
+    pyqtSignal,
+    QRect,
+    QPoint,
+    QAbstractItemModel,
+    QModelIndex,
+    QPersistentModelIndex,
+    QTimer,
+)
 from PyQt6.QtGui import QMouseEvent, QPaintEvent, QPainter, QWheelEvent, QAction, QPalette, QColor, QClipboard, \
     QKeyEvent
-from PyQt6.QtWidgets import QTreeView, QHeaderView, QWidget, QMenu, QAbstractItemView, QApplication, QDialog, \
-    QMessageBox
+from PyQt6.QtWidgets import (
+    QTreeView,
+    QHeaderView,
+    QWidget,
+    QMenu,
+    QAbstractItemView,
+    QApplication,
+    QDialog,
+    QMessageBox,
+)
 
 import aas_editor.dialogs as dialogs
 import aas_editor.settings as settings
@@ -35,12 +52,51 @@ from aas_editor.additional.classes import DictItem
 from aas_editor.delegates import EditDelegate
 from aas_editor.models import StandardTable
 from aas_editor.models.table_standard import history
-from aas_editor.settings import TOOLBARS_HEIGHT, COPY_ICON, SC_COPY, PASTE_ICON, SC_PASTE, CUT_ICON, SC_CUT, ADD_ICON, SC_NEW, \
-    EDIT_ICON, SC_EDIT_IN_DIALOG, DEL_ICON, SC_DELETE, UPDATE_ICON, UNDO_ICON, SC_UNDO, REDO_ICON, SC_REDO, SC_COLLAPSE, \
-    SC_COLLAPSE_RECURS, COLLAPSE_ALL_ICON, SC_COLLAPSE_ALL, SC_EXPAND, SC_EXPAND_RECURS, EXPAND_ALL_ICON, SC_EXPAND_ALL, \
-    ZOOM_IN_ICON, SC_ZOOM_IN, ZOOM_OUT_ICON, SC_ZOOM_OUT, OBJECT_ROLE, NAME_ROLE, DEFAULT_FONT, \
-    MAX_FONT_SIZE, MIN_FONT_SIZE, NOT_GIVEN, UPDATE_ROLE, PARENT_OBJ_ROLE, CLEAR_ROW_ROLE, COPY_ROLE, TYPE_HINT_ROLE, \
-    ADD_ITEM_ROLE, DATA_CHANGE_FAILED_ROLE
+from aas_editor.settings import (
+    TOOLBARS_HEIGHT,
+    COPY_ICON,
+    SC_COPY,
+    PASTE_ICON,
+    SC_PASTE,
+    CUT_ICON,
+    SC_CUT,
+    ADD_ICON,
+    SC_NEW,
+    EDIT_ICON,
+    SC_EDIT_IN_DIALOG,
+    DEL_ICON,
+    SC_DELETE,
+    UPDATE_ICON,
+    UNDO_ICON,
+    SC_UNDO,
+    REDO_ICON,
+    SC_REDO,
+    SC_COLLAPSE,
+    SC_COLLAPSE_RECURS,
+    COLLAPSE_ALL_ICON,
+    SC_COLLAPSE_ALL,
+    SC_EXPAND,
+    SC_EXPAND_RECURS,
+    EXPAND_ALL_ICON,
+    SC_EXPAND_ALL,
+    ZOOM_IN_ICON,
+    SC_ZOOM_IN,
+    ZOOM_OUT_ICON,
+    SC_ZOOM_OUT,
+    OBJECT_ROLE,
+    NAME_ROLE,
+    DEFAULT_FONT,
+    MAX_FONT_SIZE,
+    MIN_FONT_SIZE,
+    NOT_GIVEN,
+    UPDATE_ROLE,
+    PARENT_OBJ_ROLE,
+    CLEAR_ROW_ROLE,
+    COPY_ROLE,
+    TYPE_HINT_ROLE,
+    ADD_ITEM_ROLE,
+    DATA_CHANGE_FAILED_ROLE,
+)
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import isIterable, checkType, isoftype
@@ -432,11 +488,14 @@ class TreeView(BasicTreeView):
                                    triggered=lambda: self.collapse(self.currentIndex()))
         self.addAction(self.collapseAct)
 
-        self.collapseRecAct = QAction("Collapse recursively", self,
-                                      shortcut=SC_COLLAPSE_RECURS,
-                                      shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut,
-                                      statusTip="Collapse recursively selected item",
-                                      triggered=lambda: self.collapseRecursively(self.currentIndex()))
+        self.collapseRecAct = QAction(
+            "Collapse recursively",
+            self,
+            shortcut=SC_COLLAPSE_RECURS,
+            shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+            statusTip="Collapse recursively selected item",
+            triggered=lambda: self.collapseRecursively(self.currentIndex()),
+        )
         self.addAction(self.collapseRecAct)
 
         self.collapseAllAct = QAction(COLLAPSE_ALL_ICON, "Collapse all", self,
@@ -666,7 +725,9 @@ class TreeView(BasicTreeView):
         return list(rows.values())
 
     def onDelClear(self):
-        indexes = self.getTopLevelSameLevelIndexes(self.oneIndexPerRow(self.selectedIndexes()))
+        indexes = self.getTopLevelSameLevelIndexes(
+            self.oneIndexPerRow(self.selectedIndexes())
+        )
         if indexes and len(indexes) == 1:
             self.onOneItemDelClear(indexes[0])
         elif indexes:
@@ -917,11 +978,15 @@ class TreeView(BasicTreeView):
             if lastLine.split(":")[0].endswith(USER_ERRORS):
                 # A rule of AAS was broken (e.g. a duplicate id): not a bug to report
                 text, _, details = message.partition("\n\n")
-                box = QMessageBox(QMessageBox.Icon.Warning, "Not changed", text, parent=self)
+                box = QMessageBox(
+                    QMessageBox.Icon.Warning, "Not changed", text, parent=self
+                )
                 box.setDetailedText(details)
                 box.exec()
             else:
-                widgets.messsageBoxes.ErrorMessageBox.withDetailedText(self, message).exec()
+                widgets.messsageBoxes.ErrorMessageBox.withDetailedText(
+                    self, message
+                ).exec()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):

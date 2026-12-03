@@ -162,7 +162,9 @@ class TestPackageWrite:
             pkg.write(tmp_path / "no_dir" / "b.json")
         assert pkg.file == tmp_path / "a.json"
 
-    def test_read_only_file_is_not_overwritten(self, qapp: object, tmp_path: Path) -> None:
+    def test_read_only_file_is_not_overwritten(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
         out = tmp_path / "a.json"
         pkg = Package()
         pkg.add(Submodel("urn:sm1"))
@@ -192,7 +194,9 @@ class TestPackageWrite:
         assert Package(real).numOfSubmodels == 2
         assert real.stat().st_mode & 0o777 == 0o640
 
-    def test_aasx_keeps_metadata_and_thumbnail(self, qapp: object, tmp_path: Path) -> None:
+    def test_aasx_keeps_metadata_and_thumbnail(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
         import pyecma376_2
         from basyx.aas.adapter.aasx import AASXReader, AASXWriter
 
@@ -212,7 +216,9 @@ class TestPackageWrite:
             assert reader.get_core_properties().modified is not None
             assert reader.get_thumbnail() == b"\x89PNG"
 
-    def test_aasx_with_odd_metadata_still_opens(self, qapp: object, tmp_path: Path) -> None:
+    def test_aasx_with_odd_metadata_still_opens(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
         import re
         import zipfile
 
@@ -237,7 +243,9 @@ class TestPackageWrite:
         pkg.write()  # and saves
         assert Package(odd).coreProperties is not None
 
-    def test_shared_thumbnail_is_written_once(self, qapp: object, tmp_path: Path) -> None:
+    def test_shared_thumbnail_is_written_once(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
         import io
         import zipfile
 
@@ -246,9 +254,13 @@ class TestPackageWrite:
 
         pkg = Package()
         shell = self._shell("urn:aas1")
-        shell.asset_information.default_thumbnail = Resource("/aasx/thumb.png", "image/png")
+        shell.asset_information.default_thumbnail = Resource(
+            "/aasx/thumb.png", "image/png"
+        )
         pkg.add(shell)
-        name = pkg.fileStore.add_file("/aasx/thumb.png", io.BytesIO(b"\x89PNG"), "image/png")
+        name = pkg.fileStore.add_file(
+            "/aasx/thumb.png", io.BytesIO(b"\x89PNG"), "image/png"
+        )
         pkg.thumbnail = (name, b"\x89PNG", "image/png")
         out = tmp_path / "out.aasx"
         pkg.write(out)

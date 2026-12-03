@@ -22,18 +22,25 @@ def test_duration_roundtrip(widgets) -> None:
     assert widgets.SpecialInputWidget(dt.Duration, objVal=value).getObj2add() == value
 
 
-@pytest.mark.parametrize("value", [
-    datetime.datetime(2024, 6, 1, 12, 0, tzinfo=datetime.timezone.utc),
-    datetime.datetime(2024, 6, 1, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=2))),
-    pytz.timezone("Europe/Berlin").localize(datetime.datetime(2024, 6, 1, 12, 0)),
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        datetime.datetime(2024, 6, 1, 12, 0, tzinfo=datetime.timezone.utc),
+        datetime.datetime(
+            2024, 6, 1, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=2))
+        ),
+        pytz.timezone("Europe/Berlin").localize(datetime.datetime(2024, 6, 1, 12, 0)),
+    ],
+)
 def test_datetime_keeps_timezone(widgets, value) -> None:
     out = widgets.SpecialInputWidget(dt.DateTime, objVal=value).getObj2add()
     assert out == value and out.utcoffset() == value.utcoffset()
 
 
 def test_chosen_zone_gives_its_real_offset(widgets) -> None:
-    edit = widgets.SpecialInputWidget(dt.DateTime, objVal=datetime.datetime(2024, 6, 1, 12, 0))
+    edit = widgets.SpecialInputWidget(
+        dt.DateTime, objVal=datetime.datetime(2024, 6, 1, 12, 0)
+    )
     zones = edit.widget.tzinfoEdit.widget
     zones.setCurrentIndex(zones.findData("Europe/Berlin"))
     assert edit.getObj2add().utcoffset() == datetime.timedelta(hours=2)
@@ -52,7 +59,9 @@ def test_long_beyond_32_bits_is_accepted(widgets) -> None:
 
 def test_bytes_are_not_evaluated_as_code(widgets) -> None:
     edit = widgets.SpecialInputWidget(bytes)
-    edit.widget.plainTextEdit.setPlainText("b'' + bytes(str(__import__('os').getpid()), 'ascii') + b''")
+    edit.widget.plainTextEdit.setPlainText(
+        "b'' + bytes(str(__import__('os').getpid()), 'ascii') + b''"
+    )
     with pytest.raises(ValueError):
         edit.getObj2add()
     edit.widget.plainTextEdit.setPlainText("b'\\x00ab'")
@@ -77,7 +86,9 @@ class TestCellEditor:
             view.setModel(model)
             delegate = EditDelegate(view)
             index = model.index(0, 0)
-            editor = delegate.createEditor(view.viewport(), QStyleOptionViewItem(), index)
+            editor = delegate.createEditor(
+                view.viewport(), QStyleOptionViewItem(), index
+            )
             delegate.setEditorData(editor, index)
             return view, delegate, editor, index
         return make
@@ -119,7 +130,9 @@ class TestLanguageStrings:
 
         from aas_editor.widgets.widgetUtil import InputWidgetUtil
 
-        widget = InputWidgetUtil.getInputWidget(model.MultiLanguageTextType, objVal=self.value())
+        widget = InputWidgetUtil.getInputWidget(
+            model.MultiLanguageTextType, objVal=self.value()
+        )
         assert dict(widget.getObj2add()) == {"en": "hello", "de": "hallo"}
 
     def test_dialog_works_after_untyped_dict_item_dialog(self, qapp) -> None:
@@ -133,13 +146,21 @@ class TestLanguageStrings:
 
         util._paramsAndTypehints4init.cache_clear()  # as on a fresh start
         getReqParams4init(DictItem, rmDefParams=True)  # as pasting a DictItem does
-        widget = InputWidgetUtil.getInputWidget(model.MultiLanguageTextType, objVal=self.value())
+        widget = InputWidgetUtil.getInputWidget(
+            model.MultiLanguageTextType, objVal=self.value()
+        )
         assert dict(widget.getObj2add()) == {"en": "hello", "de": "hallo"}
 
     def test_language_row_has_typed_typehint(self, qapp) -> None:
         from basyx.aas import model
 
-        from aas_editor.utils.util import getIterItemTypeHint, getParamsAndTypehints4init
+        from aas_editor.utils.util import (
+            getIterItemTypeHint,
+            getParamsAndTypehints4init,
+        )
 
         rowType = getIterItemTypeHint(model.MultiLanguageTextType)
-        assert getParamsAndTypehints4init(rowType, withDefaults=False) == {"key": str, "value": str}
+        assert getParamsAndTypehints4init(rowType, withDefaults=False) == {
+            "key": str,
+            "value": str,
+        }

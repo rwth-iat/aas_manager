@@ -59,7 +59,8 @@ class TestJson:
         result = checkFile(write(tmp_path, "bad.json", bad))
         [problem] = result.problems
         assert problem.line == bad[:bad.index('"1 Street"')].count("\n") + 1
-        assert re.fullmatch(r"\w+\[\d+\]( › \w+\[\d+\])* › idShort", problem.location)
+        pattern = r"\w+\[\d+\]( › \w+\[\d+\])* › idShort"
+        assert re.fullmatch(pattern, problem.location)
         assert "must start with a letter" in problem.text()
 
     def test_invalid_json(self, tmp_path) -> None:

@@ -248,7 +248,9 @@ class ObjGroupBox(GroupBox):
                 self.delInputWidget(widget)
             self.initLayout()
         else:
-            logging.debug(f"Value does not fit to req obj type {type(val)} {self.objTypeHint}")
+            logging.debug(
+                f"Value does not fit to req obj type {type(val)} {self.objTypeHint}"
+            )
 
 
 class SingleWidgetGroupBox(GroupBox):
@@ -341,11 +343,14 @@ class IterableGroupBox(GroupBox):
             val = [item(key, value) for key, value in val.items()]
         elif isoftype(val, PreObject) and issubtype(val.objType, dict):
             item = self._getItemType()
-            val = [item(entry[0], entry[1]) for entry in val.args]  # FIXME: look how PreObjects for dicts are created
+            val = [
+                item(entry[0], entry[1]) for entry in val.args
+            ]  # FIXME: look how PreObjects for dicts are created
         elif isoftype(val, PreObject) and issubtype(val.objType, LangStringSet):
             item = self._getItemType()
-            val = [item(entry[0], entry[1]) for entry in val.args[0].args[0]]  # FIXME: look how PreObjects for dicts are created
-
+            val = [
+                item(entry[0], entry[1]) for entry in val.args[0].args[0]
+            ]  # FIXME: look how PreObjects for dicts are created
 
         if val and \
                 (isIterable(val) or

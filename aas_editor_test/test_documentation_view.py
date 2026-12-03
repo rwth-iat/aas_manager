@@ -131,11 +131,19 @@ def test_v2_languages_list(qapp) -> None:
     from aas_editor.package import Package
 
     languages = model.SubmodelElementList(
-        "Language", model.Property, value_type_list_element=model.datatypes.String,
-        value=[model.Property(None, model.datatypes.String, value=v) for v in ("en", "de")])
-    version = model.SubmodelElementCollection(None, value=[mlp("Title", "Manual"), languages])
-    versions = model.SubmodelElementList("DocumentVersions", model.SubmodelElementCollection,
-                                         value=[version])
+        "Language",
+        model.Property,
+        value_type_list_element=model.datatypes.String,
+        value=[
+            model.Property(None, model.datatypes.String, value=v) for v in ("en", "de")
+        ],
+    )
+    version = model.SubmodelElementCollection(
+        None, value=[mlp("Title", "Manual"), languages]
+    )
+    versions = model.SubmodelElementList(
+        "DocumentVersions", model.SubmodelElementCollection, value=[version]
+    )
     document = model.SubmodelElementCollection(None, value=[versions])
     documents = model.SubmodelElementList("Documents", model.SubmodelElementCollection,
                                           value=[document])

@@ -216,7 +216,9 @@ class TestStartup:
             win.close()
         AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
 
-    def test_file_argument_still_offers_restore(self, crashed, json_file, tmp_path) -> None:
+    def test_file_argument_still_offers_restore(
+        self, crashed, json_file, tmp_path
+    ) -> None:
         from aas_editor.editorApp import EditorApp
 
         crashedFile, recDir, asked, windows = crashed
@@ -224,7 +226,9 @@ class TestStartup:
         other.write_bytes(json_file.read_bytes())
         windows.append(EditorApp(str(other)))
         assert asked == ["Restore unsaved changes"]
-        assert crashedFile.resolve() in {f.resolve() for f in windows[0].packTreeModel.openedFiles()}
+        assert crashedFile.resolve() in {
+            f.resolve() for f in windows[0].packTreeModel.openedFiles()
+        }
 
     def test_second_instance_keeps_recovery_of_first(self, crashed) -> None:
         from aas_editor.editorApp import EditorApp
@@ -238,11 +242,14 @@ class TestStartup:
         assert find_recovery_files(recDir)
         windows[1].close()  # its (empty) file list must not replace the first one's
         from aas_editor.settings.app_settings import AppSettings
-        assert crashedFile in {Path(f) for f in AppSettings.AAS_FILES_TO_OPEN_ON_START.value()}
 
+        assert crashedFile in {
+            Path(f) for f in AppSettings.AAS_FILES_TO_OPEN_ON_START.value()
+        }
 
-    def test_new_owner_skips_recovery_of_running_instance(self, crashed, json_file,
-                                                          tmp_path, monkeypatch) -> None:
+    def test_new_owner_skips_recovery_of_running_instance(
+        self, crashed, json_file, tmp_path, monkeypatch
+    ) -> None:
         from PyQt6.QtWidgets import QMessageBox
 
         from aas_editor.editorApp import EditorApp
@@ -269,7 +276,9 @@ class TestStartup:
         assert other.resolve() in find_recovery_files(recDir)  # and not deleted
 
 
-def test_restore_keeps_what_tolerant_opening_dropped(qapp, json_file: Path, tmp_path: Path) -> None:
+def test_restore_keeps_what_tolerant_opening_dropped(
+    qapp, json_file: Path, tmp_path: Path
+) -> None:
     broken = tmp_path / "broken.json"
     broken.write_text(json_file.read_text().replace('"valueType": "xs:string"',
                                                     '"valueType": "xs:strin"', 1))
@@ -280,7 +289,9 @@ def test_restore_keeps_what_tolerant_opening_dropped(qapp, json_file: Path, tmp_
     assert restored.dropped == pack.dropped
 
 
-def test_recovery_of_unlisted_file_is_offered(qapp, json_file: Path, tmp_path: Path, monkeypatch) -> None:
+def test_recovery_of_unlisted_file_is_offered(
+    qapp, json_file: Path, tmp_path: Path, monkeypatch
+) -> None:
     """E.g. a second instance crashed: its files are not in the session list."""
     import shutil
 

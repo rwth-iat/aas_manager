@@ -141,7 +141,10 @@ def test_menus_show_current_theme_and_orientation(window) -> None:
     from PyQt6.QtCore import Qt
 
     window.setOrientation(Qt.Orientation.Horizontal)
-    assert window.setHOrientationAct.isChecked() and not window.setVOrientationAct.isChecked()
+    assert (
+        window.setHOrientationAct.isChecked()
+        and not window.setVOrientationAct.isChecked()
+    )
     window.toggleTheme("light")
     assert [a.text() for a in window.themeActs if a.isChecked()] == ["light"]
     window.toggleTheme("grey")
@@ -151,7 +154,10 @@ def test_menus_show_current_theme_and_orientation(window) -> None:
 def test_check_without_files_says_so(window, qapp) -> None:
     window.problemsPanel.check()
     end = time.monotonic() + 10
-    while window.problemsPanel.summaryLabel.text() == "Checking…" and time.monotonic() < end:
+    while (
+        window.problemsPanel.summaryLabel.text() == "Checking…"
+        and time.monotonic() < end
+    ):
         qapp.processEvents()
     assert window.problemsPanel.summaryLabel.text() == "No files open"
 

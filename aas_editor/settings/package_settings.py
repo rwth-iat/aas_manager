@@ -14,17 +14,36 @@ MEDIA_TYPES_INFOS[StoredFile] = {
 }
 
 CLASSES_INFO[Package] = {
-    HIDDEN_ATTRS: ("ATTRS_INFO", "shells", "assets", "submodels", "concept_descriptions", "others", "fileStore",
-                   # Internals: stores, change flag, save options (set in app Settings)
-                   "objStore", "files", "changed", "writeJsonInAasx", "writePrettyJson",
-                   "sortKeysInJson", "allSubmodelRefsToAas", "dropped", "coreProperties",
-                   "thumbnail", "onChanged"),
+    HIDDEN_ATTRS: (
+        "ATTRS_INFO",
+        "shells",
+        "assets",
+        "submodels",
+        "concept_descriptions",
+        "others",
+        "fileStore",
+        # Internals: stores, change flag, save options (set in app Settings)
+        "objStore",
+        "files",
+        "changed",
+        "writeJsonInAasx",
+        "writePrettyJson",
+        "sortKeysInJson",
+        "allSubmodelRefsToAas",
+        "dropped",
+        "coreProperties",
+        "thumbnail",
+        "onChanged",
+    ),
     ADD_ACT_AAS_TXT: "Add package",
     ADD_TYPE: Package,
     PACKVIEW_ATTRS_INFO: {
         SHELLS: {ADD_ACT_AAS_TXT: "Add shell", ADD_TYPE: AssetAdministrationShell},
         SUBMODELS: {ADD_ACT_AAS_TXT: "Add submodel", ADD_TYPE: Submodel},
-        CONCEPT_DESCRIPTIONS: {ADD_ACT_AAS_TXT: "Add concept description", ADD_TYPE: ConceptDescription},
+        CONCEPT_DESCRIPTIONS: {
+            ADD_ACT_AAS_TXT: "Add concept description",
+            ADD_TYPE: ConceptDescription,
+        },
         FILESTORE: {ADD_ACT_AAS_TXT: "Add file", ADD_TYPE: StoredFile},
     },
     IS_EDITABLE_IN_GUI: False,

@@ -149,7 +149,9 @@ class History(QObject):
 history = History()
 
 
-def insertAt(container: Union[MutableSequence, dict, AbstractSet], obj, row: Optional[int]) -> None:
+def insertAt(
+    container: Union[MutableSequence, dict, AbstractSet], obj, row: Optional[int]
+) -> None:
     """Add obj to the container so that iterating it yields obj at row."""
     if isinstance(container, MutableSequence):
         container.insert(len(container) if row is None else row, obj)
@@ -380,7 +382,9 @@ class StandardTable(QAbstractItemModel):
                 self.endInsertRows()
         # The row itself; the last column must exist, or views ignore the signal
         lastColumn = self.columnCount(index.parent()) - 1
-        self.dataChanged.emit(index.siblingAtColumn(0), index.siblingAtColumn(lastColumn))
+        self.dataChanged.emit(
+            index.siblingAtColumn(0), index.siblingAtColumn(lastColumn)
+        )
         return True
 
     def data(self, index: QModelIndex, role: int = ...) -> Any:

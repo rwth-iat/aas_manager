@@ -16,9 +16,23 @@ from PyQt6.QtGui import QFont
 from aas_editor.models import StandardTable, PackTreeViewItem
 from aas_editor.models.table_standard import insertAt
 from aas_editor.package import Package
-from aas_editor.settings.app_settings import PACKAGE_ROLE, DEFAULT_FONT, OPENED_PACKS_ROLE, OPENED_FILES_ROLE, \
-    DEFAULT_COLUMNS_IN_PACKS_TABLE, OBJECT_ROLE, COLUMN_NAME_ROLE, NAME_ROLE, TYPE_COLUMN_NAME
-from aas_editor.settings.aas_settings import CONCEPT_DESCRIPTIONS, FILESTORE, SHELLS, SUBMODELS
+from aas_editor.settings.app_settings import (
+    PACKAGE_ROLE,
+    DEFAULT_FONT,
+    OPENED_PACKS_ROLE,
+    OPENED_FILES_ROLE,
+    DEFAULT_COLUMNS_IN_PACKS_TABLE,
+    OBJECT_ROLE,
+    COLUMN_NAME_ROLE,
+    NAME_ROLE,
+    TYPE_COLUMN_NAME,
+)
+from aas_editor.settings.aas_settings import (
+    CONCEPT_DESCRIPTIONS,
+    FILESTORE,
+    SHELLS,
+    SUBMODELS,
+)
 from aas_editor.utils.util_classes import ClassesInfo
 
 
@@ -53,9 +67,12 @@ class PacksTable(StandardTable):
                 self.dataChanged.emit(index, index, [Qt.ItemDataRole.DisplayRole])
 
     def data(self, index: QModelIndex, role: int = ...) -> Any:
-        if role == Qt.ItemDataRole.DisplayRole and index.parent().isValid() \
-                and not index.parent().parent().isValid() \
-                and index.data(NAME_ROLE) in GROUP_LABELS:  # shells, submodels... of a file
+        if (
+            role == Qt.ItemDataRole.DisplayRole
+            and index.parent().isValid()
+            and not index.parent().parent().isValid()
+            and index.data(NAME_ROLE) in GROUP_LABELS
+        ):  # shells, submodels... of a file
             if index.column() == 0:
                 pack = index.data(PACKAGE_ROLE)
                 count = {SHELLS: pack.numOfShells, SUBMODELS: pack.numOfSubmodels,

@@ -360,7 +360,10 @@ class ItemPane(QWidget):
 
     def _onDataChanged(self) -> None:
         """Edits elsewhere show in the JSON tab, unless it has own changes."""
-        if self.packItem.isValid() and self.packItem.data(OBJECT_ROLE) is not self.packItemObj:
+        if (
+            self.packItem.isValid()
+            and self.packItem.data(OBJECT_ROLE) is not self.packItemObj
+        ):
             # Replaced (dialog, JSON, paste): show and edit the new object
             self._openItem(QModelIndex(self.packItem))
             return
@@ -452,8 +455,12 @@ class ItemPane(QWidget):
                 if self.packItem.data(IS_URL_MEDIA_ROLE):
                     self.mediaWidget.load(QUrl(mediaContent.value))
                 else:
-                    showInWebView(self.mediaWidget, mediaContent.value, mediaContent.content_type,
-                                  self.packItem.data(NAME_ROLE))
+                    showInWebView(
+                        self.mediaWidget,
+                        mediaContent.value,
+                        mediaContent.content_type,
+                        self.packItem.data(NAME_ROLE),
+                    )
             except Exception as e:
                 logging.exception(e)
                 self.mediaWidget.setContent(b"Error occurred while loading media")

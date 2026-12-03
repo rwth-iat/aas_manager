@@ -350,7 +350,9 @@ class TimeEdit(WidgetWithTZinfo):
         time = self.timeEdit.time().toPyTime()
         tzinfo = self.tzinfoEdit.getObj2add()
         if hasattr(tzinfo, "localize"):  # pytz: offset of today, not of the year 1900
-            tzinfo = tzinfo.localize(datetime.datetime.now().replace(tzinfo=None)).tzinfo
+            tzinfo = tzinfo.localize(
+                datetime.datetime.now().replace(tzinfo=None)
+            ).tzinfo
         return time.replace(tzinfo=tzinfo)
 
     def setTime(self, val: datetime.time):

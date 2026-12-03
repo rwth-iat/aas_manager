@@ -135,7 +135,8 @@ def test_failing_match_hides_only_that_view(views, caplog) -> None:
 
 
 @pytest.mark.parametrize("failing", ["createWidget", "showItem"])
-def test_failing_view_shows_its_error(views, pack, caplog, failing) -> None:  # noqa: F811
+def test_failing_view_shows_its_error(
+        views, pack, caplog, failing) -> None:  # noqa: F811
     from PyQt6.QtWidgets import QLabel
 
     from aas_editor.views import ItemView, registerView

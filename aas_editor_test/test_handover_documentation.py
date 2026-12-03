@@ -192,7 +192,9 @@ class TestPdfProcessingThread:
 def test_api_key_is_not_shown_when_switching_to_ollama(handover_dialog) -> None:
     dialog = handover_dialog
     providers = dialog.providerLineEdit
-    providers.setCurrentIndex(next(i for i in range(providers.count()) if providers.itemText(i) != "Ollama"))
+    providers.setCurrentIndex(
+        next(i for i in range(providers.count()) if providers.itemText(i) != "Ollama")
+    )
     dialog.apiKeyLineEdit.setText("sk-secret")
     providers.setCurrentText("Ollama")
     assert dialog.apiKeyLineEdit.text() == ""

@@ -64,7 +64,13 @@ class TestOnTemplateFileChosen:
                             lambda parent, title, label, items, current, editable:
                             (shown.extend(items) or items[-1], answer["ok"]))
         probe = SimpleNamespace(pasteSubmodel=pasted.append)
-        return (lambda name: PackTreeView.onTemplateFileChosen(probe, Path(name))), tmp_path, shown, pasted, answer
+        return (
+            (lambda name: PackTreeView.onTemplateFileChosen(probe, Path(name))),
+            tmp_path,
+            shown,
+            pasted,
+            answer,
+        )
 
     def test_single_submodel_is_added_as_new_instance(self, chosen) -> None:
         from basyx.aas.model import ModellingKind
@@ -103,7 +109,10 @@ def test_template_label_names_version() -> None:
     from aas_editor.treeviews.treeview_pack import templateMenuPath
 
     path = Path("Contact Information/1/0/1/IDTA 02002_Template.json")
-    assert templateMenuPath(path) == ["Contact Information", "IDTA 02002_Template.json (v1.0.1)"]
+    assert templateMenuPath(path) == [
+        "Contact Information",
+        "IDTA 02002_Template.json (v1.0.1)",
+    ]
     assert templateMenuPath(Path("X/t.json")) == ["X", "t.json"]
 
 
@@ -146,7 +155,9 @@ def test_collapse_recursively_collapses_children(qapp: object) -> None:
     from aas_editor_test.conftest import TEST_FILES_DIR
 
     view = newPackTreeView()
-    view.add_pack_to_tree(Package(TEST_FILES_DIR / "IDTA 02002-1-0_Template_ContactInformation.json"))
+    view.add_pack_to_tree(
+        Package(TEST_FILES_DIR / "IDTA 02002-1-0_Template_ContactInformation.json")
+    )
     view.expandAll()
     pack = view.model().index(0, 0)
     child = view.model().index(0, 0, pack)

@@ -49,8 +49,12 @@ def handle_exception(exc_type, exc_value, exc_traceback):
         box.setDetailedText(
             "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
         )
-        quitButton = box.addButton("Quit", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
-        box.setDefaultButton(box.addButton("Continue", QtWidgets.QMessageBox.ButtonRole.AcceptRole))
+        quitButton = box.addButton(
+            "Quit", QtWidgets.QMessageBox.ButtonRole.DestructiveRole
+        )
+        box.setDefaultButton(
+            box.addButton("Continue", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        )
         box.exec()
         quit = box.clickedButton() == quitButton
     finally:

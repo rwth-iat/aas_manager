@@ -129,10 +129,15 @@ def test_area_without_id_short_gets_plain_heading(qapp) -> None:
 
     area = model.SubmodelElementCollection(None, value=[
         model.Property("Weight", model.datatypes.String, value="3 kg")])
-    areas = model.SubmodelElementList("TechnicalPropertyAreas", model.SubmodelElementCollection,
-                                      value=[area])
-    submodel = model.Submodel("urn:td", id_short="TechnicalData", semantic_id=semanticId(V2),
-                              submodel_element=[areas])
+    areas = model.SubmodelElementList(
+        "TechnicalPropertyAreas", model.SubmodelElementCollection, value=[area]
+    )
+    submodel = model.Submodel(
+        "urn:td",
+        id_short="TechnicalData",
+        semantic_id=semanticId(V2),
+        submodel_element=[areas],
+    )
     pack = Package()
     pack.add(submodel)
     text = openView(pack, submodel).widget.toPlainText()

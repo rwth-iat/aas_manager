@@ -35,7 +35,9 @@ class Located:
     data: object
     values: Dict[JsonPath, Span] = field(default_factory=dict)
     keys: Dict[JsonPath, Span] = field(default_factory=dict)  # the key of the value
-    duplicates: List[Tuple[JsonPath, Span]] = field(default_factory=list)  # later key of a pair
+    duplicates: List[Tuple[JsonPath, Span]] = field(
+        default_factory=list
+    )  # later key of a pair
 
 
 @dataclass
@@ -218,7 +220,9 @@ def _problemsOf(text: str, located: Located, validator: Draft201909Validator,
             problems.setdefault((path, message), problem)
     for path, span in located.duplicates:
         message = f"{path[-1]}: given twice, only the last value is kept"
-        problems.setdefault((path, f"{message}{span[0]}"), _problem(text, path, message, span))
+        problems.setdefault(
+            (path, f"{message}{span[0]}"), _problem(text, path, message, span)
+        )
     for path, name, objType in _unknownFields(located.data, ()):
         message = f"{name}: not a field of {objType}, it would be dropped"
         span = located.keys[(*path, name)]

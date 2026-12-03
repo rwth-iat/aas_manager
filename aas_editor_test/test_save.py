@@ -47,9 +47,14 @@ def boxes(monkeypatch) -> list:
 
     for kind in ("warning", "question", "critical", "information"):
         monkeypatch.setattr(QMessageBox, kind, record(kind))
-    monkeypatch.setattr(QMessageBox, "exec",
-                        lambda box: shown.append(("exec", box.windowTitle(), box.text()))
-                        or QMessageBox.StandardButton.Cancel)
+    monkeypatch.setattr(
+        QMessageBox,
+        "exec",
+        lambda box: (
+            shown.append(("exec", box.windowTitle(), box.text()))
+            or QMessageBox.StandardButton.Cancel
+        ),
+    )
     return shown
 
 
@@ -140,8 +145,11 @@ def test_failed_add_leaves_file_unchanged(qapp, copies, boxes) -> None:
     [pack] = opened(view, a)
     model = view.model()
     packIndex = model.index(0, 0)
-    submodels = next(model.index(r, 0, packIndex) for r in range(model.rowCount(packIndex))
-                     if model.index(r, 0, packIndex).data(NAME_ROLE) == "submodels")
+    submodels = next(
+        model.index(r, 0, packIndex)
+        for r in range(model.rowCount(packIndex))
+        if model.index(r, 0, packIndex).data(NAME_ROLE) == "submodels"
+    )
     duplicate = copy.deepcopy(next(iter(pack.submodels)))
     assert not view._setItemData(submodels, duplicate, ADD_ITEM_ROLE)
     assert not pack.changed and not view.isWindowModified()
@@ -177,15 +185,23 @@ def test_unsaved_file_row_is_marked(qapp, copies) -> None:
     assert row.data(Qt.ItemDataRole.DisplayRole) == "a.json"
 
 
-def test_dialogs_start_in_folder_of_last_file(qapp, copies, tmp_path, monkeypatch) -> None:
+def test_dialogs_start_in_folder_of_last_file(
+    qapp, copies, tmp_path, monkeypatch
+) -> None:
     a, _ = copies
     view = newPackTreeView()
     view.updateRecentFiles(a.as_posix())
     asked = []
-    monkeypatch.setattr(QFileDialog, "getOpenFileName",
-                        lambda parent, caption, folder, **kwargs: asked.append(folder) or ("", ""))
-    monkeypatch.setattr(QFileDialog, "getSaveFileName",
-                        lambda parent, caption, file, **kwargs: asked.append(file) or ("", ""))
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda parent, caption, folder, **kwargs: asked.append(folder) or ("", ""),
+    )
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda parent, caption, file, **kwargs: asked.append(file) or ("", ""),
+    )
     view.openPackWithDialog()
     view.newPackWithDialog("json")
     assert asked == [str(tmp_path), str(tmp_path / "new_aas_file.json")]
@@ -251,9 +267,14 @@ def test_duplicate_id_is_a_plain_warning(qapp, copies, monkeypatch) -> None:
     [pack] = opened(view, a)
     model = view.model()
     packIndex = model.index(0, 0)
-    submodels = next(model.index(r, 0, packIndex) for r in range(model.rowCount(packIndex))
-                     if model.index(r, 0, packIndex).data(NAME_ROLE) == "submodels")
-    view._setItemData(submodels, copy.deepcopy(next(iter(pack.submodels))), ADD_ITEM_ROLE)
+    submodels = next(
+        model.index(r, 0, packIndex)
+        for r in range(model.rowCount(packIndex))
+        if model.index(r, 0, packIndex).data(NAME_ROLE) == "submodels"
+    )
+    view._setItemData(
+        submodels, copy.deepcopy(next(iter(pack.submodels))), ADD_ITEM_ROLE
+    )
     [(icon, text, buttons)] = shown
     assert icon == QMessageBox.Icon.Warning
     assert "already" in text and "Traceback" not in text
@@ -271,14 +292,19 @@ def test_group_rows_have_readable_names(qapp) -> None:
     pack = model.index(0, 0)
     rows = [model.index(r, 0, pack) for r in range(model.rowCount(pack))]
     shown = {row.data(NAME_ROLE): row.data(Qt.ItemDataRole.DisplayRole) for row in rows}
-    types = {row.data(NAME_ROLE): row.siblingAtColumn(2).data(Qt.ItemDataRole.DisplayRole) for row in rows}
+    types = {
+        row.data(NAME_ROLE): row.siblingAtColumn(2).data(Qt.ItemDataRole.DisplayRole)
+        for row in rows
+    }
     assert shown["submodels"] == "Submodels (1)"
     assert shown["concept_descriptions"].startswith("Concept descriptions (")
     assert shown["fileStore"] == "Files (1)"
     assert "SetIdentifiableStore" not in types.values()
 
 
-def test_any_save_error_is_reported_and_returns_false(qapp, copies, boxes, monkeypatch) -> None:
+def test_any_save_error_is_reported_and_returns_false(
+    qapp, copies, boxes, monkeypatch
+) -> None:
     a, _ = copies
     view = newPackTreeView()
     [pack] = opened(view, a)
@@ -289,15 +315,23 @@ def test_any_save_error_is_reported_and_returns_false(qapp, copies, boxes, monke
     monkeypatch.setattr(pack, "write", fail)
     assert not view.saveAll()
     [(kind, title, text)] = boxes
-    assert kind == "warning" and text.startswith("Could not save") and "odd value" in text
+    assert (
+        kind == "warning" and text.startswith("Could not save") and "odd value" in text
+    )
 
 
-def test_revert_keeps_tolerant_reading_and_clears_undo(qapp, tmp_path, monkeypatch) -> None:
+def test_revert_keeps_tolerant_reading_and_clears_undo(
+    qapp, tmp_path, monkeypatch
+) -> None:
     from aas_editor.package import Package
     from aas_editor_test.test_open_async import waitUntil
 
     broken = tmp_path / "broken.json"
-    broken.write_text(SAMPLE.read_text().replace('"valueType": "xs:string"', '"valueType": "xs:strin"', 1))
+    broken.write_text(
+        SAMPLE.read_text().replace(
+            '"valueType": "xs:string"', '"valueType": "xs:strin"', 1
+        )
+    )
     view = newPackTreeView()
     pack = Package(broken, failsafe=True)
     assert pack.dropped
@@ -306,10 +340,16 @@ def test_revert_keeps_tolerant_reading_and_clears_undo(qapp, tmp_path, monkeypat
     from aas_editor.models.table_standard import history
     from aas_editor.settings.app_settings import ADD_ITEM_ROLE
     submodelIndex = view.indexOfObjects((pack, next(iter(pack.submodels))))
-    assert view._setItemData(submodelIndex, Property("New", datatypes.String), ADD_ITEM_ROLE)
+    assert view._setItemData(
+        submodelIndex, Property("New", datatypes.String), ADD_ITEM_ROLE
+    )
     assert pack.changed and history.undoSteps
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
-    monkeypatch.setattr(QMessageBox, "exec", lambda box: QMessageBox.StandardButton.Cancel)
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard
+    )
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda box: QMessageBox.StandardButton.Cancel
+    )
     view.setCurrentIndex(view.model().index(0, 0))
     view.revertPackWithDialog()
     assert waitUntil(qapp, lambda: view.model().data(QModelIndex(), OPENED_PACKS_ROLE)

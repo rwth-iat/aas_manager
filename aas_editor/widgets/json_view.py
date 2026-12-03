@@ -244,7 +244,9 @@ class JsonView(QWidget):
         self._completion = None
 
     def _cursorOffset(self) -> int:
-        return self._charOffset(self.editor.SendScintilla(self.editor.SCI_GETCURRENTPOS))
+        return self._charOffset(
+            self.editor.SendScintilla(self.editor.SCI_GETCURRENTPOS)
+        )
 
     def _charOffset(self, bytePosition: int) -> int:
         """QScintilla positions count UTF-8 bytes; the checks count characters."""

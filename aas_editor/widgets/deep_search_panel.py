@@ -226,7 +226,10 @@ _INDEX_ROW = re.compile(r"\w+ \d+")  # list/dict rows of the detail tab: "Key 0"
 
 
 def fieldLabel(path: Tuple[str, ...]) -> str:
-    """Short field name that leaves room for the match: 'semantic_id › … › value'."""
+    """Short field name that leaves room for the match.
+
+    For example 'semantic_id › … › value'.
+    """
     names = [name for name in path if not _INDEX_ROW.fullmatch(name)] or list(path)
     if len(names) > 2:
         return f"{names[0]} › … › {names[-1]}"
