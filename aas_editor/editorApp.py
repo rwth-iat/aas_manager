@@ -27,7 +27,6 @@ from aas_editor.utils.exceptionhook import set_crash_callback
 from aas_editor.settings.icons import EXIT_ICON, SETTINGS_ICON, NEW_PACK_ICON
 from aas_editor.settings import APPLICATION_NAME, REPORT_ERROR_LINK
 from aas_editor.widgets.settingWidgets import SettingsDialog
-from aas_editor.tools.aas_test.aas_test_engines_tool import AasTestEnginesToolDialog
 from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
 from aas_editor.utils.util import toggleStylesheet
@@ -277,10 +276,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                                       statusTip=f"Show information about {APPLICATION_NAME}",
                                       triggered=lambda: widgets.messsageBoxes.AboutMessageBox(self).exec())
 
-        self.testEnginesToolDialogAct = QAction("AAS Test tool", self,
-                                          statusTip="Open AAS Test Engines tool",
-                                          triggered=lambda: AasTestEnginesToolDialog(self).exec())
-
         self.handoverDocumentationToolDialogAct = QAction("Handover Documentation tool", self,
                                           statusTip="Open Handover Documentation tool",
                                           triggered=self.openHandoverDocumentationTool)
@@ -399,7 +394,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuNavigate.addAction(self.mainTreeView.autoScrollFromSrcAct)
 
         self.menuTools = QMenu("&Tools", self.menubar)
-        self.menuTools.addAction(self.testEnginesToolDialogAct)
         self.menuTools.addAction(self.handoverDocumentationToolDialogAct)
 
         self.menuHelp = QMenu("&Help", self.menubar)

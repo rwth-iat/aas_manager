@@ -34,7 +34,7 @@
 - Specific views for Digital Nameplate, Handover Documentation and Technical Data; plugins can add more.
 - Open broken files tolerantly or repair them as text.
 - Crash recovery of unsaved changes.
-- Tools: AAS Test Engines check and Handover Documentation extraction from PDFs with an LLM.
+- Tools: Handover Documentation extraction from PDFs with an LLM.
 
 For further information about the Asset Administration Shell, see the publication "Details of the Asset Administration Shell" [(Version 3) ](
 https://www.plattform-i40.de/PI40/Redaktion/EN/Downloads/Publikation/Details_of_the_Asset_Administration_Shell_Part1_V3.html
