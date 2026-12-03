@@ -165,6 +165,9 @@ class ItemPane(QWidget):
         self.specificChoice.hide()
         self.specificChoice.currentIndexChanged.connect(lambda _: self._showSpecific())
         self.specificStack = QStackedWidget(self)
+        self.specificError = QLabel(self, wordWrap=True)
+        self.specificError.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.specificStack.addWidget(self.specificError)
         self._matches: List[type] = []
         self._views: dict = {}  # view class -> ItemView instance, reused
         self._preferredPage: Optional[QWidget] = None  # user's last chosen tab
@@ -422,12 +425,17 @@ class ItemPane(QWidget):
         if not self._matches:
             return
         viewCls = self._matches[max(0, self.specificChoice.currentIndex())]
-        if viewCls not in self._views:
-            self._views[viewCls] = viewCls(self.specificStack)
-            self.specificStack.addWidget(self._views[viewCls].widget)
-        view = self._views[viewCls]
-        self.specificStack.setCurrentWidget(view.widget)
-        view.showItem(QModelIndex(self.packItem))
+        try:  # a broken (plugin) view must not break opening objects
+            if viewCls not in self._views:
+                self._views[viewCls] = viewCls(self.specificStack)
+                self.specificStack.addWidget(self._views[viewCls].widget)
+            view = self._views[viewCls]
+            view.showItem(QModelIndex(self.packItem))
+            self.specificStack.setCurrentWidget(view.widget)
+        except Exception as e:
+            logging.exception(f"View {viewCls.name} failed")
+            self.specificError.setText(f"The view {viewCls.name} failed: {e}")
+            self.specificStack.setCurrentWidget(self.specificError)
 
     def updateMediaWidget(self):
         if self.packItem.data(IS_MEDIA_ROLE):

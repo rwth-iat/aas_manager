@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from aas_editor_test.test_deep_search import pack  # noqa: F401  fixture
+
 PLUGIN = '''
 from aas_editor.views import ItemView, registerView
 
@@ -129,4 +131,40 @@ def test_failing_match_hides_only_that_view(views, caplog) -> None:
             raise KeyError("plugin bug")
 
     assert Broken not in specificViews(object())
+    assert "plugin bug" in caplog.text
+
+
+@pytest.mark.parametrize("failing", ["createWidget", "showItem"])
+def test_failing_view_shows_its_error(views, pack, caplog, failing) -> None:  # noqa: F811
+    from PyQt6.QtWidgets import QLabel
+
+    from aas_editor.views import ItemView, registerView
+    from aas_editor_test.test_item_views import phoneIndex
+    from aas_editor.widgets.tab import ItemPane
+    from aas_editor_test.test_performance import newPackTreeView
+
+    @registerView
+    class Broken(ItemView):
+        name = "Broken"
+
+        @staticmethod
+        def match(obj) -> int:
+            return 1000
+
+        def createWidget(self, parent):
+            if failing == "createWidget":
+                raise KeyError("plugin bug")
+            return QLabel(parent)
+
+        def showItem(self, index) -> None:
+            raise KeyError("plugin bug")
+
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    pane = ItemPane()
+    pane.keep = tree
+    pane.openItem(phoneIndex(pane, pack))
+    pane.viewTabs.setCurrentWidget(pane.specificPage)  # no error box
+    shown = pane.specificStack.currentWidget()
+    assert isinstance(shown, QLabel) and "plugin bug" in shown.text()
     assert "plugin bug" in caplog.text
