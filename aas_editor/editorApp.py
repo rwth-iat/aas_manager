@@ -179,11 +179,14 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def openRepaired(self, file: str) -> None:
         """Saved by the repair editor: the old notice and problems are stale."""
-        self._repairedFiles.add(_key(file))
+        key = _key(file)
+        self._repairedFiles.add(key)
         self._dismissNotice(file)
-        self._fileChecks.pop(_key(file), None)
+        self._fileChecks.pop(key, None)
         self.problemsPanel.removeFileCheck(Path(file))
-        self.mainTreeView.openPack(file)
+        # Opened: a later failure of the file is a new one, with its notice
+        self.mainTreeView.openPack(
+            file, onOpened=lambda _: self._repairedFiles.discard(key))
 
     def _onUserOpen(self) -> None:
         """The user opens files: failures of files that are not open are old."""

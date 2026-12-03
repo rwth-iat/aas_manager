@@ -330,14 +330,17 @@ def test_repaired_file_is_opened(qapp, tmp_path) -> None:
             window.removed.append(path)
 
     class Tree:
-        def openPack(self, path) -> None:
+        def openPack(self, path, onOpened=None) -> None:
             window.opened.append(path)
+            assert window._repairedFiles  # a failure now returns to the editor
+            onOpened(object())  # opened fine
 
     window.problemsPanel = Panel()
     window.mainTreeView = Tree()
     EditorApp.openRepaired(window, file)
     assert window.dismissed and window.removed == [Path(file)]
     assert window.opened == [file] and not window._fileChecks
+    assert not window._repairedFiles  # a later failure shows the notice again
 
 
 class TestReopenAfterFailedOpen:
