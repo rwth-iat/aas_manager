@@ -138,7 +138,7 @@ class TestRepairJson:
         repair.openFile(technicalData)
         repair.view.editor.setText("{}")
         repair.saveAndOpen()
-        repair.openFile(technicalData)  # again, e.g. after a failed open
+        repair.openFile(technicalData, readerError="x")  # again after a failed open
         repair.view.editor.setText("[]")
         repair.saveAndOpen()
         backups = sorted(p.name for p in technicalData.parent.glob("*.bak*"))
@@ -150,6 +150,18 @@ class TestRepairJson:
         repair.view.editor.setText("{}")
         repair.saveAndOpen()
         assert other.with_name("other.json.bak").read_bytes() == original
+
+    def test_new_repair_of_same_file_backs_it_up_again(self, repair,
+                                                         technicalData) -> None:
+        repair.openFile(technicalData)
+        repair.view.editor.setText("{}")
+        repair.saveAndOpen()  # opened fine, then broken again outside
+        technicalData.write_text("broken later")
+        repair.openFile(technicalData)  # a new repair, not a retry
+        repair.view.editor.setText("[]")
+        repair.saveAndOpen()
+        backup2 = technicalData.with_name(f"{technicalData.name}.bak2")
+        assert backup2.read_text() == "broken later"
 
     def test_close_with_edits_asks(self, repair, technicalData, monkeypatch) -> None:
         from PyQt6.QtWidgets import QMessageBox

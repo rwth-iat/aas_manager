@@ -85,8 +85,10 @@ class RepairView(QWidget):
         :raise ValueError with a message for the user if it cannot be edited
         """
         file = Path(file)
-        # Again after a failed open: the backup of the original stays the one
-        keepBackup = self.file is not None and file.absolute() == self.file.absolute()
+        # Again after a failed open: the backup of the original stays the one.
+        # A new repair backs up what the file is now.
+        keepBackup = readerError is not None and self.file is not None \
+            and file.absolute() == self.file.absolute()
         part = None
         try:
             if file.suffix.lower() == ".aasx":
