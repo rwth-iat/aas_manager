@@ -657,16 +657,17 @@ class PackTreeView(TreeView):
 
     @staticmethod
     def startFolder() -> Path:
-        """Folder of the last opened or saved file, else Documents."""
+        """Folder of the last opened or saved file, else Documents, else home."""
         files = SETTINGS.value("recentFiles", []) or []
         for file in files:
             if Path(file).parent.is_dir():
                 return Path(file).parent
-        return Path(
+        documents = Path(
             QStandardPaths.writableLocation(
                 QStandardPaths.StandardLocation.DocumentsLocation
             )
         )
+        return documents if documents.is_dir() else Path.home()
 
     def openPackWithDialog(self, filter=FILTER_AAS_FILES):
         file, _ = QFileDialog.getOpenFileName(

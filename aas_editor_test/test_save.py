@@ -214,6 +214,15 @@ def test_start_folder_without_recent_files_is_documents(qapp, monkeypatch) -> No
     assert treeview_pack.PackTreeView.startFolder().is_dir()
 
 
+def test_start_folder_without_documents_is_home(qapp, monkeypatch, tmp_path) -> None:
+    from aas_editor.treeviews import treeview_pack
+
+    monkeypatch.setattr(treeview_pack.SETTINGS, "value", lambda *args: [])
+    monkeypatch.setattr(treeview_pack.QStandardPaths, "writableLocation",
+                        lambda *args: str(tmp_path / "Documents"))  # none on CI
+    assert treeview_pack.PackTreeView.startFolder() == Path.home()
+
+
 def test_handover_pdf_is_added_to_package(qapp, copies, tmp_path, boxes) -> None:
     from basyx.aas import model
 
