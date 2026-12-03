@@ -23,7 +23,7 @@ import aas_editor.widgets.messsageBoxes
 import aas_editor.widgets.groupBoxes
 from aas_editor.settings.app_settings import *
 from aas_editor.utils.recovery import find_recovery_files, delete_recovery_file, \
-    cleanup_recovery_dir, live_writers, writer_lock
+    cleanup_recovery_dir, liveWriters, writerLock
 from aas_editor.package import Package
 from aas_editor.utils.file_check import FileCheck
 from aas_editor.utils.exceptionhook import set_crash_callback
@@ -87,7 +87,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         RECOVERY_DIR.mkdir(parents=True, exist_ok=True)
         # Each instance marks its recovery files: while it runs they are not left over
         self._writer = uuid.uuid4().hex
-        self._writerLock = writer_lock(RECOVERY_DIR, self._writer)
+        self._writerLock = writerLock(RECOVERY_DIR, self._writer)
         self._writerLock.tryLock(0)
         self._recoveryLock = QLockFile((RECOVERY_DIR / "instance.lock").as_posix())
         self._recoveryLock.setStaleLockTime(0)  # stale only if its process is gone
@@ -522,7 +522,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         for pane in panes:
             if pane.isRepairing() and not pane.repairView.closeRepair():
                 return a0.ignore()
-            pane._resolveUnappliedJson()
+            if not pane._resolveUnappliedJson(quitting=True):
+                return a0.ignore()
         # Edits made in a detached tab window set the flag on that window, not on this one,
         # so rebuild it from the packages before deciding whether to ask for saving
         self.mainTreeView.updateWindowModified()
@@ -545,7 +546,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                 self._recoveryTimer.stop()
                 for pkg in self.packTreeModel.openedPacks():
                     if pkg.changed:
-                        pkg.delete_recovery(RECOVERY_DIR)
+                        pkg.delete_recovery()
             else:
                 return a0.ignore()
         a0.accept()
@@ -564,8 +565,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.applyLastSessionTreeStates()
 
     def openLastSessionFiles(self, onlyRecovered: bool = False) -> None:
-        running = live_writers(RECOVERY_DIR)  # other instances: not crashed
-        recovery_map = find_recovery_files(RECOVERY_DIR, skip_writers=running)
+        running = liveWriters(RECOVERY_DIR)  # other instances: not crashed
+        recovery_map = find_recovery_files(RECOVERY_DIR, skipWriters=running)
         openedAasFiles = AppSettings.AAS_FILES_TO_OPEN_ON_START.value()
         # Recovery files restored this launch: kept through the sweep below until their
         # first save, so a native crash before that save still has the restored data.
@@ -618,7 +619,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # Drop everything left in the recovery dir except the entries just restored:
         # declined files, orphans (recovery for files no longer opened on start),
         # stale .meta.json and leftover .tmp writes. Keeps the dir from growing forever.
-        cleanup_recovery_dir(RECOVERY_DIR, keptRecoveries, skip_writers=running)
+        cleanup_recovery_dir(RECOVERY_DIR, keptRecoveries, skipWriters=running)
 
     def _save_recovery_files(self):
         # Persist open-file list before crash exits — closeEvent won't run. Restore

@@ -203,3 +203,35 @@ def test_language_row_opens_in_dialog(packModel, submodel) -> None:
         type(row.data(OBJECT_ROLE)), None, objVal=row.data(OBJECT_ROLE)
     )
     assert dialog.inputWidget.getObj2add() == ("en", "hello")
+
+
+class TestUserError:
+    """A broken AAS rule gets a plain warning, a bug the error box to report it."""
+
+    @staticmethod
+    def message(raise_in: str, error: str) -> str:
+        return (
+            "Error occurred while setting X: boom\n\n"
+            "Traceback (most recent call last):\n"
+            '  File "/app/aas_editor/models/table_standard.py", line 1, in setData\n'
+            "    self.setChangedData(index, value)\n"
+            f'  File "{raise_in}", line 2, in f\n'
+            "    raise\n"
+            f"{error}: boom\n"
+        )
+
+    def test_rule_broken_in_basyx(self) -> None:
+        from aas_editor.treeviews.base import isUserError
+
+        basyx = "/venv/site-packages/basyx/aas/model/provider.py"
+        assert isUserError(self.message(basyx, "KeyError"))
+        assert isUserError(self.message(basyx, "ValueError"))
+        assert isUserError(self.message(
+            "/app/x.py", "basyx.aas.model.base.AASConstraintViolation"))
+
+    def test_bug_in_app(self) -> None:
+        from aas_editor.treeviews.base import isUserError
+
+        assert not isUserError(self.message("/app/aas_editor/x.py", "KeyError"))
+        assert not isUserError(self.message(
+            "/venv/site-packages/basyx/aas/model/base.py", "AttributeError"))

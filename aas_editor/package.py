@@ -34,6 +34,7 @@ from basyx.aas.model import AssetAdministrationShell, Submodel, ConceptDescripti
 
 from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
 from aas_editor.settings.app_settings import AppSettings
+from aas_editor.utils.recovery import delete_recovery_file
 
 
 @dataclass
@@ -96,8 +97,10 @@ class Package:
         self.file = file
         # What tolerant reading skipped: missing here, lost when saving over the file
         self.dropped: List[DroppedObject] = []
+        self.droppedFrom: Path = self.file  # still holds them, also after a Save As
         self.coreProperties = None  # OPC metadata of an AASX (creator, dates...)
         self.thumbnail = None  # (part name, bytes, content type) of an AASX
+        self.recoveries: set[Path] = set()  # written or restored from
         if file:
             self._read(failsafe)
         for obj in self.objStore:
@@ -110,6 +113,7 @@ class Package:
         # Copies (copy/paste of a file row) are not in the tree: no hook to the model
         state = self.__dict__.copy()
         state["onChanged"] = None
+        state["recoveries"] = set()  # a copy does not own the original's
         return state
 
     @property
@@ -165,6 +169,7 @@ class Package:
         finally:
             logging.getLogger("basyx").removeHandler(collector)
         self.dropped = collector.dropped
+        self.droppedFrom = self.file
 
     def _readFile(self, failsafe: bool) -> None:
         fileType = self.file.suffix.lower().strip()
@@ -272,18 +277,16 @@ class Package:
                  if not name.startswith("//") and ":" not in name.split("/")[0]]
         return sorted({name for name in local if name not in self.fileStore})
 
-    def _recovery_stem(self, for_file: Path = None) -> str:
-        file = self.file if for_file is None else Path(for_file)
-        return hashlib.sha256(file.as_posix().encode()).hexdigest()[:12]
-
-    def recovery_path(self, recovery_dir: Path) -> Path:
-        return recovery_dir / f"{self._recovery_stem()}.json"
+    def _recovery_stem(self, writer: str) -> str:
+        # Per writer: instances editing the same file keep their own recovery
+        stem = hashlib.sha256(self.file.as_posix().encode()).hexdigest()[:12]
+        return f"{stem}-{writer}" if writer else stem
 
     def write_recovery(self, recovery_dir: Path, writer: str = "") -> Path:
         """writer: the instance writing it, while it runs its entries are in use"""
         recovery_dir.mkdir(parents=True, exist_ok=True)
         original_file = self._file
-        stem = self._recovery_stem()
+        stem = self._recovery_stem(writer)
         rec_path = recovery_dir / f"{stem}.json"
         meta_path = recovery_dir / f"{stem}.meta.json"
         tmp_path = recovery_dir / f"{stem}.tmp.json"
@@ -315,16 +318,16 @@ class Package:
                 "writer": writer,
                 # Saving the restored package over the original must still warn
                 "dropped": [dataclasses.asdict(d) for d in self.dropped],
+                "dropped_from": self.droppedFrom.as_posix(),
             }, f)
+        self.recoveries.add(rec_path)
         return rec_path
 
-    def delete_recovery(self, recovery_dir: Path, for_file: Path = None) -> None:
-        # for_file lets callers target a previous path (e.g. after Save-As mutated self.file)
-        file = self.file if for_file is None else Path(for_file)
-        stem = self._recovery_stem(file)
-        for suffix in (".json", ".meta.json", ".tmp.json"):
-            candidate = recovery_dir / f"{stem}{suffix}"
-            candidate.unlink(missing_ok=True)
+    def delete_recovery(self) -> None:
+        """Delete the recovery files of this package, whatever file it had then."""
+        for rec in self.recoveries:
+            delete_recovery_file(rec)
+        self.recoveries.clear()
 
     @classmethod
     def restore_from_recovery(cls, recovery_json: Path, original_path: Path) -> "Package":
@@ -336,12 +339,12 @@ class Package:
         """
         pack = cls(recovery_json)
         pack.file = original_path
+        pack.recoveries.add(recovery_json)  # deleted once the package is saved
         meta = recovery_json.with_name(f"{recovery_json.stem}.meta.json")
         if meta.exists():
-            pack.dropped = [
-                DroppedObject(**d)
-                for d in json.loads(meta.read_text(encoding="utf-8")).get("dropped", [])
-            ]
+            metaData = json.loads(meta.read_text(encoding="utf-8"))
+            pack.dropped = [DroppedObject(**d) for d in metaData.get("dropped", [])]
+            pack.droppedFrom = Path(metaData.get("dropped_from", pack.file))
         if pack.file.suffix.lower() == ".aasx":
             if pack.file.exists():
                 # Its files, metadata and thumbnail; tolerant: it may be the broken file

@@ -308,6 +308,7 @@ class ItemPane(QWidget):
         for row in rows:
             index = model.index(row, 0, index)
         if index.isValid() and index.data(OBJECT_ROLE) is self.packItemObj:
+            self.packItem = QPersistentModelIndex(index)  # unapplied JSON applies here
             self._openItem(index)
         else:
             self.openEmptyItem()
@@ -353,19 +354,33 @@ class ItemPane(QWidget):
         self.viewTabs.setCurrentWidget(self.jsonPage)
         self.jsonView.goToPath(path)
 
-    def _resolveUnappliedJson(self) -> None:
-        """Leaving an object with unapplied JSON: apply it or drop it."""
+    def _resolveUnappliedJson(self, quitting: bool = False) -> bool:
+        """Leaving an object with unapplied JSON: apply it or drop it.
+
+        quitting: Cancel is offered, a discard is left for the window to drop.
+        False if cancelled.
+        """
         if not self.jsonView.isDirty() or self.jsonView.obj is None:
-            return
+            return True
+        if not self.packItem.isValid() or _beingRemoved(QModelIndex(self.packItem)):
+            # The object is gone: nothing to apply the JSON to
+            self.jsonView.revert()
+            return True
+        buttons = QMessageBox.StandardButton.Apply | QMessageBox.StandardButton.Discard
+        if quitting:
+            buttons |= QMessageBox.StandardButton.Cancel
         answer = QMessageBox.question(
             self, "Unapplied JSON changes",
             f"Apply the JSON changes to {self.packItem.data(NAME_ROLE)}?",
-            QMessageBox.StandardButton.Apply | QMessageBox.StandardButton.Discard,
-            QMessageBox.StandardButton.Apply)
+            buttons, QMessageBox.StandardButton.Apply)
+        if answer == QMessageBox.StandardButton.Cancel:
+            return False
         if answer == QMessageBox.StandardButton.Apply and not self.jsonView.apply():
             QMessageBox.warning(self, "JSON changes dropped",
                                 self.jsonView.errorLabel.text())
-        self.jsonView.revert()
+        if not quitting:
+            self.jsonView.revert()
+        return True
 
     def _applyJson(self, obj: object) -> None:
         index = QModelIndex(self.packItem)
@@ -583,6 +598,14 @@ class ItemPane(QWidget):
         paneLayout = QVBoxLayout(self)
         paneLayout.setContentsMargins(0, 0, 0, 0)
         paneLayout.addWidget(self.paneStack)
+
+
+def _beingRemoved(index: QModelIndex) -> bool:
+    """Deleting the object moves the tree's current row while its row still exists."""
+    model = index.model()
+    if isinstance(model, QAbstractProxyModel):
+        index, model = model.mapToSource(index), model.sourceModel()
+    return model.beingRemoved(index)
 
 
 def _refreshing(model: QAbstractItemModel) -> bool:

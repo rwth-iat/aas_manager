@@ -16,6 +16,7 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
+from pathlib import Path
 from typing import Optional, List, Any
 
 from PyQt6.QtCore import (
@@ -102,9 +103,21 @@ from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import isIterable, checkType, isoftype
 
 EMPTY_VIEW_MSG = "There are no elements in this view"
-# Exceptions of broken AAS rules (duplicate ids, constraints), not of bugs
-USER_ERRORS = ("AASConstraintViolation", "KeyError", "ValueError")
+BASYX_RULE_ERRORS = ("KeyError", "ValueError")  # duplicate ids, bad values...
 EMPTY_VIEW_ICON = None
+
+def isUserError(message: str) -> bool:
+    """The traceback message is of a broken AAS rule, not of a bug to report."""
+    lines = message.strip().splitlines()
+    error = lines[-1].split(":")[0] if lines else ""
+    if error.endswith("AASConstraintViolation"):
+        return True
+    # KeyError and ValueError only where basyx checks its rules, not from a bug here
+    raisedIn = next((line for line in reversed(lines)
+                     if line.lstrip().startswith("File ")), "")
+    return error in BASYX_RULE_ERRORS and "basyx" in Path(
+        raisedIn.split('"')[1] if '"' in raisedIn else "").parts
+
 
 class HeaderView(QHeaderView):
     def __init__(self, orientation, parent: Optional[QWidget] = ...) -> None:
@@ -974,8 +987,7 @@ class TreeView(BasicTreeView):
         """Check dataChanged signal if data change failed and show Error dialog if failed"""
         if DATA_CHANGE_FAILED_ROLE in roles:
             message = self.model().data(topLeft, DATA_CHANGE_FAILED_ROLE)
-            lastLine = message.strip().splitlines()[-1] if message.strip() else ""
-            if lastLine.split(":")[0].endswith(USER_ERRORS):
+            if isUserError(message):
                 # A rule of AAS was broken (e.g. a duplicate id): not a bug to report
                 text, _, details = message.partition("\n\n")
                 box = QMessageBox(

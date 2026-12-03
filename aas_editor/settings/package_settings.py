@@ -31,6 +31,8 @@ CLASSES_INFO[Package] = {
         "sortKeysInJson",
         "allSubmodelRefsToAas",
         "dropped",
+        "droppedFrom",
+        "recoveries",
         "coreProperties",
         "thumbnail",
         "onChanged",

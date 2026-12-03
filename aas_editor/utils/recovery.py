@@ -8,19 +8,19 @@ from PyQt6.QtCore import QLockFile
 WRITER_LOCK_SUFFIX = ".writer.lock"
 
 
-def writer_lock(recovery_dir: Path, writer: str) -> QLockFile:
+def writerLock(recovery_dir: Path, writer: str) -> QLockFile:
     """The lock a running instance holds while it writes recovery files."""
     lock = QLockFile((recovery_dir / f"{writer}{WRITER_LOCK_SUFFIX}").as_posix())
     lock.setStaleLockTime(0)  # stale only if its process is gone
     return lock
 
 
-def live_writers(recovery_dir: Path) -> set:
+def liveWriters(recovery_dir: Path) -> set:
     """Instances still running; locks of gone ones are removed."""
     live = set()
     for lock_file in recovery_dir.glob(f"*{WRITER_LOCK_SUFFIX}"):
         writer = lock_file.name.removesuffix(WRITER_LOCK_SUFFIX)
-        lock = writer_lock(recovery_dir, writer)
+        lock = writerLock(recovery_dir, writer)
         if lock.tryLock(0):
             lock.unlock()  # its instance is gone: removes the file
         else:
@@ -28,10 +28,10 @@ def live_writers(recovery_dir: Path) -> set:
     return live
 
 
-def find_recovery_files(recovery_dir: Path, skip_writers: Collection[str] = ()) -> dict:
+def find_recovery_files(recovery_dir: Path, skipWriters: Collection[str] = ()) -> dict:
     """Return {original_path: recovery_path} for all valid recovery entries.
 
-    skip_writers: instances still running; their entries are in use, not left over.
+    skipWriters: instances still running; their entries are in use, not left over.
     """
     result = {}
     if not recovery_dir.exists():
@@ -40,7 +40,7 @@ def find_recovery_files(recovery_dir: Path, skip_writers: Collection[str] = ()) 
         try:
             with open(meta_file, encoding="utf-8") as f:
                 meta = json.load(f)
-            if meta.get("writer") in skip_writers:
+            if meta.get("writer") in skipWriters:
                 continue
             # resolve() so the key matches the resolved open-file paths restore
             # compares against; an unresolved symlink/'..' would miss the match.
@@ -63,17 +63,17 @@ def delete_recovery_file(recovery_path: Path) -> None:
 
 
 def cleanup_recovery_dir(recovery_dir: Path, keep: Iterable[Path] = (),
-                         skip_writers: Collection[str] = ()) -> None:
+                         skipWriters: Collection[str] = ()) -> None:
     """Delete all files in the recovery dir except `keep` (and their .meta.json).
 
     `keep` holds recovery files of just-restored, not-yet-saved packages; the rest
     (declined, orphaned, leftover .tmp) are swept so the dir does not grow unbounded.
-    Entries of skip_writers, instances still running, are kept too.
+    Entries of skipWriters, instances still running, are kept too.
     """
     if not recovery_dir.exists():
         return
     inUse = set(find_recovery_files(recovery_dir).values()) - \
-        set(find_recovery_files(recovery_dir, skip_writers).values())
+        set(find_recovery_files(recovery_dir, skipWriters).values())
     keep_names = set()
     for rec in [*keep, *inUse]:
         keep_names.add(rec.name)

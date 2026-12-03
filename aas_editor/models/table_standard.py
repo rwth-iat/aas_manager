@@ -188,6 +188,7 @@ def insertAt(
 
 class StandardTable(QAbstractItemModel):
     currFont = QFont(DEFAULT_FONT)
+    removing: Optional[tuple] = None  # (parent, first, last) while rows are removed
 
     def __init__(self, columns=("Item",), rootItem: StandardItem = None):
         super(StandardTable, self).__init__()
@@ -361,6 +362,17 @@ class StandardTable(QAbstractItemModel):
         self.beginInsertRows(parent, row, row + count - 1)
         self.endInsertRows()
         return True
+
+    def beingRemoved(self, index: QModelIndex) -> bool:
+        """True if index or one of its parents is in the rows being removed."""
+        if self.removing is None:
+            return False
+        parent, first, last = self.removing
+        while index.isValid():
+            if index.parent() == parent and first <= index.row() <= last:
+                return True
+            index = index.parent()
+        return False
 
     def update(self, index: QModelIndex):
         """Update item: remove all children rows, then add updated rows"""
@@ -597,12 +609,17 @@ class StandardTable(QAbstractItemModel):
     def removeRows(self, row: int, count: int, parent: QModelIndex = ...) -> bool:
         parentItem = self.objByIndex(parent)
 
-        self.beginRemoveRows(parent, row, row+count-1)
-        for n in range(count):
-            child = parentItem.children()[row]
-            child.setParent(None)
-            # child.deleteLater()
-        self.endRemoveRows()
+        # Views reacting to the removal must not take these rows as still there
+        self.removing = (parent, row, row + count - 1)
+        try:
+            self.beginRemoveRows(parent, row, row+count-1)
+            for n in range(count):
+                child = parentItem.children()[row]
+                child.setParent(None)
+                # child.deleteLater()
+            self.endRemoveRows()
+        finally:
+            self.removing = None
         return True
 
     def clearRows(self, row: int, count: int,

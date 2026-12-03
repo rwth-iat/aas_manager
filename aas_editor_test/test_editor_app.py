@@ -81,6 +81,46 @@ class TestClose:
         assert opened.close()
         assert [title for title, _ in asked] == ["Unapplied JSON changes"]
 
+    def editJson(self, opened) -> object:
+        pane = opened.itemPane
+        opened.mainTreeView.setCurrentIndex(firstItem(opened))
+        pane.viewTabs.setCurrentWidget(pane.jsonPage)
+        jsonView = pane.jsonView
+        jsonView.editor.setText(jsonView.editor.text().replace("{", "{ ", 1))
+        assert jsonView.isDirty()
+        return jsonView
+
+    def test_cancelled_quit_keeps_unapplied_json(self, opened, monkeypatch) -> None:
+        jsonView = self.editJson(opened)
+        opened.setWindowModified(True)
+        next(iter(opened.packTreeModel.openedPacks())).changed = True
+        self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Discard,
+            "Window Close": QMessageBox.StandardButton.Cancel})
+        assert not opened.close()
+        assert jsonView.isDirty()
+
+    def test_cancel_at_unapplied_json_keeps_window(self, opened, monkeypatch) -> None:
+        jsonView = self.editJson(opened)
+        asked = self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Cancel})
+        assert not opened.close()
+        assert jsonView.isDirty() and len(asked) == 1
+
+
+def test_removed_object_drops_unapplied_json(opened, monkeypatch) -> None:
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+
+    jsonView = TestClose().editJson(opened)
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[1])
+                        or QMessageBox.StandardButton.Apply)
+    tree = opened.mainTreeView
+    source = tree.model().mapToSource(firstItem(opened))
+    assert source.model().setData(source, NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert asked == []  # nothing left to apply it to
+    assert not jsonView.isDirty()
+
     def test_save_is_default_when_quitting_with_changes(self, opened,
                                                         monkeypatch) -> None:
         opened.setWindowModified(True)

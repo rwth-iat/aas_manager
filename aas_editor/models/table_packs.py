@@ -75,9 +75,12 @@ class PacksTable(StandardTable):
         ):  # shells, submodels... of a file
             if index.column() == 0:
                 pack = index.data(PACKAGE_ROLE)
-                count = {SHELLS: pack.numOfShells, SUBMODELS: pack.numOfSubmodels,
-                         CONCEPT_DESCRIPTIONS: pack.numOfConceptDescriptions,
-                         FILESTORE: len(pack.fileStore)}[index.data(NAME_ROLE)]
+                # Only the shown group: each count walks the whole store
+                count = {SHELLS: lambda: pack.numOfShells,
+                         SUBMODELS: lambda: pack.numOfSubmodels,
+                         CONCEPT_DESCRIPTIONS: lambda: pack.numOfConceptDescriptions,
+                         FILESTORE: lambda: len(pack.fileStore),
+                         }[index.data(NAME_ROLE)]()
                 return f"{GROUP_LABELS[index.data(NAME_ROLE)]} ({count})"
             if index.data(COLUMN_NAME_ROLE) == TYPE_COLUMN_NAME:
                 return "Group"

@@ -134,3 +134,24 @@ class TestOpenAndSave:
         view.droppedObjectsSaved.connect(cleared.append)
         assert view.savePack(pack, str(tmp_path / "copy.json"))
         assert cleared == [str(brokenJson.absolute())]
+
+    def test_saving_back_over_the_original_still_warns(
+            self, qapp, brokenJson, tmp_path, monkeypatch) -> None:
+        view, pack = self.openTolerantly(qapp, brokenJson)
+        assert view.savePack(pack, str(tmp_path / "copy.json"))
+        assert view.savePack(pack)  # over the copy: nothing of it is lost
+        before = brokenJson.read_text()
+        asked = self.answer(monkeypatch, QMessageBox.StandardButton.Cancel)
+        assert not view.savePack(pack, str(brokenJson))
+        assert "broken" in asked[0] and "lost" in asked[0]
+        assert brokenJson.read_text() == before
+
+    def test_symlink_to_the_original_warns(
+            self, qapp, brokenJson, tmp_path, monkeypatch) -> None:
+        view, pack = self.openTolerantly(qapp, brokenJson)
+        link = tmp_path / "link.json"
+        link.symlink_to(brokenJson)
+        assert view.savePack(pack, str(tmp_path / "copy.json"))
+        asked = self.answer(monkeypatch, QMessageBox.StandardButton.Cancel)
+        assert not view.savePack(pack, str(link))
+        assert asked

@@ -75,7 +75,7 @@ class TestWriteRecovery:
     def test_delete_recovery_removes_all(self, qapp: object, json_file: Path, tmp_path: Path) -> None:
         pkg = Package(json_file)
         rec = pkg.write_recovery(tmp_path)
-        pkg.delete_recovery(tmp_path)
+        pkg.delete_recovery()
         assert not rec.exists()
         assert not (tmp_path / f"{rec.stem}.meta.json").exists()
 
@@ -83,8 +83,26 @@ class TestWriteRecovery:
         pkg = Package(json_file)
         rec = pkg.write_recovery(tmp_path)
         pkg.file = tmp_path / "saved_as.json"  # Save-As moved the current path
-        pkg.delete_recovery(tmp_path, for_file=json_file)
+        pkg.delete_recovery()
         assert not rec.exists()
+
+    def test_instances_on_one_file_keep_own_recovery(
+            self, qapp: object, json_file: Path, tmp_path: Path) -> None:
+        crashed, running = Package(json_file), Package(json_file)
+        crashedRec = crashed.write_recovery(tmp_path, writer="crashed")
+        running.write_recovery(tmp_path, writer="running")
+        running.delete_recovery()  # saved or discarded by the running one
+        assert crashedRec.exists()
+        assert find_recovery_files(tmp_path, skipWriters={"running"}) == {
+            json_file.resolve(): crashedRec}
+
+    def test_restored_recovery_is_deleted_on_save(
+            self, qapp: object, json_file: Path, tmp_path: Path) -> None:
+        rec = Package(json_file).write_recovery(tmp_path, writer="crashed")
+        restored = Package.restore_from_recovery(rec, json_file)
+        restored.write_recovery(tmp_path, writer="next")
+        restored.delete_recovery()
+        assert not list(tmp_path.iterdir())
 
 
 # ---------------------------------------------------------------------------
@@ -287,6 +305,20 @@ def test_restore_keeps_what_tolerant_opening_dropped(
     rec = pack.write_recovery(tmp_path / "rec")
     restored = Package.restore_from_recovery(rec, broken)
     assert restored.dropped == pack.dropped
+    assert restored.droppedFrom == broken.absolute()
+
+
+def test_restore_after_save_as_keeps_where_drops_are(
+    qapp, json_file: Path, tmp_path: Path
+) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text(json_file.read_text().replace('"valueType": "xs:string"',
+                                                    '"valueType": "xs:strin"', 1))
+    pack = Package(broken, failsafe=True)
+    pack.write(tmp_path / "copy.json")  # Save As
+    rec = pack.write_recovery(tmp_path / "rec")
+    restored = Package.restore_from_recovery(rec, tmp_path / "copy.json")
+    assert restored.droppedFrom == broken.absolute()
 
 
 def test_recovery_of_unlisted_file_is_offered(
@@ -324,14 +356,14 @@ def test_recovery_of_unlisted_file_is_offered(
 def test_live_writers(qapp, tmp_path: Path) -> None:
     import socket
 
-    from aas_editor.utils.recovery import live_writers, writer_lock
+    from aas_editor.utils.recovery import liveWriters, writerLock
 
-    running = writer_lock(tmp_path, "running")
+    running = writerLock(tmp_path, "running")
     assert running.tryLock(0)
     gone = tmp_path / "gone.writer.lock"  # left by a crash: its process is gone
     gone.write_text(f"999999\nAAS Manager\n{socket.gethostname()}\n")
     try:
-        assert live_writers(tmp_path) == {"running"}
+        assert liveWriters(tmp_path) == {"running"}
         assert not gone.exists()
     finally:
         running.unlock()

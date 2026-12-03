@@ -856,7 +856,10 @@ class PackTreeView(TreeView):
                 f"{target.name}",
             )
             return False
-        if pack.dropped and overwrites:
+        # Also after a Save As: the original still holds the dropped objects
+        losesDropped = bool(pack.dropped) \
+            and target.resolve() == pack.droppedFrom.resolve()
+        if losesDropped:
             answer = self._askSaveWithoutDropped(pack)
             if answer == QMessageBox.StandardButton.Yes:
                 return self.savePackAsWithDialog(pack=pack)
@@ -878,10 +881,11 @@ class PackTreeView(TreeView):
             QMessageBox.warning(self, "Not saved", f"Could not save {target.name}: {e}")
             return False
         if pack.dropped:  # the original is overwritten or no longer open
-            pack.dropped = []
             self.droppedObjectsSaved.emit(originalFile.absolute().as_posix())
+        if losesDropped:
+            pack.dropped = []
         pack.changed = False
-        pack.delete_recovery(RECOVERY_DIR, for_file=originalFile)
+        pack.delete_recovery()
         self.updateRecentFiles(pack.file.absolute().as_posix())
         self.updateWindowModified()
         return True
@@ -892,8 +896,8 @@ class PackTreeView(TreeView):
         buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Save \
             | QMessageBox.StandardButton.Cancel
         box = QMessageBox(QMessageBox.Icon.Warning, "Objects would be lost",
-                          f"{objects} of {pack.file.name} could not be read when "
-                          f"opening it tolerantly and would be lost when saving over "
+                          f"{objects} of {pack.droppedFrom.name} could not be read "
+                          f"when opening it tolerantly and would be lost when saving over "
                           f"the file.", buttons, self)
         box.setInformativeText("Save as a copy to keep the original file, or save "
                                "anyway.")
@@ -966,7 +970,7 @@ class PackTreeView(TreeView):
                     elif res == QMessageBox.StandardButton.Discard:
                         # Discarding: drop the recovery file so it is not offered for
                         # restore next launch. (A failed Save keeps it, as a safety net.)
-                        pack.delete_recovery(RECOVERY_DIR)
+                        pack.delete_recovery()
                 self.closeFile(packItem)
             except AttributeError as e:
                 QMessageBox.critical(self, "Error", f"No chosen package to close: {e}")
@@ -990,7 +994,7 @@ class PackTreeView(TreeView):
             if answer != QMessageBox.StandardButton.Discard:
                 return
         packItem, = self.model().match(QModelIndex(), OBJECT_ROLE, pack, hits=1)
-        pack.delete_recovery(RECOVERY_DIR)
+        pack.delete_recovery()
         self.closeFile(packItem)
         # As it was opened (tolerantly or not); closing dropped its undo steps
         self.openPack(str(pack.file), failsafe=bool(pack.dropped))
@@ -1016,7 +1020,7 @@ class PackTreeView(TreeView):
                 # so they are not offered for restore on next launch.
                 for pack in self.model().data(QModelIndex(), OPENED_PACKS_ROLE):
                     if pack.changed:
-                        pack.delete_recovery(RECOVERY_DIR)
+                        pack.delete_recovery()
         self.closeAllFiles()
 
     def closeAllFiles(self):
