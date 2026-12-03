@@ -166,6 +166,18 @@ class TestFindRecoveryFiles:
             assert find_recovery_files(rec_dir) == {}
         assert "recovery meta" in caplog.text
 
+    def test_newest_entry_of_a_file_wins(self, tmp_path: Path) -> None:
+        """Two crashes before a save leave two writers' entries of one file."""
+        import os
+
+        original = tmp_path / "model.json"
+        for newer, older in (("a1", "b2"), ("b2", "a1")):
+            rec_dir = tmp_path / f"rec-{newer}"
+            old, _ = _write_entry(rec_dir, older, original)
+            new, _ = _write_entry(rec_dir, newer, original)
+            os.utime(old, (1, 1))
+            assert find_recovery_files(rec_dir) == {original.resolve(): new}
+
     def test_key_is_resolved(self, tmp_path: Path) -> None:
         sub = tmp_path / "sub"
         sub.mkdir()

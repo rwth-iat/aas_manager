@@ -39,8 +39,10 @@ SetDataItem = namedtuple("SetDataItem", ("index", "value", "role"))
 # ADD_ITEM_ROLE value of a delete's undo: re-add obj at its old row
 Reinsert = namedtuple("Reinsert", ("obj", "row"))
 # item: what undoes the change in model; pack: the file it changed;
+# top: its top-level row, which moves when rows above it go (a file closed);
 # path: rows from the top to item.index, and its column
-HistoryEntry = namedtuple("HistoryEntry", ("model", "item", "pack", "path", "column"))
+HistoryEntry = namedtuple("HistoryEntry",
+                          ("model", "item", "pack", "top", "path", "column"))
 Step = List[HistoryEntry]
 
 
@@ -63,12 +65,12 @@ class History(QObject):
     def record(self, model: "StandardTable", item: SetDataItem) -> None:
         index = QModelIndex(item.index)
         path = []
-        parent = index
+        top = parent = index
         while parent.isValid():
             path.insert(0, parent.row())
-            parent = parent.parent()
-        entry = HistoryEntry(model, item, model.data(index, PACKAGE_ROLE), path,
-                             index.column())
+            top, parent = parent, parent.parent()
+        entry = HistoryEntry(model, item, model.data(index, PACKAGE_ROLE),
+                             QPersistentModelIndex(top), path, index.column())
         if self._step is not None:
             self._step.append(entry)
             return
@@ -134,9 +136,12 @@ class History(QObject):
         """
         if entry.item.index.isValid():
             return QModelIndex(entry.item.index)
+        rows = list(entry.path)
+        if rows and entry.top.isValid():
+            rows[0] = entry.top.row()
         index = QModelIndex()
-        for depth, row in enumerate(entry.path, start=1):
-            column = entry.column if depth == len(entry.path) else 0
+        for depth, row in enumerate(rows, start=1):
+            column = entry.column if depth == len(rows) else 0
             index = entry.model.index(row, column, index)
         return index
 
@@ -491,7 +496,7 @@ class StandardTable(QAbstractItemModel):
         if isinstance(index, QPersistentModelIndex):
             index = QModelIndex(index)
         if not index.isValid() and role not in (Qt.ItemDataRole.FontRole, ADD_ITEM_ROLE, UNDO_ROLE, REDO_ROLE):
-            return QVariant()
+            return False  # not QVariant(): it is true, undo would count it as done
         elif role == Qt.ItemDataRole.FontRole:
             if isinstance(value, QFont):
                 font = QFont(value)

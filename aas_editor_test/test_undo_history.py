@@ -147,3 +147,64 @@ def test_undo_after_rows_were_rebuilt(pane, pack, monkeypatch) -> None:  # noqa:
     assert restored is o["phone"]
     tree.redoAct.trigger()
     assert o["submodel"].get_referable("Info").get_referable("Phone").value == "edited"
+
+
+def test_undo_after_rebuild_and_closing_a_file_above(
+        qapp, pack, monkeypatch) -> None:  # noqa: F811
+    """Closing a file above moves the rows the older step was recorded at."""
+    import copy
+
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.package import Package
+    from aas_editor_test.test_performance import newPackTreeView
+
+    def fail(*args, **kwargs):
+        raise AssertionError(args)
+    monkeypatch.setattr(QMessageBox, "exec", fail)
+    monkeypatch.setattr(QMessageBox, "warning", fail)
+    tree = newPackTreeView()
+    above = Package()
+    above.objStore.add(model.Submodel("urn:example:above", id_short="Above"))
+    tree.add_pack_to_tree(above)
+    tree.add_pack_to_tree(pack)
+    o = objectsOf(pack)
+    tree.expandAll()
+    phone = tree.indexOfObjects((pack, o["submodel"], o["info"], o["phone"]))
+    edited = model.Property("Phone", model.datatypes.String, "edited")
+    assert tree._setItemData(phone, edited, Qt.ItemDataRole.EditRole)
+    info = tree.indexOfObjects((pack, o["submodel"], o["info"]))
+    newInfo = copy.deepcopy(o["info"])
+    newInfo.parent = None
+    assert tree._setItemData(info, newInfo, Qt.ItemDataRole.EditRole)
+    tree.closeFile(tree.model().index(0, 0))
+    tree.undoAct.trigger()
+    tree.undoAct.trigger()
+    [restored] = o["submodel"].get_referable("Info").value
+    assert restored is o["phone"]
+
+
+def test_undo_that_changes_nothing_tells_the_user(
+        qapp, pack, monkeypatch) -> None:  # noqa: F811
+    from PyQt6.QtCore import QPersistentModelIndex
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models.table_standard import SetDataItem, history
+    from aas_editor_test.test_performance import newPackTreeView
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(a))
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    o = objectsOf(pack)
+    tree.expandAll()
+    email = tree.model().mapToSource(
+        tree.indexOfObjects((pack, o["submodel"], o["email"])))
+    history.record(tree.sourceModel(), SetDataItem(
+        QPersistentModelIndex(email), "x", Qt.ItemDataRole.EditRole))
+    submodel = email.parent()
+    tree.sourceModel().removeRows(0, 2, submodel)  # its row cannot be found now
+    tree.undoAct.trigger()
+    assert len(warnings) == 1
+    assert not history.undoSteps and not history.redoSteps

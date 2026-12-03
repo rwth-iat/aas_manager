@@ -178,7 +178,11 @@ def _replacePart(file: Path, part: str, data: bytes) -> None:
         entries = [(info, data if info.filename == part else package.read(info))
                    for info in package.infolist()]
     written = file.with_name(f"{file.name}.tmp")
-    with zipfile.ZipFile(written, "w") as package:
-        for info, content in entries:
-            package.writestr(info, content)
-    written.replace(file)
+    try:
+        with zipfile.ZipFile(written, "w") as package:
+            for info, content in entries:
+                package.writestr(info, content)
+        written.replace(file)
+    except Exception:
+        written.unlink(missing_ok=True)
+        raise

@@ -718,12 +718,18 @@ class TreeView(BasicTreeView):
             logging.debug("zoom pressed with no model")
 
     def onUndo(self):
-        if history.undo():
-            self.setWindowModified(True)
+        self._showReplayed(history.undo(), "undone")
 
     def onRedo(self):
-        if history.redo():
+        self._showReplayed(history.redo(), "redone")
+
+    def _showReplayed(self, done: bool, verb: str) -> None:
+        if done:
             self.setWindowModified(True)
+        else:  # the step is gone: kept, it would block all older steps
+            QMessageBox.warning(self, "Not changed",
+                                f"The change could not be {verb}, its rows were not "
+                                f"found. It was removed from the history.")
 
     def onUpdate(self):
         index = self.currentIndex()

@@ -217,6 +217,18 @@ class TestRepairXmlInAasx:
             HANDOVER.read_bytes()
 
 
+def test_failed_part_replace_leaves_no_temp_file(handover, monkeypatch) -> None:
+    from aas_editor.widgets.repair_view import _replacePart
+
+    def full(*args, **kwargs):
+        raise OSError("No space left on device")
+    monkeypatch.setattr(zipfile.ZipFile, "writestr", full)
+    with pytest.raises(OSError):
+        _replacePart(handover, HANDOVER_PART, b"<environment/>")
+    assert not handover.with_name(f"{handover.name}.tmp").exists()
+    assert handover.read_bytes() == HANDOVER.read_bytes()
+
+
 def test_repair_xml_file(repair, tmp_path) -> None:
     with zipfile.ZipFile(HANDOVER) as package:
         xml = tmp_path / "env.xml"

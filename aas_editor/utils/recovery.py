@@ -46,7 +46,11 @@ def find_recovery_files(recovery_dir: Path, skipWriters: Collection[str] = ()) -
             # compares against; an unresolved symlink/'..' would miss the match.
             original = Path(meta["original_path"]).resolve()
             recovery = recovery_dir / meta["recovery_filename"]
-            if recovery.exists():
+            # Two crashes before a save leave two entries of the file: newest wins
+            if recovery.exists() and (
+                original not in result
+                or recovery.stat().st_mtime > result[original].stat().st_mtime
+            ):
                 result[original] = recovery
         except Exception:
             # Corrupt/unreadable meta: skip it, but log so a user who lost
