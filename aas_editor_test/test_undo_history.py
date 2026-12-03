@@ -89,3 +89,28 @@ def test_undo_marks_file_changed(pane, pack) -> None:  # noqa: F811
     pack.changed = False  # saved
     pane.keep.undoAct.trigger()
     assert pack.changed
+
+
+def test_undo_in_left_item_with_rows(pane, pack, monkeypatch) -> None:  # noqa: F811
+    """The dropped model rebuilds rows: the pane's view must not take them."""
+    import sys
+
+    from basyx.aas import model
+
+    from aas_editor.settings.app_settings import NAME_ROLE, VALUE_COLUMN
+
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *e: errors.append(e[1]))
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    view.expandAll()
+    rows = (view.model().index(row, VALUE_COLUMN) for row in range(view.model().rowCount()))
+    semanticId = next(i for i in rows if i.data(NAME_ROLE) == "semantic_id")
+    new = model.ExternalReference((model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),))
+    assert view._setItemData(semanticId, new, Qt.ItemDataRole.EditRole)
+    pane.openItem(emailIndex(pane, pack))
+    view.expandAll()
+    view.undoAct.trigger()
+    view.redoAct.trigger()
+    assert not errors
+    assert objectsOf(pack)["phone"].semantic_id is new

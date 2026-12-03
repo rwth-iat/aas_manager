@@ -543,9 +543,15 @@ class TreeView(BasicTreeView):
         self.selectionModel().currentChanged.connect(self.onCurrentChanged)
         self.setCurrentIndex(self.rootIndex())
         self.model().dataChanged.connect(self.onDataChanged)
+        # The undo history keeps an old model alive: its rows are not this view's
+        old = getattr(self, "_rowsSource", None)
+        if old is not None:
+            old.rowsInserted.disconnect(self.onRowsInserted)
+            old.rowsRemoved.disconnect(self.onRowsRemoved)
+        self._rowsSource = self.sourceModel()
         # Source, not proxy: filtering hides rows but must not move the selection
-        self.sourceModel().rowsInserted.connect(self.onRowsInserted)
-        self.sourceModel().rowsRemoved.connect(self.onRowsRemoved)
+        self._rowsSource.rowsInserted.connect(self.onRowsInserted)
+        self._rowsSource.rowsRemoved.connect(self.onRowsRemoved)
         self.header().updateMenu()
 
     def onCurrentChanged(self, current: QModelIndex, previous: QModelIndex):
