@@ -1,0 +1,170 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+
+import pytest
+from PyQt6.QtWidgets import QLabel
+
+from aas_editor_test.test_deep_search import objectsOf, pack  # noqa: F401  fixture
+
+
+@pytest.fixture
+def views(qapp):
+    """Registry with test views only; restored afterwards."""
+    from aas_editor import views
+
+    saved = list(views.SPECIFIC_VIEWS)
+    views.SPECIFIC_VIEWS.clear()
+    yield views
+    views.SPECIFIC_VIEWS[:] = saved
+
+
+def makeView(name: str, score: int, cls):
+    from aas_editor.views import ItemView
+
+    class TestView(ItemView):
+        shown = []
+
+        @staticmethod
+        def match(obj) -> int:
+            return score if isinstance(obj, cls) else 0
+
+        def createWidget(self, parent):
+            return QLabel(name, parent)
+
+        def showItem(self, index) -> None:
+            TestView.shown.append(index)
+
+    TestView.name = name
+    return TestView
+
+
+def test_specific_views_sorted_by_match(views) -> None:
+    from basyx.aas import model
+
+    generic = views.registerView(makeView("Generic", 10, model.Property))
+    special = views.registerView(makeView("Special", 100, model.Property))
+    views.registerView(makeView("Other", 50, model.Submodel))
+    prop = model.Property("P", model.datatypes.String)
+    assert views.specificViews(prop) == [special, generic]
+    assert views.specificViews(object()) == []
+
+
+@pytest.fixture
+def pane(qapp, pack):  # noqa: F811
+    from aas_editor.widgets.tab import ItemPane
+    from aas_editor_test.test_performance import newPackTreeView
+
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    pane = ItemPane()
+    pane.keep = tree
+    pane.show()
+    return pane
+
+
+def indexOf(pane, objects):
+    return pane.keep.indexOfObjects(objects)
+
+
+def phoneIndex(pane, pack):  # noqa: F811
+    o = objectsOf(pack)
+    return indexOf(pane, (pack, o["submodel"], o["info"], o["phone"]))
+
+
+def emailIndex(pane, pack):  # noqa: F811
+    o = objectsOf(pack)
+    return indexOf(pane, (pack, o["submodel"], o["email"]))
+
+
+def test_view_tabs_detail_and_disabled_specific(
+        views, pane, pack) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    tabs = pane.viewTabs
+    assert [tabs.tabText(i) for i in range(tabs.count())] == \
+        ["Detail", "JSON", "Specific"]
+    assert tabs.currentWidget() is pane.detailPage
+    assert not tabs.isTabEnabled(tabs.indexOf(pane.specificPage))
+
+
+def test_specific_view_shows_matching_object(views, pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    view = views.registerView(makeView("PropView", 10, model.Property))
+    pane.openItem(phoneIndex(pane, pack))
+    tabs = pane.viewTabs
+    assert tabs.isTabEnabled(tabs.indexOf(pane.specificPage))
+    tabs.setCurrentWidget(pane.specificPage)
+    assert pane.specificView().__class__ is view
+    assert view.shown[-1] == phoneIndex(pane, pack)
+
+
+def test_chosen_specific_tab_survives_objects_without_view(views, pane,
+                                                           pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    views.registerView(makeView("PropView", 10, model.Property))
+    o = objectsOf(pack)
+    pane.openItem(phoneIndex(pane, pack))
+    pane.viewTabs.setCurrentWidget(pane.specificPage)
+    pane.openItem(indexOf(pane, (pack, o["submodel"])))  # no specific view
+    assert pane.viewTabs.currentWidget() is pane.detailPage
+    pane.openItem(emailIndex(pane, pack))  # Property again
+    assert pane.viewTabs.currentWidget() is pane.specificPage
+
+
+def test_several_matches_offer_choice(views, pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    views.registerView(makeView("Generic", 10, model.Property))
+    special = views.registerView(makeView("Special", 100, model.Property))
+    pane.openItem(phoneIndex(pane, pack))
+    pane.viewTabs.setCurrentWidget(pane.specificPage)
+    combo = pane.specificChoice
+    assert not combo.isHidden()
+    assert [combo.itemText(i) for i in range(combo.count())] == ["Special", "Generic"]
+    assert pane.specificView().__class__ is special
+    combo.setCurrentIndex(1)
+    assert pane.specificView().name == "Generic"
+
+
+def test_one_match_hides_choice(views, pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    views.registerView(makeView("PropView", 10, model.Property))
+    pane.openItem(phoneIndex(pane, pack))
+    assert pane.specificChoice.isHidden()
+
+
+def test_back_and_forward(pane, pack) -> None:  # noqa: F811
+    phone, email = phoneIndex(pane, pack), emailIndex(pane, pack)
+    pane.openItem(phone)
+    pane.openItem(email)
+    pane.backAct.trigger()
+    assert pane.packItem == phone
+    pane.forwardAct.trigger()
+    assert pane.packItem == email
+
+
+def test_removed_object_empties_pane(pane, pack) -> None:  # noqa: F811
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+
+    email = emailIndex(pane, pack)
+    pane.openItem(email)
+    model = pane.keep.sourceModel()
+    sourceIndex = pane.keep.model().mapToSource(email)
+    assert model.setData(sourceIndex, NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert not pane.packItem.isValid()
+    assert pane.pathBar.segments == []  # the pane shows nothing, not a stale object
+
+
+def test_rebuilt_row_stays_shown(pane, pack) -> None:  # noqa: F811
+    """An edit of an ancestor rebuilds the rows below it: the object is still there."""
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    o = objectsOf(pack)
+    pane.openItem(phoneIndex(pane, pack))
+    info = indexOf(pane, (pack, o["submodel"], o["info"]))
+    pane.keep.sourceModel().update(pane.keep.model().mapToSource(info))
+    assert pane.packItem.isValid()
+    assert pane.packItem.data(OBJECT_ROLE) is o["phone"]
+    assert pane.pathBar.segments

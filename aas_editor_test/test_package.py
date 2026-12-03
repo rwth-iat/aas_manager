@@ -1,3 +1,5 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import io
 from pathlib import Path
 
@@ -140,6 +142,134 @@ class TestPackageWrite:
         assert out_file.read_bytes() == before
         assert not out_file.with_name("out.xml.tmp").exists()
 
+    def test_aasx_with_missing_embedded_file_is_refused(self, qapp: object,
+                                                         tmp_path: Path) -> None:
+        from basyx.aas.model import File
+
+        pkg = Package()
+        pkg.add(Submodel("urn:sm1", submodel_element=[
+            File("doc", "application/pdf", value="/aasx/files/missing.pdf"),
+            File("web", "text/html", value="https://example.com/x.html")]))
+        with pytest.raises(ValueError, match="/aasx/files/missing.pdf"):
+            pkg.write(tmp_path / "out.aasx")
+        assert not (tmp_path / "out.aasx").exists()
+
+    def test_failed_save_as_keeps_path(self, qapp: object, tmp_path: Path) -> None:
+        pkg = Package()
+        pkg.add(Submodel("urn:sm1"))
+        pkg.write(tmp_path / "a.json")
+        with pytest.raises(OSError):
+            pkg.write(tmp_path / "no_dir" / "b.json")
+        assert pkg.file == tmp_path / "a.json"
+
+    def test_read_only_file_is_not_overwritten(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "a.json"
+        pkg = Package()
+        pkg.add(Submodel("urn:sm1"))
+        pkg.write(out)
+        before = out.read_bytes()
+        out.chmod(0o444)
+        pkg.add(Submodel("urn:sm2"))
+        try:
+            with pytest.raises(PermissionError):
+                pkg.write()
+            assert out.read_bytes() == before
+        finally:
+            out.chmod(0o644)
+
+    def test_save_keeps_mode_and_symlink(self, qapp: object, tmp_path: Path) -> None:
+        real = tmp_path / "real.json"
+        pkg = Package()
+        pkg.add(Submodel("urn:sm1"))
+        pkg.write(real)
+        real.chmod(0o640)
+        link = tmp_path / "link.json"
+        link.symlink_to(real)
+        linked = Package(link)
+        linked.add(Submodel("urn:sm2"))
+        linked.write()
+        assert link.is_symlink()
+        assert Package(real).numOfSubmodels == 2
+        assert real.stat().st_mode & 0o777 == 0o640
+
+    def test_aasx_keeps_metadata_and_thumbnail(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
+        import pyecma376_2
+        from basyx.aas.adapter.aasx import AASXReader, AASXWriter
+
+        src = tmp_path / "src.aasx"
+        with AASXWriter(src.as_posix()) as writer:
+            writer.write_all_aas_objects("/aasx/data.json", Package().objStore,
+                                         DictSupplementaryFileContainer(), True)
+            props = pyecma376_2.OPCCoreProperties()
+            props.creator = "Alice"
+            writer.write_core_properties(props)
+            writer.write_thumbnail("/thumb.png", b"\x89PNG", "image/png")
+        pkg = Package(src)
+        pkg.add(Submodel("urn:sm1"))
+        pkg.write()
+        with AASXReader(src.as_posix()) as reader:
+            assert reader.get_core_properties().creator == "Alice"
+            assert reader.get_core_properties().modified is not None
+            assert reader.get_thumbnail() == b"\x89PNG"
+
+    def test_aasx_with_odd_metadata_still_opens(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
+        import re
+        import zipfile
+
+        import pyecma376_2
+        from basyx.aas.adapter.aasx import AASXWriter
+
+        src = tmp_path / "src.aasx"
+        with AASXWriter(src.as_posix()) as writer:
+            writer.write_all_aas_objects("/aasx/data.json", Package().objStore,
+                                         DictSupplementaryFileContainer(), True)
+            props = pyecma376_2.OPCCoreProperties()
+            props.created = __import__("datetime").datetime(2020, 5, 1)
+            writer.write_core_properties(props)
+        odd = tmp_path / "odd.aasx"
+        with zipfile.ZipFile(src) as old, zipfile.ZipFile(odd, "w") as new:
+            for info in old.infolist():
+                data = old.read(info)
+                if info.filename == "docProps/core.xml":  # year only: valid W3CDTF
+                    data = re.sub(rb"(created[^>]*>)[^<]*", rb"\g<1>2020", data)
+                new.writestr(info, data)
+        pkg = Package(odd)
+        pkg.write()  # and saves
+        assert Package(odd).coreProperties is not None
+
+    def test_shared_thumbnail_is_written_once(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
+        import io
+        import zipfile
+
+        from basyx.aas.adapter.aasx import AASXReader
+        from basyx.aas.model import Resource
+
+        pkg = Package()
+        shell = self._shell("urn:aas1")
+        shell.asset_information.default_thumbnail = Resource(
+            "/aasx/thumb.png", "image/png"
+        )
+        pkg.add(shell)
+        name = pkg.fileStore.add_file(
+            "/aasx/thumb.png", io.BytesIO(b"\x89PNG"), "image/png"
+        )
+        pkg.thumbnail = (name, b"\x89PNG", "image/png")
+        out = tmp_path / "out.aasx"
+        pkg.write(out)
+        with zipfile.ZipFile(out) as zf:
+            names = zf.namelist()
+        assert len(names) == len(set(names))
+        with AASXReader(out.as_posix()) as reader:
+            assert reader.get_thumbnail() == b"\x89PNG"
+
     @staticmethod
     def _shell(id_: str) -> AssetAdministrationShell:
         return AssetAdministrationShell(AssetInformation(AssetKind.INSTANCE, global_asset_id=f"{id_}:asset"),
@@ -211,3 +341,14 @@ class TestStoredFile:
     def test_setfilestore_rejects_wrong_type(self) -> None:
         with pytest.raises(TypeError):
             StoredFile(name="test", fileStore="not-a-filestore")
+
+
+def test_package_in_tree_can_be_copied(qapp: object, aasx_file: Path) -> None:
+    import copy
+
+    from aas_editor_test.test_performance import newPackTreeView
+
+    pkg = Package(aasx_file)
+    newPackTreeView().add_pack_to_tree(pkg)  # hooks the model to the package
+    copied = copy.deepcopy(pkg)
+    assert copied.onChanged is None and pkg.onChanged is not None

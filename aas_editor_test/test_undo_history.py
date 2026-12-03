@@ -1,0 +1,210 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import gc
+
+from PyQt6.QtCore import QModelIndex, Qt
+
+from aas_editor_test.test_deep_search import objectsOf, pack  # noqa: F401  fixture
+from aas_editor_test.test_item_views import (  # noqa: F401  fixture
+    emailIndex, indexOf, pane, phoneIndex)
+
+PHONE = "+49 241 80 phone"
+
+
+def valueIndex(pane) -> QModelIndex:  # noqa: F811
+    from aas_editor.settings.app_settings import NAME_ROLE, VALUE_COLUMN
+
+    model = pane.attrsTreeView.sourceModel()
+    rows = (model.index(row, VALUE_COLUMN) for row in range(model.rowCount()))
+    return next(index for index in rows if index.data(NAME_ROLE) == "value")
+
+
+def editPhone(pane, pack, value: str) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    assert pane.attrsTreeView.sourceModel().setData(
+        valueIndex(pane), value, Qt.ItemDataRole.EditRole)
+
+
+def test_file_tree_undoes_item_pane_edit(pane, pack) -> None:  # noqa: F811
+    phone = objectsOf(pack)["phone"]
+    tree = pane.keep
+    editPhone(pane, pack, "edited")
+    assert tree.undoAct.isEnabled()  # one history for all views
+    tree.undoAct.trigger()
+    assert phone.value == PHONE
+    assert tree.redoAct.isEnabled() and pane.attrsTreeView.redoAct.isEnabled()
+    pane.attrsTreeView.redoAct.trigger()
+    assert phone.value == "edited"
+
+
+def test_undo_after_leaving_the_item(pane, pack) -> None:  # noqa: F811
+    phone = objectsOf(pack)["phone"]
+    editPhone(pane, pack, "edited")
+    pane.openItem(emailIndex(pane, pack))  # drops the model of the edit
+    gc.collect()
+    pane.attrsTreeView.undoAct.trigger()
+    assert phone.value == PHONE
+
+
+def test_undo_refreshes_item_shown_again(pane, pack) -> None:  # noqa: F811
+    editPhone(pane, pack, "edited")
+    pane.openItem(emailIndex(pane, pack))
+    pane.openItem(phoneIndex(pane, pack))  # a new model of the same item
+    pane.attrsTreeView.undoAct.trigger()
+    assert valueIndex(pane).data(Qt.ItemDataRole.DisplayRole) == PHONE
+
+
+def test_deleting_rows_is_one_step(pane, pack) -> None:  # noqa: F811
+    o = objectsOf(pack)
+    tree = pane.keep
+    tree.expandAll()
+    submodel = indexOf(pane, (pack, o["submodel"]))
+    tree.onMultipleDelClear([tree.model().index(row, 0, submodel) for row in range(2)])
+    assert not o["submodel"].submodel_element
+    tree.undoAct.trigger()
+    assert [e.id_short for e in o["submodel"].submodel_element] == ["Info", "Email"]
+
+
+def test_open_is_not_undoable_and_close_forgets_file(qapp, pack) -> None:  # noqa: F811
+    from basyx.aas.model import Property, datatypes
+
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+    from aas_editor_test.test_performance import newPackTreeView
+
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    assert not history.undoSteps
+    o = objectsOf(pack)
+    info = tree.indexOfObjects((pack, o["submodel"], o["info"]))
+    assert tree.model().setData(info, Property("New", datatypes.String), ADD_ITEM_ROLE)
+    assert history.undoSteps
+    tree.closeFile(tree.model().index(0, 0))
+    assert not history.undoSteps
+    assert not tree.undoAct.isEnabled()
+
+
+def test_undo_marks_file_changed(pane, pack) -> None:  # noqa: F811
+    editPhone(pane, pack, "edited")
+    pack.changed = False  # saved
+    pane.keep.undoAct.trigger()
+    assert pack.changed
+
+
+def test_undo_in_left_item_with_rows(pane, pack, monkeypatch) -> None:  # noqa: F811
+    """The dropped model rebuilds rows: the pane's view must not take them."""
+    import sys
+
+    from basyx.aas import model
+
+    from aas_editor.settings.app_settings import NAME_ROLE, VALUE_COLUMN
+
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *e: errors.append(e[1]))
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    view.expandAll()
+    rows = (
+        view.model().index(row, VALUE_COLUMN) for row in range(view.model().rowCount())
+    )
+    semanticId = next(i for i in rows if i.data(NAME_ROLE) == "semantic_id")
+    new = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),)
+    )
+    assert view._setItemData(semanticId, new, Qt.ItemDataRole.EditRole)
+    pane.openItem(emailIndex(pane, pack))
+    view.expandAll()
+    view.undoAct.trigger()
+    view.redoAct.trigger()
+    assert not errors
+    assert objectsOf(pack)["phone"].semantic_id is new
+
+
+def test_undo_after_rows_were_rebuilt(pane, pack, monkeypatch) -> None:  # noqa: F811
+    """Replacing the parent rebuilds the rows an older step points to."""
+    import copy
+
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    def fail(*args, **kwargs):
+        raise AssertionError(args)
+    monkeypatch.setattr(QMessageBox, "exec", fail)  # an error box would hang
+    monkeypatch.setattr(QMessageBox, "warning", fail)
+    o = objectsOf(pack)
+    tree = pane.keep
+    tree.expandAll()
+    phone = indexOf(pane, (pack, o["submodel"], o["info"], o["phone"]))
+    edited = model.Property("Phone", model.datatypes.String, "edited")
+    assert tree._setItemData(phone, edited, Qt.ItemDataRole.EditRole)
+    info = indexOf(pane, (pack, o["submodel"], o["info"]))
+    newInfo = copy.deepcopy(o["info"])
+    newInfo.parent = None
+    assert tree._setItemData(info, newInfo, Qt.ItemDataRole.EditRole)
+    tree.undoAct.trigger()
+    tree.undoAct.trigger()
+    [restored] = o["submodel"].get_referable("Info").value
+    assert restored is o["phone"]
+    tree.redoAct.trigger()
+    assert o["submodel"].get_referable("Info").get_referable("Phone").value == "edited"
+
+
+def test_undo_after_rebuild_and_closing_a_file_above(
+        qapp, pack, monkeypatch) -> None:  # noqa: F811
+    """Closing a file above moves the rows the older step was recorded at."""
+    import copy
+
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.package import Package
+    from aas_editor_test.test_performance import newPackTreeView
+
+    def fail(*args, **kwargs):
+        raise AssertionError(args)
+    monkeypatch.setattr(QMessageBox, "exec", fail)
+    monkeypatch.setattr(QMessageBox, "warning", fail)
+    tree = newPackTreeView()
+    above = Package()
+    above.objStore.add(model.Submodel("urn:example:above", id_short="Above"))
+    tree.add_pack_to_tree(above)
+    tree.add_pack_to_tree(pack)
+    o = objectsOf(pack)
+    tree.expandAll()
+    phone = tree.indexOfObjects((pack, o["submodel"], o["info"], o["phone"]))
+    edited = model.Property("Phone", model.datatypes.String, "edited")
+    assert tree._setItemData(phone, edited, Qt.ItemDataRole.EditRole)
+    info = tree.indexOfObjects((pack, o["submodel"], o["info"]))
+    newInfo = copy.deepcopy(o["info"])
+    newInfo.parent = None
+    assert tree._setItemData(info, newInfo, Qt.ItemDataRole.EditRole)
+    tree.closeFile(tree.model().index(0, 0))
+    tree.undoAct.trigger()
+    tree.undoAct.trigger()
+    [restored] = o["submodel"].get_referable("Info").value
+    assert restored is o["phone"]
+
+
+def test_undo_that_changes_nothing_tells_the_user(
+        qapp, pack, monkeypatch) -> None:  # noqa: F811
+    from PyQt6.QtCore import QPersistentModelIndex
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models.table_standard import SetDataItem, history
+    from aas_editor_test.test_performance import newPackTreeView
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(a))
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    o = objectsOf(pack)
+    tree.expandAll()
+    email = tree.model().mapToSource(
+        tree.indexOfObjects((pack, o["submodel"], o["email"])))
+    history.record(tree.sourceModel(), SetDataItem(
+        QPersistentModelIndex(email), "x", Qt.ItemDataRole.EditRole))
+    submodel = email.parent()
+    tree.sourceModel().removeRows(0, 2, submodel)  # its row cannot be found now
+    tree.undoAct.trigger()
+    assert len(warnings) == 1
+    assert not history.undoSteps and not history.redoSteps

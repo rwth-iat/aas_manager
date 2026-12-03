@@ -34,3 +34,12 @@ def aasx_file() -> Path:
 @pytest.fixture(scope="session")
 def json_file() -> Path:
     return TEST_FILES_DIR / "IDTA 02002-1-0_Template_ContactInformation.json"
+
+
+@pytest.fixture(autouse=True)
+def freshUndoHistory():
+    """The undo history is shared by all models: no test sees another's steps."""
+    yield
+    module = sys.modules.get("aas_editor.models.table_standard")
+    if module is not None:
+        module.history.clear()

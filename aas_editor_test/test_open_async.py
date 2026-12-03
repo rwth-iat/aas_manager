@@ -163,9 +163,9 @@ class TestOpenPackInBackground:
         view.openPack(str(json_file))
         assert waitUntil(qapp, lambda: openedFiles(view) == {json_file.absolute()})
         view.openPack(str(json_file))
-        assert waitUntil(qapp, lambda: critical and not view.loadingFiles())
+        assert not view.loadingFiles()
         assert len(slow.calls) == 1
-        assert critical == [f"Package {json_file} is already opened"]
+        assert critical == []  # it is shown instead
 
     def test_files_are_added_in_request_order(
         self, qapp, json_file: Path, tmp_path: Path, monkeypatch
@@ -263,3 +263,109 @@ class TestReadCrashSafety:
             "print('SHOWN', len(shown))\n")
         assert result.returncode == 0, result.stderr[-2000:]
         assert "SHOWN 2" in result.stdout
+
+
+class TestCheckUnreadableFile:
+    def test_failed_open_checks_the_file_and_reports(
+        self, qapp, tmp_path: Path, monkeypatch
+    ) -> None:
+        import json
+
+        sample = Path(__file__).parent / "aas_files" / \
+            "IDTA 02002-1-0_Template_ContactInformation.json"
+        data = json.loads(sample.read_text())
+        data["assetAdministrationShells"][0]["assetInformation"]["assetKind"] = "Typ"
+        broken = tmp_path / "broken.json"
+        broken.write_text(json.dumps(data, indent=2))
+        asked = []
+        monkeypatch.setattr(
+            QMessageBox, "exec",
+            lambda box: asked.append(box.informativeText())
+            or QMessageBox.StandardButton.Cancel)
+        view = newPackTreeView()
+        checks = []
+        view.fileChecked.connect(lambda check, error: checks.append((check, error)))
+        view.openPack(str(broken))
+        assert waitUntil(qapp, lambda: not view.loadingFiles())
+        [(check, readerError)] = checks
+        assert check.file == broken
+        assert any("assetKind" in p.text() for p in check.problems)
+        assert readerError  # what basyx said
+        assert "1 problem found" in asked[0] and "Problems tab" in asked[0]
+
+
+class TestNoticeInsteadOfQuestion:
+    """With a listener (the main window) failures do not block with a question."""
+
+    def failing(self, monkeypatch) -> list:
+        asked = []
+        monkeypatch.setattr(QMessageBox, "exec",
+                            lambda box: asked.append(box.text())
+                            or QMessageBox.StandardButton.Cancel)
+        return asked
+
+    def test_failure_is_reported_without_question(
+        self, qapp, tmp_path: Path, monkeypatch
+    ) -> None:
+        asked = self.failing(monkeypatch)
+        broken = tmp_path / "broken.json"
+        broken.write_text("not json")
+        view = newPackTreeView()
+        failures = []
+        view.openFailed.connect(lambda file, tolerant, error:
+                                failures.append((file, tolerant, error)))
+        view.openPack(str(broken))
+        assert waitUntil(qapp, lambda: failures and not view.loadingFiles())
+        assert asked == []
+        [(file, tolerant, error)] = failures
+        assert file == str(broken) and tolerant is False and error
+
+    def test_open_tolerantly_on_request(
+        self, qapp, json_file: Path, monkeypatch
+    ) -> None:
+        slow = SlowPackage(monkeypatch, failFirst=True)
+        slow.release.set()
+        asked = self.failing(monkeypatch)
+        view = newPackTreeView()
+        failures = []
+        view.openFailed.connect(lambda *args: failures.append(args))
+        view.openPack(str(json_file))
+        assert waitUntil(qapp, lambda: failures and not view.loadingFiles())
+        view.openTolerantly(str(json_file))
+        assert waitUntil(qapp, lambda: openedFiles(view) == {json_file.absolute()})
+        assert asked == [] and [f for _, f in slow.calls] == [False, True]
+
+    def test_tolerant_failure_is_reported_too(
+        self, qapp, tmp_path: Path, monkeypatch
+    ) -> None:
+        asked = self.failing(monkeypatch)
+        broken = tmp_path / "broken.json"
+        broken.write_text("not json")
+        view = newPackTreeView()
+        failures = []
+        view.openFailed.connect(lambda file, tolerant, error: failures.append(tolerant))
+        view.openTolerantly(str(broken))
+        assert waitUntil(qapp, lambda: failures and not view.loadingFiles())
+        assert failures == [True] and asked == []
+
+
+def test_user_open_actions_announce_a_new_open(qapp, tmp_path, monkeypatch) -> None:
+    from PyQt6.QtCore import QMimeData, QPointF, QUrl, Qt
+    from PyQt6.QtGui import QDropEvent
+    from PyQt6.QtWidgets import QFileDialog
+
+    view = newPackTreeView()
+    started = []
+    view.userOpenStarted.connect(lambda: started.append(True))
+    monkeypatch.setattr(view, "openPack", lambda file, **kwargs: None)
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(tmp_path / "a.json")),
+                  QUrl.fromLocalFile(str(tmp_path / "b.json"))])
+    view.dropEvent(QDropEvent(QPointF(0, 0), Qt.DropAction.CopyAction, data,
+                              Qt.MouseButton.LeftButton,
+                              Qt.KeyboardModifier.NoModifier))
+    assert started == [True]  # once for all dropped files
+    monkeypatch.setattr(QFileDialog, "getOpenFileName",
+                        lambda *a, **k: (str(tmp_path / "c.json"), ""))
+    view.openPackWithDialog()
+    assert started == [True, True]

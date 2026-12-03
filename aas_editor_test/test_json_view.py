@@ -1,0 +1,413 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import json
+
+import pytest
+
+from aas_editor_test.test_deep_search import objectsOf, pack  # noqa: F401  fixture
+from aas_editor_test.test_item_views import (  # noqa: F401  fixture
+    emailIndex, indexOf, pane, phoneIndex)
+
+
+def openJson(pane, index):  # noqa: F811
+    pane.openItem(index)
+    pane.viewTabs.setCurrentWidget(pane.jsonPage)
+    return pane.jsonView
+
+
+def edited(view, change) -> None:
+    data = json.loads(view.editor.text())
+    change(data)
+    view.editor.setText(json.dumps(data, indent=2))
+
+
+def test_tabs_detail_json_specific(pane, pack) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    tabs = pane.viewTabs
+    assert [tabs.tabText(i) for i in range(tabs.count())] == \
+        ["Detail", "JSON", "Specific"]
+
+
+def test_shows_object_as_aas_json(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    data = json.loads(view.editor.text())
+    assert data["idShort"] == "Phone"
+    assert data["modelType"] == "Property"
+    assert data["value"] == "+49 241 80 phone"
+    assert not view.applyBtn.isEnabled()
+
+
+def test_json_tab_disabled_for_package(pane, pack) -> None:  # noqa: F811
+    pane.openItem(indexOf(pane, (pack,)))
+    tabs = pane.viewTabs
+    assert not tabs.isTabEnabled(tabs.indexOf(pane.jsonPage))
+
+
+def test_apply_replaces_object_and_undo_restores(pane, pack) -> None:  # noqa: F811
+    from PyQt6.QtCore import QModelIndex
+
+    from aas_editor.settings.app_settings import NOT_GIVEN, UNDO_ROLE
+
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: d.update(value="+49 000"))
+    assert view.applyBtn.isEnabled()
+    view.applyBtn.click()
+    submodel = objectsOf(pack)["submodel"]
+    phone = submodel.get_referable("Info").get_referable("Phone")
+    assert phone.value == "+49 000"
+    assert pack.changed
+    assert not view.applyBtn.isEnabled()  # shows the applied object
+    assert json.loads(view.editor.text())["value"] == "+49 000"
+    model = pane.keep.sourceModel()
+    assert model.setData(QModelIndex(), NOT_GIVEN, UNDO_ROLE)
+    phone = submodel.get_referable("Info").get_referable("Phone")
+    assert phone.value == "+49 241 80 phone"
+
+
+def test_invalid_json_shows_line_and_keeps_object(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    view.editor.setText('{\n  "idShort": "Phone",\n  oops\n}')
+    view.applyBtn.click()
+    assert "line 3" in view.errorLabel.text().lower()
+    assert objectsOf(pack)["phone"].value == "+49 241 80 phone"
+
+
+def test_other_object_type_is_rejected(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: (d.update(modelType="Range", min="1", max="2"),
+                            d.pop("value")))
+    view.applyBtn.click()
+    assert "Property" in view.errorLabel.text()
+    assert objectsOf(pack)["phone"].value == "+49 241 80 phone"
+
+
+def test_revert_restores_text(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    original = view.editor.text()
+    view.editor.setText("{}")
+    view.revertBtn.click()
+    assert view.editor.text() == original
+    assert not view.applyBtn.isEnabled()
+
+
+@pytest.mark.parametrize("answer, value", [("Apply", "+49 000"),
+                                           ("Discard", "+49 241 80 phone")])
+def test_leaving_object_with_changes_asks(pane, pack, monkeypatch,  # noqa: F811
+                                          answer, value) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    asked = []
+
+    def question(*args, **kwargs):
+        asked.append(args)
+        return getattr(QMessageBox.StandardButton, answer)
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: d.update(value="+49 000"))
+    pane.openItem(emailIndex(pane, pack))
+    assert len(asked) == 1
+    phone = objectsOf(pack)["submodel"].get_referable("Info").get_referable("Phone")
+    assert phone.value == value
+    assert json.loads(view.editor.text())["idShort"] == "Email"
+
+
+def test_json_follows_edits_elsewhere(pane, pack) -> None:  # noqa: F811
+    from PyQt6.QtCore import Qt
+    from basyx.aas import model
+
+    view = openJson(pane, phoneIndex(pane, pack))
+    newPhone = model.Property("Phone", model.datatypes.String, value="changed")
+    pane.keep.model().setData(phoneIndex(pane, pack), newPhone,
+                              Qt.ItemDataRole.EditRole)
+    assert json.loads(view.editor.text())["value"] == "changed"
+
+
+def test_apply_on_object_with_children_asks_nothing(pane, pack,  # noqa: F811
+                                                    monkeypatch) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a)
+                        or QMessageBox.StandardButton.Apply)
+    tree = pane.keep  # wired like the main window: the tree selection opens items
+    tree.selectionModel().currentChanged.connect(
+        lambda current, _: pane.openItem(current))
+    submodel = objectsOf(pack)["submodel"]
+    tree.setCurrentIndex(indexOf(pane, (pack, submodel)))
+    view = openJson(pane, indexOf(pane, (pack, submodel)))
+    edited(view, lambda d: d.update(category="PARAMETER"))
+    view.applyBtn.click()
+    assert asked == []
+    assert pane.packItem.data(OBJECT_ROLE()).category == "PARAMETER"
+    assert not view.isDirty()
+
+
+def OBJECT_ROLE():
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    return OBJECT_ROLE
+
+
+def test_failed_replace_keeps_changes_unapplied(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: d.update(value="+49 000"))
+    view.applyRequested.disconnect()
+    view.applyRequested.connect(lambda obj: view.showError("Could not replace"))
+    assert not view.apply()
+    assert view.isDirty() and view.applyBtn.isEnabled()
+    assert view.errorLabel.text() == "Could not replace"
+
+
+class TestFindReplace:
+    @pytest.fixture
+    def view(self, qapp):
+        from aas_editor.widgets.json_view import JsonView
+
+        view = JsonView()
+        view.editor.setText('{\n  "idShort": "Phone",\n  "value": "+49 241",\n'
+                            '  "note": "phone number"\n}')
+        view.showFind()
+        return view
+
+    def find(self, view, pattern: str) -> None:
+        view.findLine.setText(pattern)
+
+    def test_counts_and_selects_matches(self, view) -> None:
+        self.find(view, "phone")
+        assert view.findCount.text() == "1 of 2"
+        assert view.editor.selectedText() == "Phone"
+        view.findNext()
+        assert view.findCount.text() == "2 of 2"
+        assert view.editor.selectedText() == "phone"
+        view.findNext()  # wraps around
+        assert view.findCount.text() == "1 of 2"
+        view.findPrevious()
+        assert view.findCount.text() == "2 of 2"
+
+    def test_match_case_and_no_results(self, view) -> None:
+        view.caseBtn.setChecked(True)
+        self.find(view, "phone")
+        assert view.findCount.text() == "1 of 1"
+        self.find(view, "fax")
+        assert view.findCount.text() == "No results"
+
+    def test_replace_current_then_next(self, view) -> None:
+        self.find(view, "phone")
+        view.replaceLine.setText("Tel")
+        view.replaceCurrent()
+        assert '"idShort": "Tel"' in view.editor.text()
+        assert '"phone number"' in view.editor.text()
+        assert view.findCount.text() == "1 of 1"
+        assert view.editor.selectedText() == "phone"
+        assert view.applyBtn.isEnabled()  # replaced text still needs Apply
+
+    def test_replace_all_is_one_undo_step(self, view) -> None:
+        original = view.editor.text()
+        self.find(view, "phone")
+        view.replaceLine.setText("Tel")
+        view.replaceAll()
+        assert view.editor.text().count("Tel") == 2
+        assert view.findCount.text() == "No results"
+        view.editor.undo()
+        assert view.editor.text() == original
+
+    def test_regex_with_groups(self, view) -> None:
+        view.regexBtn.setChecked(True)
+        self.find(view, r'"\+(\d+) (\d+)"')
+        view.replaceLine.setText(r'"00\1-\2"')
+        view.replaceAll()
+        assert '"value": "0049-241"' in view.editor.text()
+
+    def test_replace_all_skips_empty_matches(self, view) -> None:
+        """Only what the count shows is replaced, not every gap between letters."""
+        view.regexBtn.setChecked(True)
+        view.caseBtn.setChecked(True)
+        self.find(view, "P*")
+        view.replaceLine.setText("X")
+        view.replaceAll()
+        assert '"idShort": "Xhone"' in view.editor.text()
+        assert view.editor.text().count("X") == 1
+
+    def test_invalid_regex_shows_error(self, view) -> None:
+        view.regexBtn.setChecked(True)
+        self.find(view, "(")
+        assert view.findCount.text() == "Invalid regex"
+
+    def test_escape_closes(self, qapp, view) -> None:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+
+        QTest.keyClick(view.findLine, Qt.Key.Key_Escape)
+        assert view.findBar.isHidden()
+
+    def test_enter_next_and_shift_enter_previous(self, qapp, view) -> None:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+
+        self.find(view, "phone")
+        QTest.keyClick(view.findLine, Qt.Key.Key_Return)
+        assert view.findCount.text() == "2 of 2"
+        QTest.keyClick(view.findLine, Qt.Key.Key_Return,
+                       Qt.KeyboardModifier.ShiftModifier)
+        assert view.findCount.text() == "1 of 2"
+
+
+def test_non_ascii_text_shown_as_is_and_found(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.widgets.json_view import JsonView
+
+    view = JsonView()
+    view.showObject(model.Property("Temp", model.datatypes.String,
+                                   value="„Größe“ 5 °C"))
+    assert "„Größe“ 5 °C" in view.editor.text()
+    view.showFind()
+    view.findLine.setText("°C")
+    assert view.editor.selectedText() == "°C"  # selection counts bytes, not characters
+
+
+class TestSchemaCheck:
+    @pytest.fixture
+    def view(self, qapp):
+        from aas_editor.widgets.json_view import JsonView
+
+        view = JsonView()
+        view.resize(600, 400)
+        view.show()
+        return view
+
+    def setText(self, view, data) -> str:
+        text = json.dumps(data, indent=2)
+        view.editor.setText(text)
+        view.runCheck()
+        return text
+
+    PROPERTY = {"idShort": "Phone", "modelType": "Property", "valueType": "xs:string"}
+
+    def test_valid_object_shows_no_problems(self, view) -> None:
+        self.setText(view, self.PROPERTY)
+        assert view.problemList.isHidden()
+        assert view.problemList.count() == 0
+
+    def test_problems_listed_and_marked_in_margin(self, view) -> None:
+        text = self.setText(view, dict(self.PROPERTY, idShort="1bad", category=""))
+        assert not view.problemList.isHidden()
+        items = [view.problemList.item(i).text()
+                 for i in range(view.problemList.count())]
+        assert len(items) == 2
+        idShortLine = text[:text.index('"1bad"')].count("\n") + 1
+        assert any(item.startswith(f"Line {idShortLine}: idShort") for item in items)
+        assert view.editor.markersAtLine(idShortLine - 1)
+
+    def test_clicking_problem_jumps_to_its_line(self, view) -> None:
+        text = self.setText(view, dict(self.PROPERTY, idShort="1bad"))
+        view.problemList.itemClicked.emit(view.problemList.item(0))
+        line, _ = view.editor.getCursorPosition()
+        assert line + 1 == text[:text.index('"1bad"')].count("\n") + 1
+
+    def test_breadcrumb_follows_cursor(self, qapp, view) -> None:
+        submodel = {"id": "urn:sm", "modelType": "Submodel",
+                    "submodelElements": [self.PROPERTY,
+                                         dict(self.PROPERTY, idShort="Fax")]}
+        text = self.setText(view, submodel)
+        position = len(text[:text.index('"Fax"') + 2].encode())
+        view.editor.SendScintilla(view.editor.SCI_GOTOPOS, position)
+        qapp.processEvents()  # QScintilla reports cursor moves when it repaints
+        assert view.breadcrumb.text() == "submodelElements[1] › idShort"
+
+    def test_hover_shows_problem_or_field_help(self, view) -> None:
+        text = self.setText(view, dict(self.PROPERTY, idShort="1bad"))
+        problemAt = len(text[:text.index('"1bad"') + 2].encode())
+        assert "letter" in view.hoverText(problemAt)
+        keyAt = len(text[:text.index('"valueType"') + 2].encode())
+        assert "required" in view.hoverText(keyAt)
+        assert view.hoverText(0) == ""  # nothing to say at the opening brace
+
+    def test_check_runs_after_typing_pause(self, qapp, view) -> None:
+        from aas_editor_test.test_open_async import waitUntil
+
+        view.editor.setText(json.dumps(dict(self.PROPERTY, idShort="1bad")))
+        assert waitUntil(qapp, lambda: view.problemList.count() == 1, timeout=3)
+
+    def test_large_object_is_checked_on_request(self, view, monkeypatch) -> None:
+        from aas_editor.widgets import json_view
+
+        monkeypatch.setattr(json_view, "LIVE_CHECK_LIMIT", 10)
+        self.setText(view, dict(self.PROPERTY, idShort="1bad"))
+        [offer] = [view.problemList.item(i) for i in range(view.problemList.count())]
+        assert "click" in offer.text().lower()
+        assert view.editor.markersAtLine(1) == 0
+        view.problemList.itemClicked.emit(offer)
+        assert "idShort" in view.problemList.item(0).text()
+
+
+class TestCompleteAndFix:
+    @pytest.fixture
+    def view(self, qapp):
+        from aas_editor.widgets.json_view import JsonView
+
+        view = JsonView()
+        view.resize(600, 400)
+        view.show()
+        return view
+
+    def cursorAt(self, view, text: str) -> None:
+        """Set text with '|' marking the cursor."""
+        view.editor.setText(text.replace("|", ""))
+        position = len(text[:text.index("|")].encode())
+        view.editor.SendScintilla(view.editor.SCI_GOTOPOS, position)
+
+    def test_ctrl_space_lists_fields_and_inserts_choice(self, view) -> None:
+        self.cursorAt(view, '{\n  "modelType": "Property",\n  "idShort": "x",\n  |\n}')
+        view.showCompletions()
+        assert view.editor.isListActive()
+        view.editor.userListActivated.emit(1, "valueType")
+        assert '  "valueType": \n}' in view.editor.text()
+
+    def test_completion_replaces_typed_part_and_closing_quote(self, view) -> None:
+        self.cursorAt(view, '{"modelType": "Property", "idShort": "x", '
+                            '"valueType": "xs:st|"}')
+        view.showCompletions()
+        view.editor.userListActivated.emit(1, "xs:string")
+        assert json.loads(view.editor.text())["valueType"] == "xs:string"
+
+    def test_typing_a_quote_opens_the_list(self, view) -> None:
+        self.cursorAt(view, '{"modelType": "Property", "idShort": "x", "valueType": "|')
+        view.editor.SCN_CHARADDED.emit(ord('"'))
+        assert view.editor.isListActive()
+
+    def test_double_click_applies_fix(self, view) -> None:
+        view.editor.setText(json.dumps({"modelType": "Property", "idShort": "x"},
+                                       indent=2))
+        view.runCheck()
+        item = view.problemList.item(0)
+        assert "valueType" in item.text() and "Add 'valueType'" in item.toolTip()
+        view.problemList.itemDoubleClicked.emit(item)
+        assert json.loads(view.editor.text())["valueType"] == "xs:string"
+        assert view.problemList.count() == 0
+        view.editor.undo()  # a normal edit
+        assert "valueType" not in view.editor.text()
+
+
+def test_go_to_field_path(qapp) -> None:
+    from aas_editor.widgets.json_view import JsonView
+
+    view = JsonView()
+    text = json.dumps({"modelType": "Property", "idShort": "x",
+                       "qualifiers": [{"type": "a"}, {"type": "b"}]}, indent=2)
+    view.editor.setText(text)
+    view.goToPath(("qualifiers", 1, "type"))
+    position = view.editor.SendScintilla(view.editor.SCI_GETCURRENTPOS)
+    assert text.encode()[position:].startswith(b'"type": "b"')
+    view.goToPath(())
+    assert view.editor.SendScintilla(view.editor.SCI_GETCURRENTPOS) == 0
+
+
+def test_item_pane_shows_json_at_field(pane, pack) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    pane.showJsonAt(("value",))
+    assert pane.viewTabs.currentWidget() is pane.jsonPage
+    editor = pane.jsonView.editor
+    position = editor.SendScintilla(editor.SCI_GETCURRENTPOS)
+    assert editor.text().encode()[position:].startswith(b'"value"')

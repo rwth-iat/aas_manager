@@ -1,20 +1,19 @@
 # QtWebEngineWidgets must be imported before the QApplication exists (qapp fixture)
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import pytest
 from PyQt6.QtCore import QModelIndex
 
 
 class TestUndoLimit:
-    def test_reset_keeps_undo_limit(self, qapp: object) -> None:
-        from aas_editor.models import StandardTable
-        from aas_editor.settings.app_settings import MAX_UNDOS, UNDO_ROLE
+    def test_forget_keeps_undo_limit(self, qapp: object) -> None:
+        from aas_editor.models.table_standard import history
+        from aas_editor.settings.app_settings import MAX_UNDOS
 
-        model = StandardTable()
-        model.setData(QModelIndex(), [], UNDO_ROLE)
+        history.forget(object())
         for i in range(MAX_UNDOS + 5):
-            model.undo.append(i)
+            history.undoSteps.append([])
 
-        assert model.undo.maxlen == MAX_UNDOS
-        assert len(model.undo) == MAX_UNDOS
+        assert len(history.undoSteps) == MAX_UNDOS
 
 
 def newItems(count: int):
@@ -106,3 +105,146 @@ class TestInsertAt:
         items = {"a": 1, "c": 3}
         insertAt(items, DictItem("b", 2), 1)
         assert list(items.items()) == [("a", 1), ("b", 2), ("c", 3)]
+
+
+class TestUpdateSignalsRow:
+    def test_replacing_leaf_object_emits_valid_data_changed(
+            self, qapp, json_file) -> None:
+        from PyQt6.QtCore import Qt
+        from basyx.aas import model
+
+        from aas_editor.package import Package
+        from aas_editor.settings.app_settings import OBJECT_ROLE
+        from aas_editor_test.test_performance import newPackTreeView
+
+        view = newPackTreeView()
+        view.add_pack_to_tree(Package(json_file))
+        source = view.sourceModel()
+        prop = next(i for i in source.iterItems()
+                    if isinstance(i.data(OBJECT_ROLE), model.Property))
+        changes = []
+        row = view.model().mapFromSource(prop).row()
+        view.model().dataChanged.connect(lambda tl, br, roles=None: changes.append(
+            (tl.isValid(), br.isValid(), tl.row() == row)))
+        idShort = prop.data(OBJECT_ROLE).id_short
+        new = model.Property(idShort, model.datatypes.String, "x")
+        assert source.setData(prop, new, Qt.ItemDataRole.EditRole)
+        assert (True, True, True) in changes  # the proxy passes it on to views
+
+
+class TestRefreshKeepsSelection:
+    def test_replacing_object_with_children_keeps_it_current(
+            self, qapp, json_file) -> None:
+        import copy
+
+        from basyx.aas import model
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.package import Package
+        from aas_editor.settings.app_settings import OBJECT_ROLE
+        from aas_editor_test.test_performance import newPackTreeView
+
+        view = newPackTreeView()
+        pack = Package(json_file)
+        view.add_pack_to_tree(pack)
+        submodel = next(iter(pack.submodels))
+        index = view.indexOfObjects((pack, submodel))
+        view.setCurrentIndex(index)
+        new = copy.deepcopy(submodel)
+        new.category = "PARAMETER"
+        assert len(list(new.submodel_element)) > 0  # the rows get rebuilt
+        assert view.model().setData(index, new, Qt.ItemDataRole.EditRole)
+        assert view.currentIndex().data(OBJECT_ROLE) is new  # not one of its children
+
+
+class TestRefreshRebuildsRowsOnce:
+    @pytest.mark.parametrize("expanded", [True, False])
+    def test_no_empty_rows_after_replacing_object_with_children(
+            self, qapp, json_file, expanded) -> None:
+        import copy
+
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.package import Package
+        from aas_editor.settings.app_settings import OBJECT_ROLE
+        from aas_editor_test.test_performance import newPackTreeView
+
+        view = newPackTreeView()
+        pack = Package(json_file)
+        view.add_pack_to_tree(pack)
+        submodel = next(iter(pack.submodels))
+        index = view.indexOfObjects((pack, submodel))
+        if expanded:  # rows built; else they are built on first expand
+            view.expandAll()
+            assert view.model().rowCount(index) == len(list(submodel.submodel_element))
+        children = len(list(submodel.submodel_element))
+        new = copy.deepcopy(submodel)
+        assert view.model().setData(index, new, Qt.ItemDataRole.EditRole)
+        index = view.indexOfObjects((pack, new))
+        proxy = view.model()
+        assert proxy.rowCount(index) == children
+        assert all(proxy.index(row, 0, index).data(OBJECT_ROLE) is not None
+                   for row in range(children))
+
+
+class TestTooltipOfMissingColumn:
+    def test_no_error_for_column_the_object_lacks(self, qapp, caplog) -> None:
+        import logging
+
+        from basyx.aas import model
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.models import StandardItem
+
+        item = StandardItem(model.Property("P", model.datatypes.String), parent=None)
+        with caplog.at_level(logging.ERROR):
+            tooltip = item.data(Qt.ItemDataRole.ToolTipRole, column=5,
+                                column_name="no_such_attribute")
+        assert not tooltip.isValid()  # no tooltip
+        assert caplog.records == []
+
+
+class TestDialogFieldCheck:
+    @pytest.fixture
+    def dialog(self, qapp):
+        from basyx.aas import model
+
+        from aas_editor.dialogs import EditObjDialog
+
+        # As when editing: all fields, filled from the object
+        prop = model.Property("Phone", model.datatypes.String, category="PARAMETER")
+        dialog = EditObjDialog(model.Property, None, rmDefParams=False, objVal=prop)
+        dialog.show()
+        qapp.processEvents()  # its queued adjustSize must run while it exists
+        yield dialog
+        dialog.reject()
+        qapp.processEvents()
+
+    def field(self, dialog, param: str):
+        """The field's line edit; the form may sit in a type chooser."""
+        from aas_editor.widgets.groupBoxes import ObjGroupBox
+
+        form = next(box for box in dialog.findChildren(ObjGroupBox)
+                    if param in box.paramWidgets)
+        return form.paramWidgets[param].widget
+
+    def test_invalid_text_blocks_ok(self, dialog) -> None:
+        idShort = self.field(dialog, "id_short")
+        idShort.setText("1bad")
+        assert not dialog.buttonOk.isEnabled()
+        assert "letter" in idShort.toolTip()
+        idShort.setText("Good")
+        assert dialog.buttonOk.isEnabled()
+        assert "letter" in idShort.toolTip()  # the rule stays as help
+
+    def test_removing_invalid_field_enables_ok(self, dialog) -> None:
+        from aas_editor.widgets.groupBoxes import ObjGroupBox
+
+        form = next(box for box in dialog.findChildren(ObjGroupBox)
+                    if "category" in box.paramWidgets)
+        category = form.paramWidgets["category"]
+        category.widget.setText("")
+        assert not dialog.buttonOk.isEnabled()
+        category.closeClicked.emit()  # its X button
+        assert "category" not in form.paramWidgets
+        assert dialog.buttonOk.isEnabled()

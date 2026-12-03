@@ -17,6 +17,10 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
 import functools
+import hashlib
+import mimetypes
+import tempfile
+from pathlib import Path
 import inspect
 import re
 import typing
@@ -24,9 +28,20 @@ from abc import ABCMeta
 from enum import Enum
 from typing import List, Dict, Type, Set, Any
 
-from PyQt6.QtCore import Qt, QFile, QTextStream, QModelIndex, QIODevice
+from PyQt6.QtCore import (
+    Qt,
+    QByteArray,
+    QFile,
+    QTextStream,
+    QModelIndex,
+    QIODevice,
+    QUrl,
+)
 from PyQt6.QtWidgets import QApplication
 from basyx.aas.model import NamespaceSet, Namespace, Reference, LangStringSet
+
+if typing.TYPE_CHECKING:  # QtWebEngine loads slowly: only for type checkers
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 import aas_editor.additional.classes
 
@@ -424,13 +439,11 @@ def getIterItemTypeHint(iterableTypehint):
     args = util_type.getArgs(iterableTypehint)
 
     if util_type.issubtype(iterableTypehint, LangStringSet):
-        aas_editor.additional.classes.DictItem.__annotations__["key"] = str
-        aas_editor.additional.classes.DictItem.__annotations__["value"] = str
-        attrType = aas_editor.additional.classes.DictItem
+        attrType = aas_editor.additional.classes.typedDictItem(str, str)
     elif util_type.issubtype(iterableTypehint, dict):
-        aas_editor.additional.classes.DictItem.__annotations__["key"] = iterableTypehint.__args__[0]
-        aas_editor.additional.classes.DictItem.__annotations__["value"] = iterableTypehint.__args__[1]
-        attrType = aas_editor.additional.classes.DictItem
+        attrType = aas_editor.additional.classes.typedDictItem(
+            *iterableTypehint.__args__
+        )
     elif args:
         if len(args) > 1:
             raise KeyError("Typehint of iterable has more then one attribute:", args)
@@ -454,3 +467,36 @@ def isValOk4Typehint(val, typehint) -> bool:
             return util_type.issubtype(val.objType, typehint)
     else:
         return False
+
+
+@functools.cache
+def _tempFolder() -> Path:
+    # Private (0700) per run: a shared folder in /tmp could be planted with links
+    return Path(tempfile.mkdtemp(prefix="aas_manager_"))
+
+
+def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
+    """Write an embedded file to open it outside; only its base name is used.
+
+    One folder per content: files of the same name from other packages are kept.
+    Without an extension it gets one of contentType: viewers go by the extension.
+    """
+    name = Path(name).name
+    if not Path(name).suffix:
+        name += mimetypes.guess_extension(contentType.split(";")[0].strip()) or ""
+    folder = _tempFolder() / hashlib.sha256(data).hexdigest()[:16]
+    folder.mkdir(mode=0o700, exist_ok=True)
+    file = folder / name
+    file.write_bytes(data)
+    return file
+
+
+MAX_WEB_CONTENT = 2_000_000  # QWebEngineView.setContent shows nothing above ~2 MB
+
+
+def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
+                  name: str) -> None:
+    if len(data) < MAX_WEB_CONTENT:
+        view.setContent(QByteArray(data), contentType)
+    else:
+        view.load(QUrl.fromLocalFile(str(writeTempFile(name, data, contentType))))

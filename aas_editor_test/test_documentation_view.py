@@ -1,0 +1,197 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from aas_editor_test.test_nameplate_view import mlp, prop, semanticId
+
+EXAMPLE = Path(__file__).parent.parent / "aas_editor" / "submodel_templates" / \
+    "Handover Documentation" / "2" / "0" / \
+    "IDTA 02004-2-0_Example_HandoverDocumentation.aasx"
+V2 = "0173-1#01-AHF578#003"
+V1 = "http://admin-shell.io/vdi/2770/1/0/Documentation"
+
+
+@pytest.fixture
+def example(qapp):
+    from aas_editor.package import Package
+
+    # Its Languages lists lack a value type: the app reads such files failsafe too
+    pack = Package(EXAMPLE, failsafe=True)
+    [submodel] = pack.submodels
+    return pack, submodel
+
+
+def openView(pack, submodel):
+    from aas_editor.views.documentation import DocumentationView
+    from aas_editor_test.test_performance import newPackTreeView
+
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    view = DocumentationView(None)
+    view.keep = tree
+    view.showItem(tree.indexOfObjects((pack, submodel)))
+    return view
+
+
+def rows(view, column: int = 0):
+    table = view.documents
+    return [table.topLevelItem(i).text(column)
+            for i in range(table.topLevelItemCount())]
+
+
+def select(view, row: int) -> None:
+    view.documents.setCurrentItem(view.documents.topLevelItem(row))
+
+
+def test_matches_documentation_versions(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.views.documentation import DocumentationView
+
+    def submodel(semId: str):
+        return model.Submodel("urn:x", semantic_id=semanticId(semId))
+
+    assert DocumentationView.match(submodel(V2)) == 100
+    assert DocumentationView.match(submodel(V1)) == 100
+    assert DocumentationView.match(submodel("0173-1#01-AHF578#001")) == 100
+    assert DocumentationView.match(submodel("0173-1#01-AHF578#009")) == 50
+    assert DocumentationView.match(
+        submodel("https://admin-shell.io/idta/nameplate/3/0/Nameplate")) == 0
+
+
+def test_lists_one_row_per_document_version(example) -> None:
+    view = openView(*example)
+    assert rows(view) == ["Datasheet 123-ABC-456 (en)", "Datasheet 123-ABC-456 (de)",
+                          "Datasheet 123-ABC-456 (en, de, fr)",
+                          "CAD model (STEP)", "CAD model (STEP)"]
+    assert rows(view, 1)[0] == "02-01 Technical specification"
+    assert rows(view, 2)[0] == "1.0"
+    assert rows(view, 3)[0] == "released"
+
+
+def test_pdf_in_package_is_previewed(example) -> None:
+    view = openView(*example)
+    select(view, 0)
+    assert view.preview == ("content", "/aasx/files/datasheet_en.pdf")
+    assert view.openBtn.isEnabled()
+
+
+def test_file_without_preview_can_be_opened(example, monkeypatch) -> None:
+    from PyQt6.QtGui import QDesktopServices
+
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url))
+    pack, _ = example
+    view = openView(*example)
+    select(view, 3)  # STEP file in the package
+    assert view.preview[0] == "message"
+    view.openBtn.click()
+    [url] = opened
+    file = Path(url.toLocalFile())
+    assert file.suffix == ".step"
+    expected = pack.fileStore.get_sha256("/aasx/files/3dmodel.step")
+    assert hashlib.sha256(file.read_bytes()).digest() == expected
+
+
+def test_web_file_is_a_link_not_loaded(example) -> None:
+    view = openView(*example)
+    select(view, 4)
+    assert view.preview == ("link", "https://files.aasexample.com/path/cadmodel.step")
+    assert "href" in view.message.text()
+
+
+def test_v1_documents(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    version = model.SubmodelElementCollection("DocumentVersion01", value=[
+        prop("Language", "de"), mlp("Title", "Betriebsanleitung"),
+        prop("DocumentVersionId", "A"),
+        model.File("DigitalFile", "application/pdf", value="/aasx/manual.pdf")])
+    document = model.SubmodelElementCollection("Document01", value=[version])
+    submodel = model.Submodel("urn:doc1", id_short="Documentation",
+                              semantic_id=semanticId(V1), submodel_element=[document])
+    pack = Package()
+    pack.add(submodel)
+    view = openView(pack, submodel)
+    assert rows(view) == ["Betriebsanleitung"]
+    assert rows(view, 2) == ["A"]
+    assert rows(view, 4) == ["de"]
+    select(view, 0)
+    assert view.preview[0] == "message"  # the PDF is not in this package
+
+
+def test_v2_languages_list(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    languages = model.SubmodelElementList(
+        "Language",
+        model.Property,
+        value_type_list_element=model.datatypes.String,
+        value=[
+            model.Property(None, model.datatypes.String, value=v) for v in ("en", "de")
+        ],
+    )
+    version = model.SubmodelElementCollection(
+        None, value=[mlp("Title", "Manual"), languages]
+    )
+    versions = model.SubmodelElementList(
+        "DocumentVersions", model.SubmodelElementCollection, value=[version]
+    )
+    document = model.SubmodelElementCollection(None, value=[versions])
+    documents = model.SubmodelElementList("Documents", model.SubmodelElementCollection,
+                                          value=[document])
+    submodel = model.Submodel("urn:doc2", id_short="HandoverDocumentation",
+                              semantic_id=semanticId(V2), submodel_element=[documents])
+    pack = Package()
+    pack.add(submodel)
+    view = openView(pack, submodel)
+    assert rows(view, 4) == ["en, de"]
+
+
+def test_temp_files_are_private_and_flat(qapp) -> None:
+    import os
+    import stat
+
+    from aas_editor.utils.util import writeTempFile
+
+    file = writeTempFile("/aasx/../../evil/manual.pdf", b"%PDF")
+    assert file.name == "manual.pdf" and file.read_bytes() == b"%PDF"
+    assert stat.S_IMODE(os.stat(file.parent).st_mode) == 0o700
+
+
+def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+    from aas_editor.utils.util import showInWebView
+
+    loaded = []
+    view = QWebEngineView()
+    monkeypatch.setattr(view, "load", loaded.append)
+    monkeypatch.setattr(view, "setContent", lambda *a: loaded.append("content"))
+    showInWebView(view, b"x" * 10, "application/pdf", "a.pdf")
+    showInWebView(view, b"x" * 3_000_000, "application/pdf", "big.pdf")
+    assert loaded[0] == "content"
+    assert loaded[1].toLocalFile().endswith("big.pdf")
+
+
+def test_temp_file_gets_extension_of_its_type(qapp) -> None:
+    from aas_editor.utils.util import writeTempFile
+
+    assert writeTempFile("Manual", b"%PDF", "application/pdf").name == "Manual.pdf"
+    assert writeTempFile("a.png", b"x", "application/pdf").name == "a.png"
+
+
+def test_same_named_temp_files_do_not_overwrite(qapp) -> None:
+    from aas_editor.utils.util import writeTempFile
+
+    first = writeTempFile("/aasx/files/manual.pdf", b"package A")
+    second = writeTempFile("/aasx/files/manual.pdf", b"package B")
+    assert first != second
+    assert first.read_bytes() == b"package A" and second.read_bytes() == b"package B"

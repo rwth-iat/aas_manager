@@ -9,11 +9,12 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import json
 import logging
+import uuid
 import webbrowser
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QModelIndex, QTimer
+from PyQt6.QtCore import QLockFile, QModelIndex, QTimer, QUrl
 from PyQt6.QtGui import *
 from PyQt6.QtWidgets import *
 
@@ -21,17 +22,23 @@ import aas_editor.widgets as widgets
 import aas_editor.widgets.messsageBoxes
 import aas_editor.widgets.groupBoxes
 from aas_editor.settings.app_settings import *
-from aas_editor.utils.recovery import find_recovery_files, delete_recovery_file, cleanup_recovery_dir
+from aas_editor.utils.recovery import find_recovery_files, delete_recovery_file, \
+    cleanup_recovery_dir, liveWriters, writerLock
 from aas_editor.package import Package
+from aas_editor.utils.file_check import FileCheck
 from aas_editor.utils.exceptionhook import set_crash_callback
 from aas_editor.settings.icons import EXIT_ICON, SETTINGS_ICON, NEW_PACK_ICON
 from aas_editor.settings import APPLICATION_NAME, REPORT_ERROR_LINK
 from aas_editor.widgets.settingWidgets import SettingsDialog
-from aas_editor.tools.aas_test.aas_test_engines_tool import AasTestEnginesToolDialog
 from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
 from aas_editor.utils.util import toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
+from aas_editor.settings.shortcuts import SC_CHECK_FILES, SC_SEARCH, \
+    SC_SEARCH_ALL_FIELDS
+from aas_editor.widgets.search import searchBarAround
+from aas_editor.widgets.tab import ItemPane
+from aas_editor.widgets.notice_bar import NoticeBar
 from aas_editor.treeviews.base import HeaderView
 
 
@@ -42,9 +49,13 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.loadThemes()
 
         widgets.groupBoxes.ModelReferenceGroupBox.CHOOSE_FRM_VIEW = self.mainTreeView
-        welcomeTabKwargs = self.mainTabWidget.tabClsKwargs if self.mainTabWidget.tabClsKwargs else {}
-        welcomeTab = self.mainTabWidget.addTab(self.mainTabWidget.tabCls(parent=self.mainTabWidget, **welcomeTabKwargs),
-                                               "Welcome")
+
+        self._notices: dict = {}  # file -> NoticeBar
+        self._repairedFiles: set = set()  # saved by the repair editor, being opened
+        self._fileChecks: dict = {}  # file -> FileCheck of a file that failed to open
+        # Ctrl+F: Search tab, or the item pane's search bar if worked in last
+        self._lastSearchTarget = self.deepSearchPanel
+        QApplication.instance().focusChanged.connect(self._rememberSearchTarget)
 
         self.initActions()
         self.initMenu()
@@ -72,10 +83,185 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self._updateLabel = QLabel(openExternalLinks=True)
         self._updateLabel.hide()
         self.statusBar().addPermanentWidget(self._updateLabel)
+        # One instance owns the recovery dir: a second one must not sweep it
+        RECOVERY_DIR.mkdir(parents=True, exist_ok=True)
+        # Each instance marks its recovery files: while it runs they are not left over
+        self._writer = uuid.uuid4().hex
+        self._writerLock = writerLock(RECOVERY_DIR, self._writer)
+        self._writerLock.tryLock(0)
+        self._recoveryLock = QLockFile((RECOVERY_DIR / "instance.lock").as_posix())
+        self._recoveryLock.setStaleLockTime(0)  # stale only if its process is gone
+        # Only the owner keeps the session's file list: restores are matched to it
+        self._ownsRecovery = self._recoveryLock.tryLock(0)
+        if self._ownsRecovery:
+            # With a file to open, other session files open only to restore them
+            self.openLastSessionFiles(onlyRecovered=bool(fileToOpen))
         if fileToOpen:
             self.openAASFile(fileToOpen)
+
+    def _searchResultIndex(self, objects: tuple) -> QModelIndex:
+        index = self.mainTreeView.indexOfObjects(objects)
+        if not index.isValid():
+            self.statusBar().showMessage(
+                "Object not in Files: deleted or hidden by the search filter", 5000)
+        return index
+
+    def previewSearchResult(self, objects: tuple, field: tuple) -> None:
+        """Click on a result: show the object in the tab, stay in Search."""
+        index = self._searchResultIndex(objects)
+        if index.isValid():
+            self.itemPane.openItem(index)
+
+    def goToSearchResult(self, objects: tuple, field: tuple) -> None:
+        """Double click or Enter on a result: select the object in Files."""
+        index = self._searchResultIndex(objects)
+        if not index.isValid():
+            return
+        self.leftTabWidget.setCurrentWidget(self.filesPage)
+        self.mainTreeView.setCurrentIndex(index)
+        self.mainTreeView.scrollTo(index)
+        self.mainTreeView.setFocus()
+        self.itemPane.openItem(index)
+
+    def showUnreadableFile(self, check: FileCheck, readerError: str) -> None:
+        """A file the reader refused: its schema problems in the Problems tab."""
+        self._fileChecks[_key(check.file)] = check
+        self.problemsPanel.showFileCheck(check, readerError)
+
+    def showDroppedObjects(self, pack: Package) -> None:
+        """Tolerant reading left objects out: list them, they are lost on save."""
+        self.problemsPanel.showDropped(pack)
+        count = len(pack.dropped)
+        self._showNotice(str(pack.file), f"{pack.file.name} was opened tolerantly: "
+                         f"{count} object{'' if count == 1 else 's'} could not be read "
+                         f"and would be lost when saving over the file.",
+                         ["Show problems"])
+
+    def _droppedObjectsSaved(self, file: str) -> None:
+        """Saved over the file, or as another one: nothing of the file is at risk."""
+        self.problemsPanel.removeFileCheck(Path(file))
+        self._dismissNotice(file)
+
+    def _onFilesClosing(self, parent: QModelIndex, first: int, last: int) -> None:
+        """A closed file's notice is about nothing open any more."""
+        if parent.isValid():
+            return
+        for row in range(first, last + 1):
+            pack = self.packTreeModel.index(row, 0).data(PACKAGE_ROLE)
+            if pack is not None:
+                self._dismissNotice(str(pack.file))
+
+    def showOpenFailed(self, file: str, tolerant: bool, readerError: str) -> None:
+        """A notice instead of a blocking question: the problems can be read first."""
+        if _key(file) in self._repairedFiles:
+            # Saved by the repair editor and still refused: back to the editor
+            self._repairedFiles.discard(_key(file))
+            self.itemPane.repairFile(Path(file), readerError)
+            return
+        name = Path(file).name
+        if tolerant:
+            self._showNotice(file, f"{name} could not be opened, not even tolerantly: "
+                             f"{readerError}",
+                             ["Repair in AAS Manager", "Show problems"])
+            return
+        check = self._fileChecks.get(_key(file))
+        count = len(check.problems) if check is not None else 0
+        reason = f"{count} problem{'' if count == 1 else 's'} against the AAS 3.1 " \
+                 f"schema" if count else readerError
+        self._showNotice(file, f"{name} could not be opened: {reason}.",
+                         ["Repair in AAS Manager", "Open tolerant", "Show problems"])
+
+    def _showNotice(self, file: str, text: str, actions: list) -> None:
+        self._dismissNotice(file)
+        file = _key(file)  # one notice per file, however its path was written
+        notice = NoticeBar(text, actions, self.mainLayoutWidget)
+        notice.actionClicked.connect(lambda action: self._onNoticeAction(file, action))
+        notice.closed.connect(lambda: self._notices.pop(file, None))
+        self._notices[file] = notice
+        self.mainVerticalLayout.insertWidget(0, notice)
+
+    def _dismissNotice(self, file: str) -> None:
+        notice = self._notices.pop(_key(file), None)
+        if notice is not None:
+            notice.hide()
+            notice.deleteLater()
+
+    def _onNoticeAction(self, file: str, action: str) -> None:
+        if action == "Show problems":
+            self.leftTabWidget.setCurrentWidget(self.problemsPanel)
+        elif action == "Repair in AAS Manager":
+            self.repairFile(file)
+        elif action == "Open tolerant":
+            self._dismissNotice(file)
+            self.mainTreeView.openTolerantly(file)
+
+    def repairFile(self, file: str) -> None:
+        self.itemPane.repairFile(Path(file))
+
+    def openRepaired(self, file: str) -> None:
+        """Saved by the repair editor: the old notice and problems are stale."""
+        key = _key(file)
+        self._repairedFiles.add(key)
+        self._dismissNotice(file)
+        self._fileChecks.pop(key, None)
+        self.problemsPanel.removeFileCheck(Path(file))
+        # Opened: a later failure of the file is a new one, with its notice
+        self.mainTreeView.openPack(
+            file, onOpened=lambda _: self._repairedFiles.discard(key))
+
+    def _onUserOpen(self) -> None:
+        """The user opens files: failures of files that are not open are old."""
+        openFiles = self.packTreeModel.openedFiles()
+        keep = {_key(f) for f in openFiles}
+        for file in [f for f in self._notices if f not in keep]:
+            self._dismissNotice(file)
+        self._fileChecks = {f: c for f, c in self._fileChecks.items() if f in keep}
+        self.problemsPanel.removeUnopened(openFiles)
+
+    def _showProblemCount(self, count: int) -> None:
+        index = self.leftTabWidget.indexOf(self.problemsPanel)
+        self.leftTabWidget.setTabText(index, f"Problems ({count})" if count
+                                      else "Problems")
+
+    def showProblems(self) -> None:
+        self.leftTabWidget.setCurrentWidget(self.problemsPanel)
+        self.problemsPanel.check()
+
+    def goToProblem(self, objects: tuple, field: tuple) -> None:
+        """Double click on a problem: the object in the tree, its JSON at the
+        field. The problem list stays, to work through it."""
+        index = self._searchResultIndex(objects)
+        if not index.isValid():
+            return
+        self.mainTreeView.setCurrentIndex(index)
+        self.mainTreeView.scrollTo(index)
+        self.itemPane.openItem(index)
+        self.itemPane.showJsonAt(field)
+
+    def showDeepSearch(self) -> None:
+        self.leftTabWidget.setCurrentWidget(self.deepSearchPanel)
+        self.deepSearchPanel.focusSearch()
+
+    def _rememberSearchTarget(self, old: QWidget, now: QWidget) -> None:
+        target = searchBarAround(now, self.mainLayoutWidget, self.deepSearchPanel)
+        if target is not None and target.window() is self:
+            self._lastSearchTarget = target
+
+    def find(self) -> None:
+        """Ctrl+F: search in the item pane being worked in, else in all fields."""
+        target = self._lastSearchTarget
+        pane = self.itemPane
+        if target is pane.searchBar and pane.canFind():
+            pane.find()
+            return
+        if target is self.deepSearchPanel or target is pane.searchBar:
+            self.showDeepSearch()
         else:
-            self.openLastSessionFiles()
+            target.showFocused()
+
+    def openPluginsFolder(self) -> None:
+        PLUGINS_DIR.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(PLUGINS_DIR)))
 
     def checkForUpdates(self, manual: bool = False) -> None:
         self._updateChecker = UpdateChecker(parent=self)
@@ -114,10 +300,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                                       statusTip=f"Show information about {APPLICATION_NAME}",
                                       triggered=lambda: widgets.messsageBoxes.AboutMessageBox(self).exec())
 
-        self.testEnginesToolDialogAct = QAction("AAS Test tool", self,
-                                          statusTip="Open AAS Test Engines tool",
-                                          triggered=lambda: AasTestEnginesToolDialog(self).exec())
-
         self.handoverDocumentationToolDialogAct = QAction("Handover Documentation tool", self,
                                           statusTip="Open Handover Documentation tool",
                                           triggered=self.openHandoverDocumentationTool)
@@ -130,14 +312,33 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                                     statusTip="Report an error found",
                                     triggered=lambda: webbrowser.open(REPORT_ERROR_LINK))
 
+        self.findAct = QAction("Find", self, shortcut=SC_SEARCH,
+                               statusTip="Search in all fields, or in the item tab "
+                                         "being worked in",
+                               triggered=self.find)
+        self.checkFilesAct = QAction(
+            "Check Files", self, shortcut=SC_CHECK_FILES,
+            statusTip="Check all open files against the AAS 3.1 schema",
+            triggered=self.showProblems)
+        self.searchAllFieldsAct = QAction(
+            "Search in All Fields", self, shortcut=SC_SEARCH_ALL_FIELDS,
+            statusTip="Search in all fields of all objects of opened files",
+            triggered=self.showDeepSearch)
+
+        self.openPluginsFolderAct = QAction(
+            "Open Plugins Folder", self,
+            statusTip="Folder for plugins (.py files with own views), loaded at start",
+            triggered=self.openPluginsFolder)
+
         self.checkForUpdatesAct = QAction("Check for Updates", self,
                                           statusTip="Check GitHub for a newer release",
                                           triggered=lambda: self.checkForUpdates(manual=True))
 
-        # Theme actions
+        # Theme actions: checkable, so the menu shows the current one
         self.themeActs = []
+        themeGroup = QActionGroup(self)
         for theme in self.themes:
-            self.themeActs.append(QAction(theme, self,
+            self.themeActs.append(QAction(theme, themeGroup, checkable=True,
                                           statusTip=f"Choose {theme} theme",
                                           triggered=lambda: self.toggleThemeSlot()))
 
@@ -147,6 +348,15 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.setVOrientationAct = QAction("Vertical", self,
                                           statusTip=f"Set vertical orientation",
                                           triggered=lambda: self.setOrientation(QtCore.Qt.Orientation.Vertical))
+        orientationGroup = QActionGroup(self)
+        for act in (self.setHOrientationAct, self.setVOrientationAct):
+            act.setCheckable(True)
+            orientationGroup.addAction(act)
+
+    def setOrientation(self, o: QtCore.Qt.Orientation) -> None:
+        super().setOrientation(o)
+        self.setHOrientationAct.setChecked(o == QtCore.Qt.Orientation.Horizontal)
+        self.setVOrientationAct.setChecked(o == QtCore.Qt.Orientation.Vertical)
 
     def initMenu(self):
         self.menubar = QMenuBar(self)
@@ -176,6 +386,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuFile.addSeparator()
         self.menuFile.addAction(self.settingsDialogAct)
         self.menuFile.addSeparator()
+        self.menuFile.addAction(self.mainTreeView.revertAct)
         self.menuFile.addAction(self.mainTreeView.closeAct)
         self.menuFile.addAction(self.mainTreeView.closeAllAct)
         self.menuFile.addAction(self.exitAct)
@@ -187,7 +398,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuView.addAction(self.menuChooseTheme.menuAction())
         self.menuAppearance = QMenu("Appearance", self.menuView)
         self.menuAppearance.addAction(self.toolBar.toggleViewAction())
-        self.menuAppearance.addAction(self.searchBarPack.toggleViewAction())
         self.menuView.addAction(self.menuAppearance.menuAction())
         self.menuAppearance = QMenu("Orientation", self.menuView)
         self.menuAppearance.addAction(self.setHOrientationAct)
@@ -197,21 +407,24 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuView.addAction(self.mainTreeView.zoomInAct)
         self.menuView.addAction(self.mainTreeView.zoomOutAct)
         self.menuView.addSection("Detailed view")
-        self.menuView.addAction(self.mainTabWidget.zoomInAct)
-        self.menuView.addAction(self.mainTabWidget.zoomOutAct)
+        self.menuView.addAction(self.itemPane.attrsTreeView.zoomInAct)
+        self.menuView.addAction(self.itemPane.attrsTreeView.zoomOutAct)
 
         self.menuNavigate = QMenu("&Navigate", self.menubar)
+        self.menuNavigate.addAction(self.findAct)
+        self.menuNavigate.addAction(self.searchAllFieldsAct)
+        self.menuNavigate.addAction(self.checkFilesAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollToSrcAct)
         self.menuNavigate.addAction(self.mainTreeView.autoScrollFromSrcAct)
 
         self.menuTools = QMenu("&Tools", self.menubar)
-        self.menuTools.addAction(self.testEnginesToolDialogAct)
         self.menuTools.addAction(self.handoverDocumentationToolDialogAct)
 
         self.menuHelp = QMenu("&Help", self.menubar)
         self.menuHelp.addAction(self.aboutDialogAct)
         self.menuHelp.addAction(self.reportBugAct)
         self.menuHelp.addAction(self.checkForUpdatesAct)
+        self.menuHelp.addAction(self.openPluginsFolderAct)
 
         self.menubar.addAction(self.menuFile.menuAction())
         self.menubar.addAction(self.menuView.menuAction())
@@ -250,17 +463,30 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             "Toolbar Buttons", AppSettings.TOOLBAR_HIDDEN_BUTTONS))
 
     def buildHandlers(self):
-        self.mainTabWidget.currItemChanged.connect(self.onCurrTabItemChanged)
+        self.itemPane.currItemChanged.connect(self.onCurrTabItemChanged)
         self.mainTreeView.selectionModel().currentChanged.connect(self.onSelectedPackItemChanged)
         self.mainTreeView.doubleClicked.connect(self.onDoubleClicked)
 
-        self.mainTreeView.wheelClicked.connect(self.mainTabWidget.openItemInBgTab)
-        self.mainTreeView.openInBgTabClicked.connect(self.mainTabWidget.openItemInBgTab)
-        self.mainTreeView.openInNewTabClicked.connect(self.mainTabWidget.openItemInNewTab)
-        self.mainTreeView.openInCurrTabClicked.connect(self.mainTabWidget.openItem)
-        self.mainTreeView.openInNewWindowClicked.connect(self.mainTabWidget.openItemInNewWindow)
+        self.mainTreeView.openInCurrTabClicked.connect(self.itemPane.openItem)
+        self.mainTreeView.openInNewWindowClicked.connect(ItemPane.openItemInNewWindow)
 
-        self.packTreeModel.rowsRemoved.connect(self.mainTabWidget.removePackTab)
+        for signal in (self.packTreeModel.dataChanged, self.packTreeModel.rowsInserted,
+                       self.packTreeModel.rowsRemoved):
+            signal.connect(self.deepSearchPanel.markOutdated)
+            signal.connect(self.problemsPanel.markOutdated)
+        self.problemsPanel.resultSelected.connect(self.previewSearchResult)
+        self.mainTreeView.fileChecked.connect(self.showUnreadableFile)
+        self.mainTreeView.packOpenedTolerantly.connect(self.showDroppedObjects)
+        self.mainTreeView.openFailed.connect(self.showOpenFailed)
+        self.mainTreeView.droppedObjectsSaved.connect(self._droppedObjectsSaved)
+        self.packTreeModel.rowsAboutToBeRemoved.connect(self._onFilesClosing)
+        self.problemsPanel.resultActivated.connect(self.goToProblem)
+        self.problemsPanel.repairRequested.connect(self.repairFile)
+        self.problemsPanel.countChanged.connect(self._showProblemCount)
+        self.mainTreeView.userOpenStarted.connect(self._onUserOpen)
+        self.itemPane.repairView.saved.connect(self.openRepaired)
+        self.deepSearchPanel.resultSelected.connect(self.previewSearchResult)
+        self.deepSearchPanel.resultActivated.connect(self.goToSearchResult)
 
     def onCurrTabItemChanged(self, item: QModelIndex):
         if self.mainTreeView.autoScrollFromSrcAct.isChecked():
@@ -268,12 +494,16 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                 self.mainTreeView.setCurrentIndex(item)
 
     def onSelectedPackItemChanged(self, item: QModelIndex):
+        pack = item.data(PACKAGE_ROLE)
+        self.setWindowTitle(
+            f"{pack.name} – {WINDOW_TITLE}[*]" if pack else f"{WINDOW_TITLE}[*]"
+        )
         if self.mainTreeView.autoScrollToSrcAct.isChecked():
-            self.mainTabWidget.openItem(item)
+            self.itemPane.openItem(item)
 
     def onDoubleClicked(self, item: QModelIndex):
         if not self.mainTreeView.autoScrollToSrcAct.isChecked():
-            self.mainTabWidget.openItemInNewTab(item)
+            self.itemPane.openItem(item)
 
     def toggleThemeSlot(self):
         action = self.sender()
@@ -284,33 +514,46 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         if theme in self.themes:
             toggleStylesheet(self.themes[theme])
             self.currTheme = theme
+            for act in self.themeActs:
+                act.setChecked(act.text() == theme)
 
     def closeEvent(self, a0: QCloseEvent) -> None:
+        panes = [self.itemPane, *ItemPane.openedWindows]
+        for pane in panes:
+            if pane.isRepairing() and not pane.repairView.closeRepair():
+                return a0.ignore()
+            if not pane._resolveUnappliedJson(quitting=True):
+                return a0.ignore()
         # Edits made in a detached tab window set the flag on that window, not on this one,
         # so rebuild it from the packages before deciding whether to ask for saving
         self.mainTreeView.updateWindowModified()
-        if not self.packTreeModel.openedFiles():
-            a0.accept()
-        elif self.isWindowModified():
-            reply = QMessageBox.question(self, 'Window Close',
-                                         'Do you want to save files before closing the window?',
-                                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
-                                         QMessageBox.StandardButton.No)
-
-            if reply == QMessageBox.StandardButton.Yes:
+        if self.packTreeModel.openedFiles() and self.isWindowModified():
+            reply = QMessageBox.question(
+                self,
+                "Window Close",
+                "Do you want to save files before closing the window?",
+                QMessageBox.StandardButton.Save
+                | QMessageBox.StandardButton.Discard
+                | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Save,
+            )
+            if reply == QMessageBox.StandardButton.Save:
                 if not self.mainTreeView.saveAll():
                     return a0.ignore()
-                a0.accept()
-            elif reply == QMessageBox.StandardButton.No:
+            elif reply == QMessageBox.StandardButton.Discard:
                 # Discarding: stop recovery writes and drop the recovery files so the
                 # next launch does not offer to restore discarded changes.
                 self._recoveryTimer.stop()
                 for pkg in self.packTreeModel.openedPacks():
                     if pkg.changed:
-                        pkg.delete_recovery(RECOVERY_DIR)
-                a0.accept()
+                        pkg.delete_recovery()
             else:
                 return a0.ignore()
+        a0.accept()
+        for pane in ItemPane.openedWindows[:]:
+            pane.close()
+        self._recoveryLock.unlock()
+        self._writerLock.unlock()
         self.writeSettings()
 
     def restoreSettingsFromLastSession(self):
@@ -321,16 +564,22 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.applyLastSessionTreeFontSizes()
         self.applyLastSessionTreeStates()
 
-    def openLastSessionFiles(self):
-        recovery_map = find_recovery_files(RECOVERY_DIR)
+    def openLastSessionFiles(self, onlyRecovered: bool = False) -> None:
+        running = liveWriters(RECOVERY_DIR)  # other instances: not crashed
+        recovery_map = find_recovery_files(RECOVERY_DIR, skipWriters=running)
         openedAasFiles = AppSettings.AAS_FILES_TO_OPEN_ON_START.value()
         # Recovery files restored this launch: kept through the sweep below until their
         # first save, so a native crash before that save still has the restored data.
         keptRecoveries = []
-        for file in openedAasFiles:
-            # resolve() to match find_recovery_files()'s resolved keys, so a
-            # symlinked or '..'-containing path still lines up with its recovery.
+        # resolve() to match find_recovery_files()'s resolved keys, so a
+        # symlinked or '..'-containing path still lines up with its recovery.
+        listed = {Path(file).resolve() for file in openedAasFiles}
+        # Recoveries of files not in the list, e.g. of a second instance that crashed:
+        # offered too, else the sweep below would delete them unasked
+        unlisted = [file for file in recovery_map if file not in listed]
+        for file in [*openedAasFiles, *unlisted]:
             file_path = Path(file).resolve()
+            inSession = file_path in listed
             if file_path in recovery_map:
                 reply = QMessageBox.question(
                     self, "Restore unsaved changes",
@@ -357,20 +606,20 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                         self.openAASFile(file)
                     else:
                         self.mainTreeView.add_pack_to_tree(pack)
-                        self.packTreeModel.setData(QModelIndex(), [], UNDO_ROLE)
                         # Restored content is unsaved until the user writes it back
                         pack.changed = True
                         self.setWindowModified(True)
                 else:
                     delete_recovery_file(recovery_map[file_path])
-                    self.openAASFile(file)
-            else:
+                    if inSession and not onlyRecovered:
+                        self.openAASFile(file)
+            elif not onlyRecovered:
                 self.openAASFile(file)
 
         # Drop everything left in the recovery dir except the entries just restored:
         # declined files, orphans (recovery for files no longer opened on start),
         # stale .meta.json and leftover .tmp writes. Keeps the dir from growing forever.
-        cleanup_recovery_dir(RECOVERY_DIR, keptRecoveries)
+        cleanup_recovery_dir(RECOVERY_DIR, keptRecoveries, skipWriters=running)
 
     def _save_recovery_files(self):
         # Persist open-file list before crash exits — closeEvent won't run. Restore
@@ -378,7 +627,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # crash to offer them. Sync only when it changed to keep it off the disk on
         # every tick.
         openFiles = self.filesToOpenOnStart()
-        if openFiles != self._lastPersistedOpenFiles:
+        if self._ownsRecovery and openFiles != self._lastPersistedOpenFiles:
             AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(openFiles)
             SETTINGS.sync()
             self._lastPersistedOpenFiles = openFiles
@@ -388,7 +637,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             # whenever any package is saved or closed
             if pkg.changed and pkg.file and pkg.file.exists():
                 try:
-                    pkg.write_recovery(RECOVERY_DIR)
+                    pkg.write_recovery(RECOVERY_DIR, writer=self._writer)
                 except Exception:
                     # Never let a failed recovery write abort the crash handler or the
                     # timer, but log it: a silent failure means the user believes they
@@ -414,10 +663,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self._recoveryWriteFailed = writeFailed
 
     def openAASFile(self, filePath: str) -> None:
-        """Open the file in the background; its opening is not undoable."""
-        self.mainTreeView.openPack(
-            filePath,
-            onOpened=lambda _: self.packTreeModel.setData(QModelIndex(), [], UNDO_ROLE))
+        """Open the file in the background."""
+        self.mainTreeView.openPack(filePath)
 
     def filesToOpenOnStart(self) -> set[Path]:
         # Files still being read on quit belong to the session too
@@ -430,13 +677,15 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             packTreeViewHeader.restoreState(packTreeViewHeaderState)
         else:
             packTreeViewHeader.showSectionWithNames(DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, only=True)
+            # Room for names of nested items, else indentation hides them
+            self.mainTreeView.setColumnWidth(0, 2 * ATTR_COLUMN_WIDTH)
         with open(AppSettings.PACKTREEVIEW_HEADER_CUSTOM_COLUMN_LISTS_FILE) as json_file:
             customLists = json.load(json_file)
             packTreeViewHeader.setCustomLists(customLists)
         packTreeViewHeader.initMenu()
         tabTreeViewHeaderState = AppSettings.TABTREEVIEW_HEADER_STATE.value()
         if tabTreeViewHeaderState:
-            self.mainTabWidget.currentWidget().attrsTreeView.header().restoreState(tabTreeViewHeaderState)
+            self.itemPane.attrsTreeView.header().restoreState(tabTreeViewHeaderState)
 
     def applyLastSessionTreeFontSizes(self):
         fontSizeFilesView = AppSettings.FONTSIZE_FILES_VIEW.value()
@@ -452,7 +701,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def applyLastSessionOrientation(self):
         orientation = AppSettings.ORIENTATION.value()
-        self.setOrientation(orientation)
+        self.setOrientation(QtCore.Qt.Orientation(orientation))  # stored as int
 
     def applyLastSessionMainWindowSize(self):
         size = AppSettings.SIZE.value()
@@ -460,24 +709,32 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def applyLastSessionTheme(self):
         theme = AppSettings.THEME.value()
-        self.toggleTheme(theme)
+        # A theme of an older version may be gone
+        self.toggleTheme(theme if theme in self.themes else DEFAULT_THEME)
 
     def writeSettings(self):
         AppSettings.THEME.setValue(self.currTheme)
         AppSettings.SIZE.setValue(self.size())
         AppSettings.LEFT_ZONE_SIZE.setValue(self.mainLayoutWidget.size())
         AppSettings.RIGHT_ZONE_SIZE.setValue(self.subLayoutWidget.size())
-        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(self.filesToOpenOnStart())
+        if self._ownsRecovery:
+            AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(self.filesToOpenOnStart())
         AppSettings.FONTSIZE_FILES_VIEW.setValue(PacksTable.currFont.pointSize())
         AppSettings.FONTSIZE_DETAILED_VIEW.setValue(DetailedInfoTable.currFont.pointSize())
         AppSettings.PACKTREEVIEW_HEADER_STATE.setValue(self.mainTreeView.header().saveState())
         AppSettings.TABTREEVIEW_HEADER_STATE.setValue(
-            self.mainTabWidget.currentWidget().attrsTreeView.header().saveState())
-        # AppSettings.DEFAULT_NEW_FILETYPE_FILTER.setValue(self.packTreeView.defaultNewFileType)
+            self.itemPane.attrsTreeView.header().saveState())
 
     def openHandoverDocumentationTool(self):
         from aas_editor.tools.handover_doc_llm.handover_documentation_tool import HandoverDocumentationToolDialog
         dialog = HandoverDocumentationToolDialog(self)
-        dialog.handoverExtracted.connect(self.mainTreeView.add_handover_to_file)
+        dialog.handoverExtracted.connect(
+            lambda submodel: self.mainTreeView.add_handover_to_file(
+                submodel, dialog.pdfFiles()
+            )
+        )
         dialog.exec()
 
+
+def _key(file: str | Path) -> str:
+    return str(Path(file).absolute())

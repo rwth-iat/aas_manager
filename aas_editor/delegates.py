@@ -14,7 +14,7 @@ from basyx.aas.model.submodel import *
 
 from enum import Enum
 
-from PyQt6.QtGui import QPainter, QIntValidator
+from PyQt6.QtGui import QPainter
 from PyQt6.QtWidgets import QWidget, QStyledItemDelegate, QStyleOptionViewItem, QStyle, \
     QCompleter, QCheckBox
 from PyQt6 import QtCore
@@ -23,7 +23,13 @@ from PyQt6.QtCore import Qt, QModelIndex
 from aas_editor.settings import DEFAULT_COMPLETIONS
 from aas_editor.additional.classes import DictItem
 from aas_editor.utils.util_type import issubtype, isoftype
-from aas_editor.widgets.editWidgets import ComboBox, CompleterComboBox, DictItemEdit, LineEdit
+from aas_editor.widgets.editWidgets import (
+    ComboBox,
+    CompleterComboBox,
+    DictItemEdit,
+    LineEdit,
+    intValidator,
+)
 
 
 class ColorDelegate(QStyledItemDelegate):
@@ -67,7 +73,7 @@ class EditDelegate(ColorDelegate):
                 widget.setCompleter(completer)
         elif issubtype(objType, int):
             widget = LineEdit(parent)
-            widget.setValidator(QIntValidator())
+            widget.setValidator(intValidator())
         elif issubtype(objType, Enum):
             # add enum types to types
             enums = [member for member in objType]
@@ -101,9 +107,10 @@ class EditDelegate(ColorDelegate):
         if isoftype(index.data(Qt.ItemDataRole.EditRole), (Enum, DictItem)):
             obj = editor.currentData()
             model.setData(index, obj, Qt.ItemDataRole.EditRole)
-        elif isoftype(index.data(Qt.ItemDataRole.EditRole), int):
-            obj = int(editor.text())
-            model.setData(index, obj, Qt.ItemDataRole.EditRole)
+        elif isoftype(index.data(Qt.ItemDataRole.EditRole), int) \
+                and not isinstance(index.data(Qt.ItemDataRole.EditRole), bool):
+            if editor.text().strip("+-"):  # empty: keep the value
+                model.setData(index, int(editor.text()), Qt.ItemDataRole.EditRole)
         else:
             super().setModelData(editor, model, index)
 

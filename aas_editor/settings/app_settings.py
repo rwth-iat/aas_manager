@@ -10,6 +10,8 @@
 import datetime
 import typing
 from dataclasses import dataclass
+from email.utils import parseaddr
+from importlib.metadata import metadata
 from pathlib import Path
 
 import toml
@@ -30,7 +32,21 @@ def _register_search_path(path: Path) -> Path:
 
 SUBMODEL_TEMPLATES_FOLDER = _PACKAGE_DIR / "submodel_templates"
 
-PYPROJECT_TOML = toml.load(_PACKAGE_DIR.parent / "pyproject.toml")
+
+
+def readProject(pyproject: Path) -> dict:
+    """Project table of pyproject.toml, from package metadata when installed."""
+    if pyproject.is_file():  # source checkout and PyInstaller bundle
+        return toml.load(pyproject)
+    meta = metadata("aas_editor")
+    name, email = parseaddr(meta["Author-email"])
+    urls = dict(url.split(", ", 1) for url in meta.get_all("Project-URL"))
+    return {"project": {"version": meta["Version"], "description": meta["Summary"],
+                        "authors": [{"name": name, "email": email}],
+                        "urls": urls, "license": {"text": meta["License"]}}}
+
+
+PYPROJECT_TOML = readProject(_PACKAGE_DIR.parent / "pyproject.toml")
 
 VERSION = PYPROJECT_TOML["project"]["version"]
 APPLICATION_NAME = "AAS Manager"
@@ -57,7 +73,7 @@ DEFAULT_FONT = QFont()
 DEFAULT_FONT.setWeight(40)
 DEFAULT_FONT.setPointSize(12)
 
-MAX_UNDOS = 10
+MAX_UNDOS = 50  # steps of all files and views together
 MAX_RECENT_FILES = 10
 MAX_SIGNS_TO_SHOW = 1000
 MAX_SIGNS_TO_SHOW_IN_TREE = 150
@@ -107,6 +123,8 @@ SETTINGS = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, IAT,
 SETTINGS_FILE = Path(SETTINGS.fileName())
 RECOVERY_DIR = SETTINGS_FILE.with_suffix("") / "recovery"
 LOG_FILE = SETTINGS_FILE.with_suffix("") / "log.log"
+# Plugins: .py files that register views, loaded at start
+PLUGINS_DIR = SETTINGS_FILE.with_suffix("") / "plugins"
 # Interval between periodic recovery writes, so a native crash loses at most this
 # window of edits.
 RECOVERY_INTERVAL_MS = 300_000
@@ -146,7 +164,7 @@ class Setting:
 class AppSettings:
     THEME = Setting('theme', DEFAULT_THEME, str)
     SIZE = Setting('size', DEFAULT_MAINWINDOW_SIZE)
-    ORIENTATION = Setting('orientation', QtCore.Qt.Orientation.Vertical, int)
+    ORIENTATION = Setting("orientation", QtCore.Qt.Orientation.Horizontal, int)
     LEFT_ZONE_SIZE = Setting('leftZoneSize', QSize(300, 624))
     RIGHT_ZONE_SIZE = Setting('rightZoneSize', QSize(300, 624))
     AAS_FILES_TO_OPEN_ON_START = Setting('openedAasFiles', set())

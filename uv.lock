@@ -14,7 +14,6 @@ name = "aas-editor"
 version = "0.5.0"
 source = { editable = "." }
 dependencies = [
-    { name = "aas-test-engines" },
     { name = "basyx-python-sdk" },
     { name = "certifi" },
     { name = "jsonschema" },
@@ -43,7 +42,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aas-test-engines", specifier = "==1.0.3" },
     { name = "basyx-python-sdk", git = "https://github.com/rwth-iat/basyx-python-sdk?subdirectory=sdk&rev=aas_manager%2Fdevelop" },
     { name = "certifi" },
     { name = "jsonschema" },
@@ -64,22 +62,6 @@ requires-dist = [
     { name = "toml", specifier = ">=0.10.2" },
 ]
 provides-extras = ["dev", "build"]
-
-[[package]]
-name = "aas-test-engines"
-version = "1.0.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "fences" },
-    { name = "json-schema-tool" },
-    { name = "jsonpath-ng" },
-    { name = "pyyaml" },
-    { name = "requests" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/c8/8b/91465d446e8479dbbb5649d068fee1836a5f4b4756560513d80abf46df9e/aas_test_engines-1.0.3.tar.gz", hash = "sha256:6f05ef6c87ad2ff6a80c18c94d71047d39074f89824c940681bfd2759a231634", size = 56849, upload-time = "2025-08-05T08:51:54.745Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/03/a85b786431668c83ece17ce0d75f41267f9657beb54fc91dbc3096b6a47d/aas_test_engines-1.0.3-py3-none-any.whl", hash = "sha256:06a9fc998313af6b9f2cb912e0268d67861a173ff87b9f8fe8e13c369df0257f", size = 59837, upload-time = "2025-08-05T08:51:53.691Z" },
-]
 
 [[package]]
 name = "altgraph"
@@ -575,18 +557,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e0/4d/f332313098c1de1b2d2ff91cf2674415cc7cddab2ca1b01ae29774bd5fdf/docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015", size = 29341, upload-time = "2026-04-14T04:09:19.867Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/5f/ed01f9a3cdffbd5a008556fc7b2a08ddb1cc6ace7effa7340604b1d16699/docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b", size = 22484, upload-time = "2026-04-14T04:09:18.638Z" },
-]
-
-[[package]]
-name = "fences"
-version = "1.4.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/a3/9f/4db8ac8c1c60b504b05033a776cab5b1801404cb9dbce3ae4352dc8888c9/fences-1.4.0.tar.gz", hash = "sha256:ec8ba50f588667328d5ff2cf6740ebb2ad91db00912ff96f302c84915ae5e275", size = 65665, upload-time = "2024-10-01T22:12:29.398Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/55/e38c32a5f1ce2a7ededb8b44ff05940ba3bd3e1e0c8229e7bfc7fa90e45d/fences-1.4.0-py3-none-any.whl", hash = "sha256:ab25ce3a7c948de8724cd3a664800ba4f72835b2d4c330cb251e95e3a24226c0", size = 70901, upload-time = "2024-10-01T22:12:28.25Z" },
 ]
 
 [[package]]
@@ -1189,15 +1159,6 @@ wheels = [
 ]
 
 [[package]]
-name = "json-schema-tool"
-version = "0.4.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/7b/80/65232d7dea33c876c17e46cb61ced5a1c3880d0f7cf160c4b2b94160f6f1/json_schema_tool-0.4.0.tar.gz", hash = "sha256:2b90109a44ae3fe6237e8da9ff313aff2eb48a4ad367ca1734e9860110f9ffb7", size = 18759, upload-time = "2024-07-19T10:31:24.2Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/0c/b6e940d93ffd6b50bad262d20f7eaeaa1dc9f4e28a84574d52daed9fed5c/json_schema_tool-0.4.0-py3-none-any.whl", hash = "sha256:140414cfffd270e3b8f0eef22213c122c60cb5a112edf9596f5816b3aff7ad59", size = 16487, upload-time = "2024-07-19T10:31:21.613Z" },
-]
-
-[[package]]
 name = "jsonpatch"
 version = "1.47"
 source = { registry = "https://pypi.org/simple" }
@@ -1207,15 +1168,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8f/13/43ae689f9340dc7339dc7f5a3b1772edcd48fb1eb62fd5d801a2aa09d382/jsonpatch-1.47.tar.gz", hash = "sha256:5ed650b7517789e0f43428aa7b09442c0b90de0a0fd17a53fd0ebf55205c601e", size = 80423, upload-time = "2026-11-11T10:13:30.696Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5d/e9/a09b859f5fbd7a192ed40f9098fb746607ab46eaacc1eecaea713e4df0de/jsonpatch-1.47-py3-none-any.whl", hash = "sha256:c9ba6de59c481bf2be05041514ecb0d97f994aa645c4e00831805dbe2281811a", size = 25270, upload-time = "2026-11-11T10:13:29.316Z" },
-]
-
-[[package]]
-name = "jsonpath-ng"
-version = "1.16.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ca/15/bfb28139fc18edbc8a360aff4bd98be981065410eeabdf10b8d3ea8f982f/jsonpath_ng-1.16.0.tar.gz", hash = "sha256:a81066736e00d47d0c2b5c510d12b78d09b40fd1ec954e7beff1954a55606099", size = 124800, upload-time = "2026-11-04T14:37:02.513Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/59/a7/189b9c567504a84670cac5375bac7a1a1e2e2de260caae4298bbfc9b3168/jsonpath_ng-1.16.0-py3-none-any.whl", hash = "sha256:c5e28ddd70ebcaeba9af3c2b880933fbfeb108b5e68c9edb84e1b57803091218", size = 86201, upload-time = "2026-11-04T14:37:00.784Z" },
 ]
 
 [[package]]

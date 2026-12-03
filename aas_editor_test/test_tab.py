@@ -3,36 +3,31 @@ from PyQt6 import QtWebEngineWidgets  # noqa: F401
 from PyQt6.QtCore import Qt
 
 
-def test_path_field_gets_most_of_a_narrow_tab(qapp) -> None:
-    from aas_editor.widgets.tab import TabWidget, TabWithTreeView
+def newPane(qapp):
+    from aas_editor.widgets.tab import ItemPane
 
-    tabs = TabWidget()
-    tab = TabWithTreeView(parent=tabs)
-    tabs.addTab(tab, "item")
-    tabs.resize(550, 300)
-    tabs.show()
+    pane = ItemPane()
+    pane.resize(550, 300)
+    pane.show()
     qapp.processEvents()
-    # The path row holds only the path
-    assert tab.pathBar.width() >= tab.width() - 10
+    return pane
 
 
-def test_history_buttons_in_toolbar_and_path_at_bottom(qapp) -> None:
-    from aas_editor.widgets.tab import TabWidget, TabWithTreeView
+def test_path_bar_gets_rest_of_bottom_row(qapp) -> None:
+    pane = newPane(qapp)
+    rest = pane.width() - pane.navBar.width() - pane.objTypeLine.width()
+    assert pane.pathBar.width() >= rest - 20  # layout spacing
 
-    tabs = TabWidget()
-    tab = TabWithTreeView(parent=tabs)
-    tabs.addTab(tab, "item")
-    tabs.resize(550, 300)
-    tabs.show()
-    qapp.processEvents()
-    assert tab.toolBar.actions()[:2] == [tab.backAct, tab.forwardAct]
-    assert tab.pathBar.mapTo(tab, tab.pathBar.rect().topLeft()).y() > \
-        tab.splitter.geometry().bottom()
-    # Type field: top row, at the right border
-    typeLine = tab.objTypeLine
-    typeTopLeft = typeLine.mapTo(tab, typeLine.rect().topLeft())
-    assert typeTopLeft.y() + typeLine.height() <= tab.splitter.geometry().top()
-    assert typeTopLeft.x() + typeLine.width() >= tab.width() - 5
+
+def test_bottom_row_holds_history_path_and_type(qapp) -> None:
+    pane = newPane(qapp)
+    assert pane.navBar.actions() == [pane.backAct, pane.forwardAct]
+    tabsBottom = pane.viewTabs.geometry().bottom()
+    for widget in (pane.navBar, pane.pathBar, pane.objTypeLine):
+        assert widget.mapTo(pane, widget.rect().topLeft()).y() > tabsBottom
+    typeLine = pane.objTypeLine
+    assert typeLine.mapTo(pane, typeLine.rect().topLeft()).x() + typeLine.width() \
+        >= pane.width() - 5
 
 
 def pathModel():

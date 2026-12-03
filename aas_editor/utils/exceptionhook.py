@@ -29,6 +29,7 @@ def handle_exception(exc_type, exc_value, exc_traceback):
         return
 
     _handling_exception = True
+    quit = False  # also when the box itself fails
     try:
         logging.error("Uncaught exception", exc_info=(exc_type, exc_value, exc_traceback))
 
@@ -40,15 +41,27 @@ def handle_exception(exc_type, exc_value, exc_traceback):
 
         box = QtWidgets.QMessageBox(None)
         box.setIcon(QtWidgets.QMessageBox.Icon.Critical)
-        box.setText(f"An Exception was raised. Caught Exception: {exc_value}")
+        box.setText(f"An unexpected error occurred: {exc_value}")
+        box.setInformativeText(
+            "Unsaved changes were backed up. You can continue working; if something "
+            "looks wrong, save to a new file and restart AAS Manager. Details are in "
+            "the log; please report the bug via Help > Report Bug.")
         box.setDetailedText(
             "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
         )
+        quitButton = box.addButton(
+            "Quit", QtWidgets.QMessageBox.ButtonRole.DestructiveRole
+        )
+        box.setDefaultButton(
+            box.addButton("Continue", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        )
         box.exec()
+        quit = box.clickedButton() == quitButton
     finally:
         _handling_exception = False
 
-    sys.exit(1)
+    if quit:
+        sys.exit(1)
 
 
 sys.excepthook = handle_exception

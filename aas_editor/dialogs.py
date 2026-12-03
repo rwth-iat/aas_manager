@@ -149,6 +149,15 @@ class EditObjDialog(EditDialog):
     def getInputWidget(self):
         pass
 
+    def updateOkButton(self) -> None:
+        """OK only while no field breaks its schema rule."""
+        from aas_editor.widgets.editWidgets import StandardInputWidget
+
+        # A removed field may still exist until deleted: only shown ones count
+        invalid = any(w.invalid and w.isVisibleTo(self)
+                      for w in self.findChildren(StandardInputWidget))
+        self.buttonOk.setEnabled(not invalid)
+
     @checkIfAccepted
     def getObj2add(self):
         return self.inputWidget.getObj2add()

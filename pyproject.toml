@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools >= 61.0"]
+requires = ["setuptools >= 69.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,7 +9,6 @@ version = "0.5.0"
 dependencies = [
     "PyQt6",
     "basyx-python-sdk@git+https://github.com/rwth-iat/basyx-python-sdk@aas_manager/develop#subdirectory=sdk",
-    "aas-test-engines==1.0.3",
     "pytz>=2023.3",
     "PyQt6-WebEngine",
     "PyQt6-QScintilla",
@@ -36,13 +35,13 @@ maintainers = [
   {name = "Igor Garmaev", email = "i.garmaev@iat.rwth-aachen.de"},
 ]
 description = """
-AAS Manager is a free, open source, cross-platform viewer/editor based for Asset Administration Shell (AAS).
+AAS Manager is a free, open source, cross-platform viewer/editor for Asset Administration Shell (AAS).
 The editor is based on PyQt Framework and Eclipse BaSyx Python SDK (https://github.com/eclipse-basyx/basyx-python-sdk).
 Developed at the Chair of Information and Automation Systems for Process and Material Technology at RWTH Aachen.
 """
 readme = "README.md"
 license = {text = "GNU General Public License v3.0"}
-keywords = ["AAX"]
+keywords = ["AAS", "Asset Administration Shell", "AASX"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python"
@@ -61,17 +60,16 @@ pythonpath = ["."]
 testpaths = ["aas_editor_test"]
 
 [tool.setuptools.packages.find]
-where = ["aas_editor"]
-include = ["."]
+include = ["aas_editor", "aas_editor.*"]
+exclude = ["aas_editor.icons*", "aas_editor.themes*", "aas_editor.schemas*",
+           "aas_editor.submodel_templates*", "aas_editor.import_feature*"]
+
+[tool.setuptools.package-data]
+aas_editor = ["*.json", "*.ui", "icons/**/*", "themes/**/*", "schemas/*",
+              "submodel_templates/**/*"]
 
 
 [project.urls]
 Homepage = "https://github.com/rwth-iat/aas_manager"
 Repository = "https://github.com/rwth-iat/aas_manager.git"
 Issues = "https://github.com/rwth-iat/aas_manager/issues"
-
-[project.entry-points."spam"]
-aas_editor = "main:main"
-
-[project.gui-scripts]
-aas_editor = "main:main"

@@ -7,16 +7,16 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-from PyQt6.Qsci import QsciScintilla, QsciLexerJSON
+from PyQt6.Qsci import QsciLexer, QsciLexerJSON, QsciLexerXML, QsciScintilla
 from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QWidget
 
 
 class JSONEditor(QsciScintilla):
-    def __init__(self, parent=None):
+    def __init__(self, parent: QWidget = None, lexer: QsciLexer = None) -> None:
         super().__init__(parent)
-        # 1. Set the Lexer (Syntax Highlighting)
-        # QScintilla has a built-in JSON lexer
-        self.lexer = QsciLexerJSON()
+        # 1. Set the Lexer (Syntax Highlighting): JSON, or XML for repairing files
+        self.lexer = lexer or QsciLexerJSON()
         #self.lexer.setDefaultFont(QFont("Consolas", 10))
         self.setLexer(self.lexer)
 
@@ -76,6 +76,21 @@ class JSONEditor(QsciScintilla):
                 font = lexer.font(style_id)
                 font.setBold(True)
                 lexer.setFont(font, style_id)
+
+        if isinstance(lexer, QsciLexerXML):
+            set_style(QsciLexerXML.Tag, "#e06c75")
+            set_style(QsciLexerXML.UnknownTag, "#e06c75")
+            set_style(QsciLexerXML.XMLTagEnd, "#e06c75")
+            set_style(QsciLexerXML.Attribute, "#d19a66")
+            set_style(QsciLexerXML.HTMLDoubleQuotedString, "#98c379")
+            set_style(QsciLexerXML.HTMLSingleQuotedString, "#98c379")
+            set_style(QsciLexerXML.HTMLComment, "#7f848e")
+            set_style(QsciLexerXML.XMLStart, "#56b6c2")
+            set_style(QsciLexerXML.XMLEnd, "#56b6c2")
+            set_style(QsciLexerXML.Entity, "#56b6c2")
+            set_style(QsciLexerXML.CDATA, "#98c379")
+            self.setFoldMarginColors(QColor("#282c34"), QColor("#abb2bf"))
+            return
 
         # --- JSON Syntax Colors (VS Code / One Dark inspired) ---
 

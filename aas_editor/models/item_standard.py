@@ -231,6 +231,8 @@ class StandardItem(QObject):
             tooltip = self.typehintName
         else:
             tooltip = self._getDisplayRoleData(column, column_name)
+            if isinstance(tooltip, QVariant):  # the object has no such attribute
+                return tooltip
 
         tooltip = getLimitStr(tooltip)
         return tooltip if tooltip else QVariant()

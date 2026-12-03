@@ -187,3 +187,30 @@ class TestPdfProcessingThread:
         assert errors == []
         assert "Encrypted hello" in prompts[0]
         assert json.loads(emitted[0]) == json.loads(answer)
+
+
+def test_api_key_is_not_shown_when_switching_to_ollama(handover_dialog) -> None:
+    dialog = handover_dialog
+    providers = dialog.providerLineEdit
+    providers.setCurrentIndex(
+        next(i for i in range(providers.count()) if providers.itemText(i) != "Ollama")
+    )
+    dialog.apiKeyLineEdit.setText("sk-secret")
+    providers.setCurrentText("Ollama")
+    assert dialog.apiKeyLineEdit.text() == ""
+
+
+def test_same_pdf_name_from_two_folders_stays_apart(handover_dialog) -> None:
+    from PyQt6.QtWidgets import QListWidgetItem
+
+    dialog = handover_dialog
+    first = QListWidgetItem("manual.pdf")
+    first.setToolTip("/a/manual.pdf")
+    dialog.documentList.addItem(first)
+    assert dialog.uniquePdfName("/a/manual.pdf") == "manual.pdf"  # same file again
+    name = dialog.uniquePdfName("/b/manual.pdf")
+    assert name != "manual.pdf" and name.endswith(".pdf")
+    second = QListWidgetItem(name)
+    second.setToolTip("/b/manual.pdf")
+    dialog.documentList.addItem(second)
+    assert dialog.pdfFiles() == {"manual.pdf": "/a/manual.pdf", name: "/b/manual.pdf"}

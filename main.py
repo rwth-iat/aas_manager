@@ -10,6 +10,7 @@
 
 import sys
 import logging
+from logging.handlers import RotatingFileHandler
 import time
 
 from PyQt6 import QtWidgets
@@ -24,9 +25,12 @@ def main():
     # Settings create Qt objects at import, so they load after QApplication
     from aas_editor.settings.app_settings import LOG_FILE
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    # Appended and rotated: the traceback of a crash must survive the restart
+    handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=1,
+                                  encoding="utf-8")
     # force: importing aas_editor.settings already logs, installing a stderr handler
-    logging.basicConfig(level=logging.INFO, filename=LOG_FILE, filemode="w",
-                        force=True, format="%(asctime)s | %(levelname)s | %(message)s")
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True,
+                        format="%(asctime)s | %(levelname)s | %(message)s")
 
     from aas_editor.splash import newSplash, splashRemainingMs
     splash = newSplash()
@@ -40,6 +44,10 @@ def main():
     # causes the application to crash during initialization.
     initialize_all_icons()
 
+    from aas_editor.settings.app_settings import PLUGINS_DIR
+    from aas_editor.views.plugins import loadPlugins
+    pluginErrors = loadPlugins(PLUGINS_DIR)
+
     from aas_editor.editorApp import EditorApp as CurrentApp
     from aas_editor.treeviews.treeview_pack import READ_POOL
 
@@ -47,6 +55,9 @@ def main():
     fileToOpen = sys.argv[1] if len(sys.argv) > 1 else None
 
     window = CurrentApp(fileToOpen)
+    if pluginErrors:
+        failed = ", ".join(file.name for file, _ in pluginErrors)
+        window.statusBar().showMessage(f"Plugins failed: {failed}. Details in the log.")
 
     def showWindow():
         window.show()

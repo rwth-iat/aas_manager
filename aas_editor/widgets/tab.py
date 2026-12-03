@@ -16,27 +16,32 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
-from typing import List
+from pathlib import Path
+from typing import List, Optional
 
 from PyQt6.QtWebEngineCore import QWebEngineSettings, QWebEngineProfile
 from PyQt6.QtWebEngineWidgets import QWebEngineView
-from PyQt6.QtCore import pyqtSignal, QModelIndex, QPersistentModelIndex, QPoint, QMimeData, QUrl, \
-    QStandardPaths, Qt
-from PyQt6.QtGui import QPixmap, QRegion, QDrag, QCursor, QMouseEvent, \
-    QDragEnterEvent, QDragLeaveEvent, QDropEvent, QCloseEvent, QAction, QShortcut, QIcon, \
-    QResizeEvent
+from PyQt6.QtCore import pyqtSignal, QModelIndex, QPersistentModelIndex, QUrl, \
+    QStandardPaths, Qt, QAbstractItemModel, QAbstractProxyModel, QObject
+from PyQt6.QtGui import QAction, QShortcut, QIcon, QResizeEvent
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QTabWidget, QHBoxLayout, QFrame, \
-    QTabBar, QMenu, QSplitter, QPushButton, QMessageBox, QToolButton, QFileDialog, QLabel, QLayout, \
-    QSizePolicy
+    QSplitter, QPushButton, QMessageBox, QToolButton, QFileDialog, QLabel, QLayout, \
+    QSizePolicy, QComboBox, QStackedWidget
 
+from aas_editor.models.search_proxy_model import treePath
+from aas_editor.models.table_standard import history
 from aas_editor.settings.app_settings import *
-from aas_editor.settings.icons import FORWARD_ICON, BACK_ICON, SPLIT_VERT_ICON, SPLIT_HORIZ_ICON, ZOOM_IN_ICON, \
-    ZOOM_OUT_ICON, SETTINGS_ICON
+from aas_editor.settings.icons import FORWARD_ICON, BACK_ICON
 from aas_editor.settings.shortcuts import SC_BACK, SC_FORWARD, SC_SEARCH
+from aas_editor.utils.util import showInWebView
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets import SearchBar, ToolBar
 from aas_editor.widgets import LineEdit
+from aas_editor.views import ItemView, specificViews
+from aas_editor.widgets.json_view import JsonView
+from aas_editor.widgets.repair_view import RepairView
+from basyx.aas.model import Referable
 
 class PathBar(QWidget):
     """Path of the open item as clickable segments, like the Finder path bar"""
@@ -100,201 +105,21 @@ class PathBar(QWidget):
                                             metrics.horizontalAdvance(last.text()) - overflow))
 
 
-class TabBar(QTabBar):
-    indexTabToDrag = -1
-
-    def __init__(self, parent=None):
-        super(TabBar, self).__init__(parent)
-        self.menuIndexTab = None
-
-        self.setFixedHeight(TOOLBARS_HEIGHT)
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.setElideMode(Qt.TextElideMode.ElideRight)
-        self.setUsesScrollButtons(True)
-        self.setTabsClosable(True)
-        self.setMouseTracking(True)
-        self.setMovable(True)
-        self.setAcceptDrops(True)
-        self.initActions()
-        self.initMenu()
-        self.customContextMenuRequested.connect(self.openMenu)
-
-    def mousePressEvent(self, a0: QMouseEvent) -> None:
-        if a0.button() == Qt.MouseButton.RightButton:
-            self.menuIndexTab = self.tabAt(a0.pos())
-        super(TabBar, self).mousePressEvent(a0)
-
-    def mouseMoveEvent(self, a0: QMouseEvent) -> None:
-        if (a0.buttons() == Qt.MouseButton.LeftButton) and abs(a0.pos().y()) > 30:
-            globalPos = self.mapToGlobal(a0.pos())
-            posInTab = self.mapFromGlobal(globalPos)
-
-            TabBar.indexTabToDrag = self.currentIndex()
-
-            tabRect = self.tabRect(self.indexTabToDrag)
-            pixmap = QPixmap(tabRect.size())
-            self.render(pixmap, QPoint(), QRegion(tabRect))
-
-            mimeData = QMimeData()
-            drag = QDrag(self)
-            drag.setMimeData(mimeData)
-            drag.setPixmap(pixmap)
-            cursor = QCursor(Qt.CursorShape.OpenHandCursor)
-            drag.setHotSpot(cursor.pos())
-            drag.setHotSpot(a0.pos() - posInTab)
-            drag.setDragCursor(cursor.pixmap(), Qt.DropAction.MoveAction)
-            dropAction = drag.exec(Qt.DropAction.MoveAction)
-            # If the drag completed outside the tab bar, detach the tab and move
-            # the content to the current cursor position
-            if dropAction == Qt.DropAction.IgnoreAction:
-                a0.accept()
-                self.detachTab(self.indexTabToDrag, self.cursor().pos())
-        else:
-            super(TabBar, self).mouseMoveEvent(a0)
-
-    def dragEnterEvent(self, a0: QDragEnterEvent) -> None:
-        a0.accept()
-
-    def dragLeaveEvent(self, a0: QDragLeaveEvent) -> None:
-        a0.accept()
-
-    def dropEvent(self, a0: QDropEvent) -> None:
-        if a0.source() == self or self.indexTabToDrag < 0 or not isinstance(a0.source(), TabBar):
-            a0.accept()
-            return
-
-        a0.setDropAction(Qt.DropAction.MoveAction)
-        a0.accept()
-
-        insertAfter = self.tabAt(a0.position().toPoint())
-        try:
-            tab = a0.source().parentWidget().widget(self.indexTabToDrag)
-            packItem = QModelIndex(tab.packItem)
-            index=self.parentWidget().openItemInNewTab(packItem)
-            a0.source().tabCloseRequested.emit(self.indexTabToDrag)
-        except AttributeError as e:
-            print("Error occured while drop Event:", e)
-        else:
-            if insertAfter and insertAfter >= 0:
-                self.moveTab(index, insertAfter+1)
-        TabBar.indexTabToDrag = -1
-
-    def detachTab(self, index, point):
-        # Get the tab content
-        tab = self.parentWidget().widget(index)
-        packItem = QModelIndex(tab.packItem)
-
-        # Create a new detached tab window
-        detachedTab = TabWidget.openItemInNewWindow(packItem)
-        detachedTab.move(point)
-
-        self.tabCloseRequested.emit(index)
-
-    # noinspection PyArgumentList
-    def initActions(self):
-        self.closeAct = QAction("Close", self,
-                                statusTip="Close selected tab",
-                                triggered=lambda: self.tabCloseRequested.emit(self.menuIndexTab))
-
-        self.closeOthersAct = QAction("Close others", self,
-                                   statusTip="Close all tabs except selected",
-                                   triggered=lambda: self.closeOthers())
-
-        self.closeAllRightAct = QAction("Close all to the right", self,
-                                        statusTip="Close all tabs to the right",
-                                        triggered=lambda: self.closeAllRight())
-
-        self.closeAllLeftAct = QAction("Close all to the left", self,
-                                       statusTip="Close all tabs to the left",
-                                       triggered=lambda: self.closeAllLeft())
-
-        self.splitVerticallyAct = QAction(SPLIT_VERT_ICON,
-                                          "Split vertically", self,
-                                          statusTip="Split editor area into 2 tab groups",
-                                          triggered=lambda: self.splitVertically())
-
-        self.splitHorizontallyAct = QAction(SPLIT_HORIZ_ICON, "Split horizontally", self,
-                                            statusTip="Split editor area into 2 tab groups",
-                                            triggered=lambda: self.splitHorizontally())
 
 
-    def closeOthers(self):
-        for i in range(self.count()-1, -1, -1):
-            if i != self.menuIndexTab:
-                self.tabCloseRequested.emit(i)
-
-    def closeAllRight(self):
-        for i in range(self.count()-1, self.menuIndexTab - 1, -1):
-            if i != self.menuIndexTab:
-                self.tabCloseRequested.emit(i)
-
-    def closeAllLeft(self):
-        for i in range(self.menuIndexTab - 1, -1, -1):
-            if i != self.menuIndexTab:
-                self.tabCloseRequested.emit(i)
-
-    def splitHorizontally(self):
-        self.addTabWidget(orientation=Qt.Orientation.Vertical)
-
-    def splitVertically(self):
-        self.addTabWidget(orientation=Qt.Orientation.Horizontal)
-
-    def addTabWidget(self, orientation=Qt.Orientation.Horizontal):
-        tabWidget: TabWidget = self.parentWidget()
-        if not isinstance(tabWidget, QTabWidget):
-            raise TypeError("Parent widget of Tabbar must be of type QTabWidget",
-                            type(tabWidget))
-
-        splitter: QSplitter = tabWidget.parentWidget()
-        if not isinstance(splitter, QSplitter):
-            raise TypeError("Parent widget of TabWidget must be of type QSplitter",
-                            type(splitter))
-        splitter.setOrientation(orientation)
-
-        tab: TabWithTreeView = tabWidget.widget(self.menuIndexTab)
-        packItem = QModelIndex(tab.packItem)
-        newTabWidget = type(tabWidget)()
-        newTabWidget.openItem(packItem)
-
-        if orientation == Qt.Orientation.Horizontal:
-            size = int(tabWidget.width()/2)
-        else:
-            size = int(tabWidget.height()/2)
-
-        newTabWidgetIndex = splitter.indexOf(tabWidget) + 1
-        sizes = splitter.sizes()
-        sizes[splitter.indexOf(tabWidget)] = size
-        sizes.insert(newTabWidgetIndex, size)
-
-        splitter.insertWidget(newTabWidgetIndex, newTabWidget)
-        splitter.setSizes(sizes)
-
-    def initMenu(self) -> None:
-        self.menu = QMenu(self)
-        self.menu.addAction(self.closeAct)
-        self.menu.addAction(self.closeOthersAct)
-        self.menu.addAction(self.closeAllRightAct)
-        self.menu.addAction(self.closeAllLeftAct)
-        self.menu.addSeparator()
-        self.menu.addAction(self.splitVerticallyAct)
-        self.menu.addAction(self.splitHorizontallyAct)
-
-    def openMenu(self, point):
-        self.menu.exec(self.mapToGlobal(point))
-
-
-class TabWithTreeView(QWidget):
+class ItemPane(QWidget):
+    """Right pane: one object of the file tree, in views chosen by the tab bar:
+    Detail (attribute tree), JSON and Specific (best matching custom view)."""
     currItemChanged = pyqtSignal(['QModelIndex'])
+    openedWindows: List["ItemPane"] = []  # keep "Open in new window" panes alive
 
-    def __init__(self, packItem=QModelIndex(), parent: 'TabWidget' = None,
-                 treeViewCls = None, treeViewClsKwargs = None):
-        super(TabWithTreeView, self).__init__(parent)
-        self.tabWidget = parent
+    def __init__(self, packItem: QModelIndex = QModelIndex(), parent: QWidget = None,
+                 treeViewCls: Optional[type] = None,
+                 treeViewClsKwargs: Optional[dict] = None) -> None:
+        super().__init__(parent)
         self.icon = QIcon()
         self.initActions()
 
-        self.pathWidget = QWidget(self)
-        self.pathWidget.show()
         self.pathBar = PathBar(self)
         self.pathBar.itemClicked.connect(self.openItem)
         self.objTypeLine = LineEdit(self, placeholderText="Object Type")
@@ -323,40 +148,48 @@ class TabWithTreeView(QWidget):
             treeViewCls = AttrsTreeView
         self.attrsTreeView = treeViewCls(self) if not treeViewClsKwargs else treeViewCls(self, **treeViewClsKwargs)
         self.attrsTreeView.setFrameShape(QFrame.Shape.NoFrame)
+        self.attrsTreeView.openInCurrTabClicked.connect(self.openItem)
+        self.attrsTreeView.openInNewWindowClicked.connect(ItemPane.openItemInNewWindow)
 
         self.initToolbar()
         self.searchBar = SearchBar(self.attrsTreeView, parent=self,
                                    filterColumns=[ATTRIBUTE_COLUMN, VALUE_COLUMN], closable=True)
         self.searchBar.hide()
-        self.openSearchBarSC = QShortcut(SC_SEARCH, self, activated=self.searchBar.showFocused)
+
+        self.jsonView = JsonView(self)
+        self.jsonView.applyRequested.connect(self._applyJson)
+        self.repairView = RepairView(self)
+        self.repairView.closed.connect(
+            lambda: self.paneStack.setCurrentWidget(self.normalPage))
+
+        # Specific tab: the best matching view; a choice if several match
+        self.specificChoice = QComboBox(self, toolTip="Views for this object")
+        self.specificChoice.hide()
+        self.specificChoice.currentIndexChanged.connect(lambda _: self._showSpecific())
+        self.specificStack = QStackedWidget(self)
+        self.specificError = QLabel(self, wordWrap=True)
+        self.specificError.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.specificStack.addWidget(self.specificError)
+        self._matches: List[type] = []
+        self._views: dict = {}  # view class -> ItemView instance, reused
+        self._preferredPage: Optional[QWidget] = None  # user's last chosen tab
+        self._switchingTab = False
+        self._watchedModels = set()
+        # Model and rows of the shown item while the rows of an ancestor are rebuilt
+        self._rebuilt: Optional[tuple] = None
+        history.replayed.connect(self._onReplayed)
 
         self.packItem = QPersistentModelIndex(QModelIndex())
         self.prevItems = []
         self.nextItems = []
+        self._initLayout()
         if packItem.isValid():
             self.openItem(packItem)
         else:
             self.openEmptyItem()
 
-        self._initLayout()
-
     def initToolbar(self):
         self.toolBar = ToolBar(self)
-        self.toolBar.addAction(self.backAct)
-        self.toolBar.addAction(self.forwardAct)
-        self.toolBar.addSeparator()
-
-        settingsBtn = QToolButton(icon=SETTINGS_ICON)
-        settingsBtn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menuSettings = QMenu("Settings")
-        menuSettings.addAction(QAction("Hide/show tabs bar", self,
-                       statusTip="Hide/show tabs bar",
-                       toggled=lambda a: self.tabWidget.tabBar().show() if a else self.tabWidget.tabBar().hide(),
-                       checkable=True,
-                       checked=not self.tabWidget.tabBar().isHidden()))
-        settingsBtn.setMenu(menuSettings)
-        self.toolBar.addWidget(settingsBtn)
-
         self.toolBar.addAction(self.attrsTreeView.collapseAllAct)
         self.toolBar.addAction(self.attrsTreeView.expandAllAct)
         self.toolBar.addSeparator()
@@ -364,7 +197,10 @@ class TabWithTreeView(QWidget):
         self.toolBar.addAction(self.attrsTreeView.redoAct)
         self.toolBar.addAction(self.attrsTreeView.editCreateInDialogAct)
         self.toolBar.addAction(self.attrsTreeView.addAct)
-        self.toolBar.addSeparator()
+
+        self.navBar = ToolBar(self)
+        self.navBar.addAction(self.backAct)
+        self.navBar.addAction(self.forwardAct)
 
     # noinspection PyArgumentList
     def initActions(self):
@@ -387,6 +223,18 @@ class TabWithTreeView(QWidget):
 
     def windowIcon(self) -> QIcon:
         return self.packItem.data(Qt.ItemDataRole.DecorationRole)
+
+    @classmethod
+    def openItemInNewWindow(cls, packItem: QModelIndex) -> "ItemPane":
+        pane = cls(packItem)
+        pane.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        pane.resize(800, 500)
+        # The main window's Find does not reach this window
+        pane.findShortcut = QShortcut(SC_SEARCH, pane, activated=pane.find)
+        cls.openedWindows.append(pane)
+        pane.destroyed.connect(lambda: cls.openedWindows.remove(pane))
+        pane.show()
+        return pane
 
     def openItem(self, packItem: QModelIndex):
         if not packItem == QModelIndex(self.packItem):
@@ -411,31 +259,228 @@ class TabWithTreeView(QWidget):
         self._openItem(QModelIndex())
 
     def _openItem(self, packItem: QModelIndex):
-        try:
-            currTab: TabWithTreeView = self.tabWidget.currentWidget()
-            state = currTab.attrsTreeView.header().saveState()
-        except AttributeError:
-            # if there is no curr widget, there is no current header state, it
-            state = None
-
+        self._resolveUnappliedJson()
         self.packItem = QPersistentModelIndex(packItem.siblingAtColumn(0))
+        model = packItem.model()
+        if model is not None and id(model) not in self._watchedModels:
+            self._watchedModels.add(id(model))
+            model.rowsAboutToBeRemoved.connect(self._onRowsAboutToBeRemoved)
+            model.rowsRemoved.connect(self._onRowsRemoved)
+            model.dataChanged.connect(self._onDataChanged)
 
         self.packItemObj = self.packItem.data(OBJECT_ROLE)
         self.updateMediaWidget()
         self.pathBar.setIndex(QModelIndex(self.packItem))
-        self.objTypeLine.setText(getTypeName(type(self.packItemObj)))
+        self.objTypeLine.setText(getTypeName(type(self.packItemObj))
+                                 if self.packItem.isValid() else "")
 
         icon = self.packItem.data(Qt.ItemDataRole.DecorationRole)
         if icon:
             self.setWindowIcon(icon)
         self.setWindowTitle(self.packItem.data(Qt.ItemDataRole.DisplayRole))
         self.attrsTreeView.newPackItem(self.packItem)
+        self._updateViews()
         self.currItemChanged.emit(QModelIndex(self.packItem))
 
-        self.forwardAct.setEnabled(True) if self.nextItems else self.forwardAct.setDisabled(True)
-        self.backAct.setEnabled(True) if self.prevItems else self.backAct.setDisabled(True)
-        if state:
-            self.attrsTreeView.header().restoreState(state)
+        self.forwardAct.setEnabled(bool(self.nextItems))
+        self.backAct.setEnabled(bool(self.prevItems))
+
+    def _onRowsAboutToBeRemoved(self) -> None:
+        """Rows of an edited object are rebuilt: remember where the shown one is."""
+        model = self.packItem.model()
+        if model is not None and self._rebuilt is None and _refreshing(model):
+            self._rebuilt = (model, treePath(QModelIndex(self.packItem)))
+
+    def _onRowsRemoved(self) -> None:
+        """A removed object leaves no stale view or history entry behind."""
+        self.prevItems = [i for i in self.prevItems if i.isValid()]
+        self.nextItems = [i for i in self.nextItems if i.isValid()]
+        if not self.packItem.isValid() and self.pathBar.segments \
+                and self._rebuilt is None:  # rebuilt: found again in _onDataChanged
+            self.openEmptyItem()
+
+    def _openRebuilt(self) -> None:
+        """The rows are rebuilt (their last signal): show the object's new row."""
+        (model, rows), self._rebuilt = self._rebuilt, None
+        if self.packItem.isValid():
+            return  # not below the rebuilt rows
+        index = QModelIndex()
+        for row in rows:
+            index = model.index(row, 0, index)
+        if index.isValid() and index.data(OBJECT_ROLE) is self.packItemObj:
+            self.packItem = QPersistentModelIndex(index)  # unapplied JSON applies here
+            self._openItem(index)
+        else:
+            self.openEmptyItem()
+
+    def canFind(self) -> bool:
+        return self.isRepairing() \
+            or self.viewTabs.currentWidget() in (self.detailPage, self.jsonPage)
+
+    def find(self) -> None:
+        """Ctrl+F: the search bar of the Detail tab or the JSON tab's find bar."""
+        if self.isRepairing():
+            self.repairView.view.showFind()
+        elif self.viewTabs.currentWidget() is self.jsonPage:
+            self.jsonView.showFind()
+        elif self.viewTabs.currentWidget() is self.detailPage:
+            self.searchBar.showFocused()
+
+    # Repairing a file that cannot be opened: its text instead of the views
+
+    def isRepairing(self) -> bool:
+        return self.paneStack.currentWidget() is self.repairView
+
+    def repairFile(self, file: Path, readerError: Optional[str] = None) -> bool:
+        """Show the file's text for repair; False if it cannot be shown.
+        readerError: why it could still not be opened after a repair."""
+        if self.isRepairing() and not self.repairView.closeRepair():
+            return False
+        try:
+            self.repairView.openFile(file, readerError)
+        except ValueError as e:
+            QMessageBox.warning(self, "Cannot repair", str(e))
+            return False
+        self.paneStack.setCurrentWidget(self.repairView)
+        self.repairView.view.editor.setFocus()
+        return True
+
+    # JSON tab
+
+    def showJsonAt(self, path: tuple) -> None:
+        """The JSON tab with the cursor on a field of the object."""
+        if not self.viewTabs.isTabEnabled(self.viewTabs.indexOf(self.jsonPage)):
+            return
+        self.viewTabs.setCurrentWidget(self.jsonPage)
+        self.jsonView.goToPath(path)
+
+    def _resolveUnappliedJson(self, quitting: bool = False) -> bool:
+        """Leaving an object with unapplied JSON: apply it or drop it.
+
+        quitting: Cancel is offered, a discard is left for the window to drop.
+        False if cancelled.
+        """
+        if not self.jsonView.isDirty() or self.jsonView.obj is None:
+            return True
+        if not self.packItem.isValid() or _beingRemoved(QModelIndex(self.packItem)):
+            # The object is gone: nothing to apply the JSON to
+            self.jsonView.revert()
+            return True
+        buttons = QMessageBox.StandardButton.Apply | QMessageBox.StandardButton.Discard
+        if quitting:
+            buttons |= QMessageBox.StandardButton.Cancel
+        answer = QMessageBox.question(
+            self, "Unapplied JSON changes",
+            f"Apply the JSON changes to {self.packItem.data(NAME_ROLE)}?",
+            buttons, QMessageBox.StandardButton.Apply)
+        if answer == QMessageBox.StandardButton.Cancel:
+            return False
+        if answer == QMessageBox.StandardButton.Apply and not self.jsonView.apply():
+            QMessageBox.warning(self, "JSON changes dropped",
+                                self.jsonView.errorLabel.text())
+        if not quitting:
+            self.jsonView.revert()
+        return True
+
+    def _applyJson(self, obj: object) -> None:
+        index = QModelIndex(self.packItem)
+        model = index.model()
+        if not model.setData(index, obj, Qt.ItemDataRole.EditRole):
+            source = model.sourceModel() if hasattr(model, "sourceModel") else model
+            error = getattr(source, "lastErrorMsg", "") \
+                or "The object could not be replaced"
+            self.jsonView.showError(error.splitlines()[0])
+            return
+        pack = index.data(PACKAGE_ROLE)
+        if pack is not None:
+            pack.changed = True
+        self.window().setWindowModified(True)
+        self.jsonView.showObject(index.data(OBJECT_ROLE))
+        self._openItem(index)  # rebuild Detail and Specific for the new object
+
+    def _onDataChanged(self) -> None:
+        """Edits elsewhere show in the JSON tab, unless it has own changes."""
+        if self._rebuilt is not None:
+            self._openRebuilt()
+        if (
+            self.packItem.isValid()
+            and self.packItem.data(OBJECT_ROLE) is not self.packItemObj
+        ):
+            # Replaced (dialog, JSON, paste): show and edit the new object
+            self._openItem(QModelIndex(self.packItem))
+            return
+        if self.viewTabs.currentWidget() is self.jsonPage:
+            self._showJson()
+
+    def _onReplayed(self, model: QObject) -> None:
+        """Undo or redo through another model: show the item as it is now."""
+        if model is not self.attrsTreeView.sourceModel() and self.packItem.isValid():
+            self._openItem(QModelIndex(self.packItem))
+
+    def _showJson(self) -> None:
+        if self.packItem.isValid() and not self.jsonView.isDirty():
+            self.jsonView.showObject(self.packItem.data(OBJECT_ROLE))
+
+    # Specific tab
+
+    def specificView(self) -> Optional[ItemView]:
+        """The view shown in the Specific tab, if any."""
+        widget = self.specificStack.currentWidget()
+        return next((v for v in self._views.values() if v.widget is widget), None)
+
+    def _onTabChanged(self) -> None:
+        if self._switchingTab:
+            return
+        self._preferredPage = self.viewTabs.currentWidget()
+        self._showCurrentPage()
+
+    def _showCurrentPage(self) -> None:
+        page = self.viewTabs.currentWidget()
+        if page is self.jsonPage:
+            self._showJson()
+        elif page is self.specificPage:
+            self._showSpecific()
+
+    def _updateViews(self) -> None:
+        obj = self.packItemObj if self.packItem.isValid() else None
+        self._matches = specificViews(obj) if obj is not None else []
+        self.specificChoice.blockSignals(True)
+        self.specificChoice.clear()
+        self.specificChoice.addItems([view.name for view in self._matches])
+        self.specificChoice.blockSignals(False)
+        self.specificChoice.setVisible(len(self._matches) > 1)
+
+        enabled = {self.detailPage: True,
+                   self.jsonPage: isinstance(obj, Referable),
+                   self.specificPage: bool(self._matches)}
+        # Switch first: Qt moves away from a disabled current tab on its own
+        self._switchingTab = True
+        preferred = self._preferredPage or self.detailPage
+        self.viewTabs.setCurrentWidget(
+            preferred if enabled[preferred] else self.detailPage)
+        for page, tip in ((self.jsonPage, "Only AAS objects can be shown as JSON"),
+                          (self.specificPage, "No specific view for this object")):
+            index = self.viewTabs.indexOf(page)
+            self.viewTabs.setTabEnabled(index, enabled[page])
+            self.viewTabs.setTabToolTip(index, "" if enabled[page] else tip)
+        self._switchingTab = False
+        self._showCurrentPage()
+
+    def _showSpecific(self) -> None:
+        if not self._matches:
+            return
+        viewCls = self._matches[max(0, self.specificChoice.currentIndex())]
+        try:  # a broken (plugin) view must not break opening objects
+            if viewCls not in self._views:
+                self._views[viewCls] = viewCls(self.specificStack)
+                self.specificStack.addWidget(self._views[viewCls].widget)
+            view = self._views[viewCls]
+            view.showItem(QModelIndex(self.packItem))
+            self.specificStack.setCurrentWidget(view.widget)
+        except Exception as e:
+            logging.exception(f"View {viewCls.name} failed")
+            self.specificError.setText(f"The view {viewCls.name} failed: {e}")
+            self.specificStack.setCurrentWidget(self.specificError)
 
     def updateMediaWidget(self):
         if self.packItem.data(IS_MEDIA_ROLE):
@@ -452,7 +497,12 @@ class TabWithTreeView(QWidget):
                 if self.packItem.data(IS_URL_MEDIA_ROLE):
                     self.mediaWidget.load(QUrl(mediaContent.value))
                 else:
-                    self.mediaWidget.setContent(mediaContent.value, mediaContent.content_type)
+                    showInWebView(
+                        self.mediaWidget,
+                        mediaContent.value,
+                        mediaContent.content_type,
+                        self.packItem.data(NAME_ROLE),
+                    )
             except Exception as e:
                 logging.exception(e)
                 self.mediaWidget.setContent(b"Error occurred while loading media")
@@ -489,172 +539,77 @@ class TabWithTreeView(QWidget):
         return False
 
     def _initLayout(self):
+        # Detail: attribute tree with its toolbar, search bar and media preview
         toolBarWidget = QWidget()
         toolBarLayout = QHBoxLayout(toolBarWidget)
         toolBarLayout.setContentsMargins(0, 0, 0, 0)
         toolBarLayout.addWidget(self.toolBar)
         toolBarLayout.addStretch()
-        toolBarLayout.addWidget(self.objTypeLine)
         toolBarWidget.setFixedHeight(TOOLBARS_HEIGHT)
-
-        # Own row at the bottom, like the Finder path bar
-        pathBarWidget = QWidget()
-        pathBarLayout = QHBoxLayout(pathBarWidget)
-        pathBarLayout.setContentsMargins(0, 0, 0, 0)
-        pathBarLayout.addWidget(self.pathBar)
-        pathBarWidget.setFixedHeight(TOOLBARS_HEIGHT)
-
-        treeViewWidget = QWidget()
-        treeViewLayout = QVBoxLayout(treeViewWidget)
-        treeViewLayout.setContentsMargins(0, 0, 0, 0)
-        treeViewLayout.addWidget(self.attrsTreeView)
 
         self.splitter = QSplitter()
         self.splitter.setOrientation(Qt.Orientation.Horizontal)
         self.splitter.setContentsMargins(0, 0, 0, 0)
-        self.splitter.addWidget(treeViewWidget)
+        self.splitter.addWidget(self.attrsTreeView)
         self.splitter.addWidget(self.mediaViewWidget)
 
-        layout = QVBoxLayout(self)
+        self.detailPage = QWidget()
+        detailLayout = QVBoxLayout(self.detailPage)
+        detailLayout.setContentsMargins(0, 2, 0, 0)
+        detailLayout.setSpacing(2)
+        detailLayout.addWidget(toolBarWidget)
+        detailLayout.addWidget(self.searchBar)
+        detailLayout.addWidget(self.splitter)
+
+        self.specificPage = QWidget()
+        specificLayout = QVBoxLayout(self.specificPage)
+        specificLayout.setContentsMargins(0, 2, 0, 0)
+        specificLayout.addWidget(self.specificChoice)
+        specificLayout.addWidget(self.specificStack)
+
+        self.viewTabs = QTabWidget(self, documentMode=True)
+        self.jsonPage = self.jsonView
+        self.viewTabs.addTab(self.detailPage, "Detail")
+        self.viewTabs.addTab(self.jsonPage, "JSON")
+        self.viewTabs.addTab(self.specificPage, "Specific")
+        self.viewTabs.currentChanged.connect(lambda _: self._onTabChanged())
+
+        # Bottom row, like the Finder path bar: history, path, type
+        pathBarWidget = QWidget()
+        pathBarLayout = QHBoxLayout(pathBarWidget)
+        pathBarLayout.setContentsMargins(0, 0, 0, 0)
+        pathBarLayout.addWidget(self.navBar)
+        pathBarLayout.addWidget(self.pathBar)
+        pathBarLayout.addWidget(self.objTypeLine)
+        pathBarWidget.setFixedHeight(TOOLBARS_HEIGHT)
+
+        self.normalPage = QWidget()
+        layout = QVBoxLayout(self.normalPage)
         layout.setObjectName("tabLayout")
-        layout.addWidget(toolBarWidget)
-        layout.addWidget(self.searchBar)
-        layout.addWidget(self.splitter)
+        layout.addWidget(self.viewTabs)
         layout.addWidget(pathBarWidget)
         layout.setSpacing(2)
         layout.setContentsMargins(0, 2, 0, 2)
 
+        # The repair editor replaces the views while a file is repaired
+        self.paneStack = QStackedWidget(self)
+        self.paneStack.addWidget(self.normalPage)
+        self.paneStack.addWidget(self.repairView)
+        paneLayout = QVBoxLayout(self)
+        paneLayout.setContentsMargins(0, 0, 0, 0)
+        paneLayout.addWidget(self.paneStack)
 
-class TabWidget(QTabWidget):
-    # signal for changing current item in packet treeview
-    currItemChanged = pyqtSignal(['QModelIndex'])
-    openedTabWidgets = []
 
-    def __init__(self, parent: QWidget = None, unclosable=False,
-                 tabBarCls=TabBar, tabBarClsKwargs = None,
-                 tabCls=TabWithTreeView, tabClsKwargs = None):
-        super(TabWidget, self).__init__(parent)
-        self.unclosable = unclosable
+def _beingRemoved(index: QModelIndex) -> bool:
+    """Deleting the object moves the tree's current row while its row still exists."""
+    model = index.model()
+    if isinstance(model, QAbstractProxyModel):
+        index, model = model.mapToSource(index), model.sourceModel()
+    return model.beingRemoved(index)
 
-        self.initActions()
-        self.buildHandlers()
 
-        self.setTabBar(tabBarCls(self) if not tabBarClsKwargs else tabBarCls(self, **tabBarClsKwargs))
-        self.setAcceptDrops(True)
-        self.setStyleSheet("QTabBar::tab { height: 25px; width: 200px}")
-        self.setCurrentIndex(-1)
-        self.resize(QSize(800, 500))
-        TabWidget.openedTabWidgets.append(self)
-        self.tabCls = tabCls
-        self.tabClsKwargs = tabClsKwargs
-
-    def closeEvent(self, a0: QCloseEvent) -> None:
-        TabWidget.openedTabWidgets.remove(self)
-        super(TabWidget, self).closeEvent(a0)
-
-    # noinspection PyArgumentList
-    def initActions(self):
-        self.zoomInAct = QAction(ZOOM_IN_ICON, "Zoom in", self,
-                                 statusTip="Zoom in detailed info",
-                                 triggered=lambda: self.zoomIn())
-
-        self.zoomOutAct = QAction(ZOOM_OUT_ICON, "Zoom out", self,
-                                  statusTip="Zoom out detailed info",
-                                  triggered=lambda: self.zoomOut())
-
-    def zoomIn(self):
-        if isinstance(self.currentWidget(), TabWithTreeView):
-            self.currentWidget().attrsTreeView.zoomIn()
-
-    def zoomOut(self):
-        if isinstance(self.currentWidget(), TabWithTreeView):
-            self.currentWidget().attrsTreeView.zoomOut()
-
-    def buildHandlers(self):
-        self.tabCloseRequested.connect(self.removeTab)
-        self.currentChanged.connect(self.onCurrTabChanged)
-
-    def tabInserted(self, index):
-        super(TabWidget, self).tabInserted(index)
-        tab: TabWithTreeView = self.widget(index)
-        tab.windowTitleChanged.connect(lambda text: self.setTabText(self.indexOf(tab), text))
-        tab.windowIconChanged.connect(lambda icon: self.setTabIcon(self.indexOf(tab), icon))
-        tab.currItemChanged.connect(lambda packItem: self.onCurrTabItemChanged(tab, packItem))
-        tab.attrsTreeView.openInCurrTabClicked.connect(self.openItem)
-        tab.attrsTreeView.openInNewTabClicked.connect(self.openItemInNewTab)
-        tab.attrsTreeView.openInBgTabClicked.connect(self.openItemInBgTab)
-        tab.attrsTreeView.openInNewWindowClicked.connect(TabWidget.openItemInNewWindow)
-
-    def onCurrTabItemChanged(self, tab: 'TabWithTreeView', packItem: QModelIndex):
-        if tab == self.currentWidget():
-            self.currItemChanged.emit(packItem)
-
-    def onCurrTabChanged(self, index: int):
-        if index >= 0:
-            packItem = QModelIndex(self.widget(index).packItem)
-            self.currItemChanged.emit(packItem)
-        else:
-            self.currItemChanged.emit(QModelIndex())
-
-    def openItem(self, packItem: QModelIndex = QModelIndex()) -> int:
-        if not self.count():
-            return self.openItemInNewTab(packItem)
-        else:
-            self.currentWidget().openItem(packItem)
-            return self.currentIndex()
-
-    @classmethod
-    def openItemInNewWindow(cls, packItem: QModelIndex) -> int:
-        tabWindow = cls()
-        tabWindow.openItemInNewTab(packItem)
-        tabWindow.setWindowModality(Qt.WindowModality.NonModal)
-        tabWindow.setWindowTitle("Tabs")
-        tabWindow.show()
-        return tabWindow
-
-    def openItemInNewTab(self, packItem: QModelIndex, afterCurrent: bool = True) -> int:
-        kwargs = self.tabClsKwargs if self.tabClsKwargs else {}
-        tab = self.tabCls(packItem, parent=self, **kwargs)
-        tabIndex = self.newTab(tab, afterCurrent)
-        self.setCurrentWidget(tab)
-        self.currItemChanged.emit(packItem)
-        return tabIndex
-
-    def openItemInBgTab(self, packItem: QModelIndex) -> int:
-        kwargs = self.tabClsKwargs if self.tabClsKwargs else {}
-        tab = self.tabCls(packItem, parent=self, **kwargs)
-        tabIndex = self.newTab(tab, afterCurrent=True)
-        return tabIndex
-
-    def newTab(self, widget: QWidget, afterCurrent: bool = False) -> int:
-        icon = widget.windowIcon() if widget.windowIcon() else QIcon()
-        label = widget.windowTitle() if widget.windowTitle() else ""
-        if afterCurrent:
-            tabIndex = self.insertTab(self.currentIndex()+1, widget, icon, label)
-        else:
-            tabIndex = self.addTab(widget, icon, label)
-        return tabIndex
-
-    def setCurrentTab(self, tabName: str):
-        for index in range(self.count()):
-            if self.tabText(index) == tabName:
-                tab = self.widget(index)
-                self.setCurrentWidget(tab)
-                return True
-        return False
-
-    def removeTab(self, index: int):
-        if self.unclosable and self.count() == 1:
-            return
-        widget = self.widget(index)
-        if widget is not None:
-            widget.deleteLater()
-        super(TabWidget, self).removeTab(index)
-        if not self.unclosable and not self.count():
-            self.deleteLater()
-
-    def removePackTab(self, packItem: QModelIndex):
-        for tabIndex in range(self.count()-1, -1, -1):
-            tab: TabWithTreeView = self.widget(tabIndex)
-            if QModelIndex(tab.packItem).siblingAtColumn(0) == packItem.siblingAtColumn(0):
-                self.removeTab(tabIndex)
+def _refreshing(model: QAbstractItemModel) -> bool:
+    """The source model rebuilds rows that keep their objects (see update)."""
+    if isinstance(model, QAbstractProxyModel):
+        model = model.sourceModel()
+    return getattr(model, "refreshing", False)

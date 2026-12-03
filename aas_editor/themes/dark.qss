@@ -308,7 +308,7 @@ QMenu::indicator:exclusive:checked:selected
 QMenu::right-arrow
 {
     margin: 0.5ex;
-    border-image: url(:/light/right_arrow.svg);
+    border-image: url(themes:light/right_arrow.svg);
     width: 0.6ex;
     height: 0.9ex;
 }

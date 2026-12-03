@@ -13,19 +13,80 @@ import io
 import json
 import logging
 import os
+import re
+import shutil
+import threading
+import dataclasses
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Union, Iterable, Optional
+from typing import List, Union, Iterable, Optional
 import mimetypes
+
+import pyecma376_2
 
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter
 from basyx.aas.adapter.json import write_aas_json_file, read_aas_json_file_into
 from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into
+from basyx.aas.util import traversal
 from basyx.aas.model import AssetAdministrationShell, Submodel, ConceptDescription, \
-    SetIdentifiableStore, Key, ModelReference
+    SetIdentifiableStore, Key, ModelReference, File
 
 from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
 from aas_editor.settings.app_settings import AppSettings
+from aas_editor.utils.recovery import delete_recovery_file
+
+
+@dataclass
+class DroppedObject:
+    """An object the tolerant reader skipped: it is not in the package."""
+    type: str
+    idShort: Optional[str]
+    line: Optional[int]
+    reason: str
+
+    def text(self) -> str:
+        line = f"Line {self.line}: " if self.line else ""
+        name = f" '{self.idShort}'" if self.idShort else ""
+        return f"{line}{self.type}{name}: {self.reason}"
+
+
+class _DroppedCollector(logging.Handler):
+    """Collects what basyx skips while reading tolerantly, in this thread only:
+    several files may be read at the same time."""
+    XML = re.compile(r"(?P<reason>.*?)\s*-> Failed to construct (?:\w+:)?(?P<type>\w+) "
+                     r"on line (?P<line>\d+)", re.S)
+    JSON = re.compile(r"Error while trying to convert JSON object into (?P<type>\w+): "
+                      r"(?P<reason>.*?) >>> (?P<data>.*)", re.S)
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.thread = threading.get_ident()
+        self.dropped: List[DroppedObject] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread != self.thread:
+            return
+        message = record.getMessage()
+        if message.startswith("Expected a "):
+            return  # follows the error of the same object
+        match = self.XML.match(message)
+        if match:
+            self.dropped.append(DroppedObject(match["type"], None, int(match["line"]),
+                                              self._reason(match["reason"])))
+            return
+        match = self.JSON.match(message)
+        if match:
+            idShort = re.search(r"'idShort': '([^']*)'", match["data"])
+            self.dropped.append(DroppedObject(match["type"], idShort and idShort[1],
+                                              None, self._reason(match["reason"])))
+            return
+        self.dropped.append(DroppedObject("Object", None, None, message[:300]))
+
+    @staticmethod
+    def _reason(reason: str) -> str:
+        reason = re.sub(r"^\w+(Error|Violation|Exception): ", "", reason.strip())
+        return reason.splitlines()[0][:300] if reason else "unknown reason"
 
 
 class Package:
@@ -34,12 +95,26 @@ class Package:
         self.objStore = SetIdentifiableStore()
         self.fileStore = DictSupplementaryFileContainer()
         self.file = file
+        # What tolerant reading skipped: missing here, lost when saving over the file
+        self.dropped: List[DroppedObject] = []
+        self.droppedFrom: Path = self.file  # still holds them, also after a Save As
+        self.coreProperties = None  # OPC metadata of an AASX (creator, dates...)
+        self.thumbnail = None  # (part name, bytes, content type) of an AASX
+        self.recoveries: set[Path] = set()  # written or restored from
         if file:
             self._read(failsafe)
         for obj in self.objStore:
             if obj.id not in DEFAULT_COMPLETIONS[Key]["value"]:
                 DEFAULT_COMPLETIONS[Key]["value"].append(obj.id)
         self._changed = False
+        self.onChanged = None  # called when changed flips, e.g. to mark the tree row
+
+    def __getstate__(self) -> dict:
+        # Copies (copy/paste of a file row) are not in the tree: no hook to the model
+        state = self.__dict__.copy()
+        state["onChanged"] = None
+        state["recoveries"] = set()  # a copy does not own the original's
+        return state
 
     @property
     def file(self):
@@ -56,7 +131,10 @@ class Package:
 
     @changed.setter
     def changed(self, value: bool):
-        self._changed = bool(value)
+        if self._changed != bool(value):
+            self._changed = bool(value)
+            if self.onChanged is not None:
+                self.onChanged(self)
 
     @property
     def writeJsonInAasx(self):
@@ -81,27 +159,70 @@ class Package:
         return self.file.as_posix()
 
     def _read(self, failsafe):
+        if not failsafe:
+            self._readFile(failsafe)
+            return
+        collector = _DroppedCollector()
+        logging.getLogger("basyx").addHandler(collector)
+        try:
+            self._readFile(failsafe)
+        finally:
+            logging.getLogger("basyx").removeHandler(collector)
+        self.dropped = collector.dropped
+        self.droppedFrom = self.file
+
+    def _readFile(self, failsafe: bool) -> None:
         fileType = self.file.suffix.lower().strip()
         if fileType == ".xml":
             read_aas_xml_file_into(self.objStore, self.file, failsafe=failsafe)
         elif fileType == ".json":
             read_aas_json_file_into(self.objStore, self.file, failsafe=failsafe)
         elif fileType == ".aasx":
-            reader = AASXReader(self.file.as_posix(), failsafe=failsafe)
-            reader.read_into(self.objStore, self.fileStore)
+            with AASXReader(self.file.as_posix(), failsafe=failsafe) as reader:
+                reader.read_into(self.objStore, self.fileStore)
+                self._readMetadata(reader)
         else:
             raise TypeError("Wrong file type:", self.file.suffix)
+
+    def _readMetadata(self, reader: AASXReader) -> None:
+        """Package metadata and thumbnail, written back on save; optional extras."""
+        try:
+            self.coreProperties = reader.get_core_properties()
+        except Exception:  # e.g. a year-only date, which pyecma376_2 cannot read
+            logging.warning(
+                f"Package metadata unreadable, not kept: {self.file}", exc_info=True
+            )
+        try:
+            thumbnails = reader.reader.get_related_parts_by_type().get(
+                pyecma376_2.RELATIONSHIP_TYPE_THUMBNAIL, [])
+            if thumbnails:
+                self.thumbnail = (thumbnails[0], reader.get_thumbnail(),
+                                  reader.reader.get_content_type(thumbnails[0]))
+        except Exception:  # e.g. the relationship points to a missing part
+            logging.warning(
+                f"Package thumbnail unreadable, not kept: {self.file}", exc_info=True
+            )
 
     def write(self, file: str = None):
         # With several shells it is unknown which submodel belongs to which shell
         if self.allSubmodelRefsToAas and self.numOfShells == 1:
             self.all_submodels_to_aas()
-        if file:
-            self.file: Path = file
+        target = Path(file).absolute() if file else self.file
+        # Through a link: rewrite the file it points at, keep the link
+        real = target.resolve()
+        if real.exists() and not os.access(real, os.W_OK):
+            raise PermissionError(f"File is read-only: {real}")
 
-        fileType = self.file.suffix.lower().strip()
+        fileType = target.suffix.lower().strip()
+        if fileType == ".aasx":
+            missing = self.missingSupplementaryFiles()
+            if missing:
+                raise ValueError(
+                    f"Files referenced but not in the package (the AASX could not be "
+                    f"opened again), add them or change the references: "
+                    f"{', '.join(missing)}")
         # Temp file first: a write that fails halfway must not destroy the existing file.
-        tmp_path = self.file.with_name(f"{self.file.name}.tmp")
+        tmp_path = real.with_name(f"{real.name}.tmp")
         try:
             if fileType == ".xml":
                 # The file must be opened in binary mode! The XML writer will handle
@@ -118,24 +239,54 @@ class Package:
                 with AASXWriter(tmp_path.as_posix()) as writer:
                     writer.write_all_aas_objects("/aasx/data.{}".format("json" if self.writeJsonInAasx else "xml"),
                                                  self.objStore, self.fileStore, self.writeJsonInAasx)
+                    properties = self.coreProperties or pyecma376_2.OPCCoreProperties()
+                    properties.modified = datetime.now()
+                    writer.write_core_properties(properties)
+                    if self.thumbnail:
+                        name = self.thumbnail[0]
+                        if name in writer._supplementary_part_names:
+                            # Also the shell's thumbnail, already written:
+                            # only relate it.
+                            # shortcut: private attribute of basyx's writer,
+                            # until it has an API
+                            writer._thumbnail_part = name
+                        else:
+                            writer.write_thumbnail(*self.thumbnail)
             else:
-                raise TypeError("Wrong file type:", self.file.suffix)
-            os.replace(tmp_path, self.file)
+                raise TypeError("Wrong file type:", target.suffix)
+            if real.exists():
+                shutil.copymode(real, tmp_path)
+            os.replace(tmp_path, real)
         except Exception:
             tmp_path.unlink(missing_ok=True)
             raise
+        self.file = target
 
-    def _recovery_stem(self, for_file: Path = None) -> str:
-        file = self.file if for_file is None else Path(for_file)
-        return hashlib.sha256(file.as_posix().encode()).hexdigest()[:12]
+    def missingSupplementaryFiles(self) -> list[str]:
+        """Local files referenced by File elements or thumbnails, but not stored."""
+        names = []
+        for shell in self.shells:
+            thumbnail = shell.asset_information.default_thumbnail
+            if thumbnail and thumbnail.path:
+                names.append(thumbnail.path)
+        for submodel in self.submodels:
+            names.extend(element.value for element in traversal.walk_submodel(submodel)
+                         if isinstance(element, File) and element.value)
+        # Same rule as the AASX writer: absolute and network URIs are not local
+        local = [name for name in names
+                 if not name.startswith("//") and ":" not in name.split("/")[0]]
+        return sorted({name for name in local if name not in self.fileStore})
 
-    def recovery_path(self, recovery_dir: Path) -> Path:
-        return recovery_dir / f"{self._recovery_stem()}.json"
+    def _recovery_stem(self, writer: str) -> str:
+        # Per writer: instances editing the same file keep their own recovery
+        stem = hashlib.sha256(self.file.as_posix().encode()).hexdigest()[:12]
+        return f"{stem}-{writer}" if writer else stem
 
-    def write_recovery(self, recovery_dir: Path) -> Path:
+    def write_recovery(self, recovery_dir: Path, writer: str = "") -> Path:
+        """writer: the instance writing it, while it runs its entries are in use"""
         recovery_dir.mkdir(parents=True, exist_ok=True)
         original_file = self._file
-        stem = self._recovery_stem()
+        stem = self._recovery_stem(writer)
         rec_path = recovery_dir / f"{stem}.json"
         meta_path = recovery_dir / f"{stem}.meta.json"
         tmp_path = recovery_dir / f"{stem}.tmp.json"
@@ -164,16 +315,19 @@ class Package:
             json.dump({
                 "original_path": original_file.as_posix(),
                 "recovery_filename": rec_path.name,
+                "writer": writer,
+                # Saving the restored package over the original must still warn
+                "dropped": [dataclasses.asdict(d) for d in self.dropped],
+                "dropped_from": self.droppedFrom.as_posix(),
             }, f)
+        self.recoveries.add(rec_path)
         return rec_path
 
-    def delete_recovery(self, recovery_dir: Path, for_file: Path = None) -> None:
-        # for_file lets callers target a previous path (e.g. after Save-As mutated self.file)
-        file = self.file if for_file is None else Path(for_file)
-        stem = self._recovery_stem(file)
-        for suffix in (".json", ".meta.json", ".tmp.json"):
-            candidate = recovery_dir / f"{stem}{suffix}"
-            candidate.unlink(missing_ok=True)
+    def delete_recovery(self) -> None:
+        """Delete the recovery files of this package, whatever file it had then."""
+        for rec in self.recoveries:
+            delete_recovery_file(rec)
+        self.recoveries.clear()
 
     @classmethod
     def restore_from_recovery(cls, recovery_json: Path, original_path: Path) -> "Package":
@@ -185,10 +339,21 @@ class Package:
         """
         pack = cls(recovery_json)
         pack.file = original_path
+        pack.recoveries.add(recovery_json)  # deleted once the package is saved
+        meta = recovery_json.with_name(f"{recovery_json.stem}.meta.json")
+        if meta.exists():
+            metaData = json.loads(meta.read_text(encoding="utf-8"))
+            pack.dropped = [DroppedObject(**d) for d in metaData.get("dropped", [])]
+            pack.droppedFrom = Path(metaData.get("dropped_from", pack.file))
         if pack.file.suffix.lower() == ".aasx":
             if pack.file.exists():
-                reader = AASXReader(pack.file.as_posix())
-                reader.read_into(SetIdentifiableStore(), pack.fileStore)
+                # Its files, metadata and thumbnail; tolerant: it may be the broken file
+                original = cls(pack.file, failsafe=True)
+                pack.fileStore = original.fileStore
+                pack.coreProperties, pack.thumbnail = (
+                    original.coreProperties,
+                    original.thumbnail,
+                )
             else:
                 logging.warning("Original AASX missing, supplementary files not recovered: %s", pack.file)
         return pack
@@ -313,6 +478,7 @@ class StoredFile:
         if self.savedInStore():
             file_content = io.BytesIO()
             self._fileStore.write_file(self.name, file_content)
+            file_content.seek(0)  # read from the start, e.g. by add_file
         else:
             with open(self._filePath, "rb") as f:
                 file_content = io.BytesIO(f.read())

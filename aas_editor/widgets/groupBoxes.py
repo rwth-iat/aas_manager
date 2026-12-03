@@ -7,6 +7,7 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import logging
 import copy
 from enum import unique, Enum
 from inspect import isabstract
@@ -18,7 +19,7 @@ from basyx.aas.model import LangStringSet, Referable, ModelReference
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.buttons
-from aas_editor.additional.classes import DictItem
+from aas_editor.additional.classes import DictItem, typedDictItem
 from aas_editor.widgets.widgetUtil import InputWidgetUtil
 from aas_editor.settings import DEFAULT_COMPLETIONS, DEFAULTS, OBJECT_ROLE
 from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init, getDefaultVal, delAASParent, inheritors
@@ -26,7 +27,8 @@ from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init,
 from aas_editor.utils.util_classes import ClassesInfo, PreObject
 from aas_editor.utils.util_type import isOptional, issubtype, getTypeName, typeHintToType, isoftype, isIterable, isIterableType, getArgs
 from aas_editor.utils.util import isValOk4Typehint
-from aas_editor.widgets.editWidgets import StandardInputWidget
+from aas_editor.widgets.editWidgets import StandardInputWidget, updateOkButton
+from aas_editor.utils.json_check import fieldRule
 from aas_editor.widgets.messsageBoxes import ErrorMessageBox
 
 
@@ -76,7 +78,12 @@ class GroupBox(QGroupBox):
         super(GroupBox, self).adjustSize()
         newSize = self.size()
         if oldSize != newSize:
-            QTimer.singleShot(0, lambda: self.window().adjustSize())
+            window = self.window()
+            # Timer owned by the window: gone with it, so no call on a closed dialog
+            timer = QTimer(window, singleShot=True, interval=0)
+            timer.timeout.connect(window.adjustSize)
+            timer.timeout.connect(timer.deleteLater)
+            timer.start()
         newSize = self.size()
         if newSize.width() < oldSize.width():
             self.resize(oldSize.width(), newSize.height())
@@ -129,9 +136,13 @@ class ObjGroupBox(GroupBox):
 
     def getInputWidget(self, param: str, val, **kwargs) -> QWidget:
         paramTypeHint = self.reqParamsDict[param]
-        print(f"Getting widget for param: {param} of type: {paramTypeHint}")
+        logging.debug(f"Getting widget for param: {param} of type: {paramTypeHint}")
         widget = InputWidgetUtil.getInputWidget(paramTypeHint, objVal=val, **kwargs)
         self.paramWidgets[param] = widget
+        if isinstance(widget, StandardInputWidget) and issubtype(widget.objType, str):
+            rule = fieldRule(getattr(self.objTypeHint, "__name__", ""), param)
+            if rule is not None:
+                widget.setRule(rule)
 
         if widget.optional and isinstance(widget, (GroupBox, StandardInputWidget)):
             widget.setClosable(True)
@@ -182,6 +193,7 @@ class ObjGroupBox(GroupBox):
                 break
         self.layout().removeRow(widget)
         self.adjustSize()
+        updateOkButton(self)
 
     def replaceOptionalParamWidgetWithCreateBtn(self):
         widget = self.sender()
@@ -237,7 +249,9 @@ class ObjGroupBox(GroupBox):
                 self.delInputWidget(widget)
             self.initLayout()
         else:
-            print("Value does not fit to req obj type", type(val), self.objTypeHint)
+            logging.debug(
+                f"Value does not fit to req obj type {type(val)} {self.objTypeHint}"
+            )
 
 
 class SingleWidgetGroupBox(GroupBox):
@@ -280,9 +294,7 @@ class IterableGroupBox(GroupBox):
                 raise TypeError(f"expected 1 argument, got {len(self.argTypes)}", self.argTypes)
         else:  # if parentType = dict
             if len(self.argTypes) == 2:
-                DictItem.__new__.__annotations__["key"] = self.argTypes[0]
-                DictItem.__new__.__annotations__["value"] = self.argTypes[1]
-                argType = DictItem
+                argType = typedDictItem(*self.argTypes)
             else:
                 raise TypeError(f"expected 2 arguments, got {len(self.argTypes)}", self.argTypes)
         return argType
@@ -314,6 +326,7 @@ class IterableGroupBox(GroupBox):
             widget.setTitle(f"{res}{i + 1}")
         self.adjustSize()
         self.window().adjustSize()
+        updateOkButton(self)
 
     def getPreObj(self):
         listObj = []
@@ -328,12 +341,18 @@ class IterableGroupBox(GroupBox):
 
     def setVal(self, val):
         if isinstance(val, dict):
-            val = [DictItem(key, value) for key, value in val.items()]
+            item = self._getItemType()
+            val = [item(key, value) for key, value in val.items()]
         elif isoftype(val, PreObject) and issubtype(val.objType, dict):
-            val = [DictItem(item[0], item[1]) for item in val.args]  # FIXME: look how PreObjects for dicts are created
+            item = self._getItemType()
+            val = [
+                item(entry[0], entry[1]) for entry in val.args
+            ]  # FIXME: look how PreObjects for dicts are created
         elif isoftype(val, PreObject) and issubtype(val.objType, LangStringSet):
-            val = [DictItem(item[0], item[1]) for item in val.args[0].args[0]]  # FIXME: look how PreObjects for dicts are created
-
+            item = self._getItemType()
+            val = [
+                item(entry[0], entry[1]) for entry in val.args[0].args[0]
+            ]  # FIXME: look how PreObjects for dicts are created
 
         if val and \
                 (isIterable(val) or
@@ -344,7 +363,7 @@ class IterableGroupBox(GroupBox):
             for val in self.objVal:
                 self._addInputWidget(val)
         else:
-            print("Value is not iterable")
+            logging.debug("Value is not iterable")
             for widget in reversed(self.inputWidgets):
                 self.delInputWidget(widget)
 
@@ -467,13 +486,13 @@ class ModelReferenceGroupBox(ObjGroupBox):
             validator=lambda chosenIndex: isinstance(chosenIndex.data(OBJECT_ROLE), Referable))
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            print("Item adding accepted")
+            logging.debug("Item adding accepted")
             item = dialog.getChosenItem()
             referable = item.data(OBJECT_ROLE)
             reference = ModelReference.from_referable(referable)
             self.setVal(reference)
         else:
-            print("Item adding cancelled")
+            logging.debug("Item adding cancelled")
         dialog.deleteLater()
 
 

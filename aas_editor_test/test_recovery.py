@@ -1,3 +1,5 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import json
 import logging
 from pathlib import Path
@@ -73,7 +75,7 @@ class TestWriteRecovery:
     def test_delete_recovery_removes_all(self, qapp: object, json_file: Path, tmp_path: Path) -> None:
         pkg = Package(json_file)
         rec = pkg.write_recovery(tmp_path)
-        pkg.delete_recovery(tmp_path)
+        pkg.delete_recovery()
         assert not rec.exists()
         assert not (tmp_path / f"{rec.stem}.meta.json").exists()
 
@@ -81,8 +83,26 @@ class TestWriteRecovery:
         pkg = Package(json_file)
         rec = pkg.write_recovery(tmp_path)
         pkg.file = tmp_path / "saved_as.json"  # Save-As moved the current path
-        pkg.delete_recovery(tmp_path, for_file=json_file)
+        pkg.delete_recovery()
         assert not rec.exists()
+
+    def test_instances_on_one_file_keep_own_recovery(
+            self, qapp: object, json_file: Path, tmp_path: Path) -> None:
+        crashed, running = Package(json_file), Package(json_file)
+        crashedRec = crashed.write_recovery(tmp_path, writer="crashed")
+        running.write_recovery(tmp_path, writer="running")
+        running.delete_recovery()  # saved or discarded by the running one
+        assert crashedRec.exists()
+        assert find_recovery_files(tmp_path, skipWriters={"running"}) == {
+            json_file.resolve(): crashedRec}
+
+    def test_restored_recovery_is_deleted_on_save(
+            self, qapp: object, json_file: Path, tmp_path: Path) -> None:
+        rec = Package(json_file).write_recovery(tmp_path, writer="crashed")
+        restored = Package.restore_from_recovery(rec, json_file)
+        restored.write_recovery(tmp_path, writer="next")
+        restored.delete_recovery()
+        assert not list(tmp_path.iterdir())
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +166,18 @@ class TestFindRecoveryFiles:
             assert find_recovery_files(rec_dir) == {}
         assert "recovery meta" in caplog.text
 
+    def test_newest_entry_of_a_file_wins(self, tmp_path: Path) -> None:
+        """Two crashes before a save leave two writers' entries of one file."""
+        import os
+
+        original = tmp_path / "model.json"
+        for newer, older in (("a1", "b2"), ("b2", "a1")):
+            rec_dir = tmp_path / f"rec-{newer}"
+            old, _ = _write_entry(rec_dir, older, original)
+            new, _ = _write_entry(rec_dir, newer, original)
+            os.utime(old, (1, 1))
+            assert find_recovery_files(rec_dir) == {original.resolve(): new}
+
     def test_key_is_resolved(self, tmp_path: Path) -> None:
         sub = tmp_path / "sub"
         sub.mkdir()
@@ -179,3 +211,171 @@ class TestCleanup:
 
     def test_cleanup_missing_dir_is_noop(self, tmp_path: Path) -> None:
         cleanup_recovery_dir(tmp_path / "nope")  # must not raise
+
+
+# ---------------------------------------------------------------------------
+# Startup of the main window
+# ---------------------------------------------------------------------------
+
+class TestStartup:
+    @pytest.fixture
+    def crashed(self, qapp, json_file: Path, tmp_path: Path, monkeypatch):
+        """A file with a recovery from a crashed session, and the answers asked."""
+        import shutil
+
+        from PyQt6 import QtWebEngineWidgets  # noqa: F401
+        from PyQt6.QtWidgets import QMessageBox
+
+        from aas_editor import editorApp
+        from aas_editor.settings.app_settings import AppSettings
+
+        recDir = tmp_path / "recovery"
+        monkeypatch.setattr(editorApp, "RECOVERY_DIR", recDir)
+        crashedFile = tmp_path / "crashed.json"
+        shutil.copy(json_file, crashedFile)
+        Package(crashedFile).write_recovery(recDir)
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue({crashedFile})
+        asked = []
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[1])
+                            or QMessageBox.StandardButton.Yes)
+        windows = []
+        yield crashedFile, recDir, asked, windows
+        monkeypatch.setattr(QMessageBox, "question",
+                            lambda *a, **k: QMessageBox.StandardButton.Discard)
+        for win in windows:
+            win.close()
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
+
+    def test_file_argument_still_offers_restore(
+        self, crashed, json_file, tmp_path
+    ) -> None:
+        from aas_editor.editorApp import EditorApp
+
+        crashedFile, recDir, asked, windows = crashed
+        other = tmp_path / "other.json"
+        other.write_bytes(json_file.read_bytes())
+        windows.append(EditorApp(str(other)))
+        assert asked == ["Restore unsaved changes"]
+        assert crashedFile.resolve() in {
+            f.resolve() for f in windows[0].packTreeModel.openedFiles()
+        }
+
+    def test_second_instance_keeps_recovery_of_first(self, crashed) -> None:
+        from aas_editor.editorApp import EditorApp
+
+        crashedFile, recDir, asked, windows = crashed
+        windows.append(EditorApp())
+        asked.clear()
+        Package(crashedFile).write_recovery(recDir)  # the first instance's next tick
+        windows.append(EditorApp())
+        assert asked == []
+        assert find_recovery_files(recDir)
+        windows[1].close()  # its (empty) file list must not replace the first one's
+        from aas_editor.settings.app_settings import AppSettings
+
+        assert crashedFile in {
+            Path(f) for f in AppSettings.AAS_FILES_TO_OPEN_ON_START.value()
+        }
+
+    def test_new_owner_skips_recovery_of_running_instance(
+        self, crashed, json_file, tmp_path, monkeypatch
+    ) -> None:
+        from PyQt6.QtWidgets import QMessageBox
+
+        from aas_editor.editorApp import EditorApp
+
+        crashedFile, recDir, asked, windows = crashed
+        first = EditorApp()  # owner: restores the crash
+        windows.append(first)
+        second = EditorApp()  # still running, with unsaved changes
+        windows.append(second)
+        other = tmp_path / "other.json"
+        other.write_bytes(json_file.read_bytes())
+        pack = Package(other)
+        second.mainTreeView.add_pack_to_tree(pack)
+        pack.changed = True
+        second._save_recovery_files()
+        ask = QMessageBox.question
+        monkeypatch.setattr(QMessageBox, "question",
+                            lambda *a, **k: QMessageBox.StandardButton.Discard)
+        assert first.close()  # the second one goes on
+        monkeypatch.setattr(QMessageBox, "question", ask)
+        asked.clear()
+        windows.append(EditorApp())  # the new owner
+        assert asked == []  # not offered as if it had crashed
+        assert other.resolve() in find_recovery_files(recDir)  # and not deleted
+
+
+def test_restore_keeps_what_tolerant_opening_dropped(
+    qapp, json_file: Path, tmp_path: Path
+) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text(json_file.read_text().replace('"valueType": "xs:string"',
+                                                    '"valueType": "xs:strin"', 1))
+    pack = Package(broken, failsafe=True)
+    assert pack.dropped
+    rec = pack.write_recovery(tmp_path / "rec")
+    restored = Package.restore_from_recovery(rec, broken)
+    assert restored.dropped == pack.dropped
+    assert restored.droppedFrom == broken.absolute()
+
+
+def test_restore_after_save_as_keeps_where_drops_are(
+    qapp, json_file: Path, tmp_path: Path
+) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text(json_file.read_text().replace('"valueType": "xs:string"',
+                                                    '"valueType": "xs:strin"', 1))
+    pack = Package(broken, failsafe=True)
+    pack.write(tmp_path / "copy.json")  # Save As
+    rec = pack.write_recovery(tmp_path / "rec")
+    restored = Package.restore_from_recovery(rec, tmp_path / "copy.json")
+    assert restored.droppedFrom == broken.absolute()
+
+
+def test_recovery_of_unlisted_file_is_offered(
+    qapp, json_file: Path, tmp_path: Path, monkeypatch
+) -> None:
+    """E.g. a second instance crashed: its files are not in the session list."""
+    import shutil
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor import editorApp
+    from aas_editor.editorApp import EditorApp
+    from aas_editor.settings.app_settings import AppSettings
+
+    recDir = tmp_path / "recovery"
+    monkeypatch.setattr(editorApp, "RECOVERY_DIR", recDir)
+    other = tmp_path / "other.json"
+    shutil.copy(json_file, other)
+    Package(other).write_recovery(recDir)
+    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2])
+                        or QMessageBox.StandardButton.Yes)
+    win = EditorApp()
+    try:
+        assert len(asked) == 1 and "other.json" in asked[0]
+        assert other.resolve() in {f.resolve() for f in win.packTreeModel.openedFiles()}
+    finally:
+        monkeypatch.setattr(QMessageBox, "question",
+                            lambda *a, **k: QMessageBox.StandardButton.Discard)
+        win.close()
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
+
+
+def test_live_writers(qapp, tmp_path: Path) -> None:
+    import socket
+
+    from aas_editor.utils.recovery import liveWriters, writerLock
+
+    running = writerLock(tmp_path, "running")
+    assert running.tryLock(0)
+    gone = tmp_path / "gone.writer.lock"  # left by a crash: its process is gone
+    gone.write_text(f"999999\nAAS Manager\n{socket.gethostname()}\n")
+    try:
+        assert liveWriters(tmp_path) == {"running"}
+        assert not gone.exists()
+    finally:
+        running.unlock()

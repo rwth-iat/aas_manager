@@ -62,17 +62,12 @@ class AttrsTreeView(TreeView):
         super(AttrsTreeView, self).buildHandlers()
         self.setItemDelegate(EditDelegate(self))
         self.clicked.connect(self.openRef)
-        self.wheelClicked.connect(lambda refItem: self.openRef(refItem, setCurrent=False))
 
     # noinspection PyArgumentList
     def initMenu(self):
         super(AttrsTreeView, self).initMenu()
         self.openInCurrTabAct.triggered.connect(
-            lambda: self.openRef(self.currentIndex().siblingAtColumn(VALUE_COLUMN), newTab=False))
-        self.openInNewTabAct.triggered.connect(
             lambda: self.openRef(self.currentIndex().siblingAtColumn(VALUE_COLUMN)))
-        self.openInBackgroundAct.triggered.connect(
-            lambda: self.openRef(self.currentIndex().siblingAtColumn(VALUE_COLUMN), setCurrent=False))
         self.openInNewWindowAct.triggered.connect(
             lambda: self.openRef(self.currentIndex().siblingAtColumn(VALUE_COLUMN), newWindow=True))
 
@@ -80,15 +75,9 @@ class AttrsTreeView(TreeView):
         super().updateActions(index)
         # update open actions
         indexIsLink = bool(index.data(IS_LINK_ROLE))
-        self.openInCurrTabAct.setEnabled(indexIsLink)
-        self.openInBackgroundAct.setEnabled(indexIsLink)
-        self.openInNewTabAct.setEnabled(indexIsLink)
-        self.openInNewWindowAct.setEnabled(indexIsLink)
-
-        self.openInCurrTabAct.setVisible(indexIsLink)
-        self.openInBackgroundAct.setVisible(indexIsLink)
-        self.openInNewTabAct.setVisible(indexIsLink)
-        self.openInNewWindowAct.setVisible(indexIsLink)
+        for act in self.openInActs:
+            act.setEnabled(indexIsLink)
+            act.setVisible(indexIsLink)
 
     def updateEditActs(self, index: QModelIndex):
         super().updateEditActs(index)
@@ -139,16 +128,12 @@ class AttrsTreeView(TreeView):
         index = index.siblingAtColumn(VALUE_COLUMN)
         return super().isEditableInsideCell(index)
 
-    def openRef(self, detailInfoItem: QModelIndex, newTab=True, setCurrent=True, newWindow=False):
+    def openRef(self, detailInfoItem: QModelIndex, newWindow: bool = False) -> None:
         """Open referenced item if clicked on Reference and item is saved locally"""
         if detailInfoItem.column() == VALUE_COLUMN and detailInfoItem.data(IS_LINK_ROLE):
             linkedPackItem = detailInfoItem.data(LINKED_ITEM_ROLE)
             if newWindow:
                 self.openInNewWindowClicked.emit(linkedPackItem)
-            elif newTab and setCurrent:
-                self.openInNewTabClicked.emit(linkedPackItem)
-            elif newTab and not setCurrent:
-                self.openInBgTabClicked.emit(linkedPackItem)
             else:
                 self.openInCurrTabClicked.emit(linkedPackItem)
 

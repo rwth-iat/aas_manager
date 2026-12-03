@@ -1,0 +1,237 @@
+"""Edits through the tree models reach the real objects, in the right place."""
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
+import pytest
+from PyQt6.QtCore import QModelIndex, Qt
+from basyx.aas import model
+
+
+def ref(value: str) -> model.ExternalReference:
+    return model.ExternalReference((model.Key(model.KeyTypes.GLOBAL_REFERENCE, value),))
+
+
+@pytest.fixture
+def submodel(qapp) -> model.Submodel:
+    props = [
+        model.Property(f"p{i}", model.datatypes.String, value=f"v{i}") for i in range(4)
+    ]
+    return model.Submodel("urn:sm1", id_short="sm1", submodel_element=props)
+
+
+@pytest.fixture
+def packModel(submodel):
+    from aas_editor.models import PacksTable, PackTreeViewItem
+    from aas_editor.package import Package
+    from aas_editor.settings import EXTENDED_COLUMNS_IN_PACK_TABLE
+    from aas_editor.settings.app_settings import (
+        ADD_ITEM_ROLE,
+        DEFAULT_COLUMNS_IN_PACKS_TABLE,
+    )
+
+    pack = Package()
+    pack.add(submodel)
+    m = PacksTable(
+        list(DEFAULT_COLUMNS_IN_PACKS_TABLE) + list(EXTENDED_COLUMNS_IN_PACK_TABLE),
+        PackTreeViewItem(None, None),
+    )
+    m.setData(QModelIndex(), pack, ADD_ITEM_ROLE)
+    return m
+
+
+def find(m, obj) -> QModelIndex:
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    [index] = m.match(QModelIndex(), OBJECT_ROLE, obj, hits=1)
+    return index
+
+
+def attr(m, name: str) -> QModelIndex:
+    from aas_editor.settings.app_settings import NAME_ROLE
+
+    [index] = [
+        m.index(r, 0)
+        for r in range(m.rowCount())
+        if m.index(r, 0).data(NAME_ROLE) == name
+    ]
+    return index
+
+
+@pytest.fixture
+def detail(packModel, submodel):
+    from aas_editor.models import DetailedInfoTable
+
+    return DetailedInfoTable(find(packModel, submodel))
+
+
+def test_add_to_list_attribute_reaches_object(detail, submodel) -> None:
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+
+    eds = model.EmbeddedDataSpecification(
+        ref("urn:ds"),
+        model.DataSpecificationIEC61360(model.PreferredNameTypeIEC61360({"en": "x"})),
+    )
+    assert detail.setData(
+        attr(detail, "embedded_data_specifications"), eds, ADD_ITEM_ROLE
+    )
+    assert submodel.embedded_data_specifications == [eds]
+
+
+def test_constrained_list_add_edit_delete(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import (
+        ADD_ITEM_ROLE,
+        CLEAR_ROW_ROLE,
+        NOT_GIVEN,
+    )
+
+    submodel.semantic_id = ref("urn:sem")
+    submodel.supplemental_semantic_id.extend([ref("urn:a"), ref("urn:b")])
+    detail = DetailedInfoTable(find(packModel, submodel))
+    values = lambda: [r.key[0].value for r in submodel.supplemental_semantic_id]
+    listIndex = attr(detail, "supplemental_semantic_id")
+    assert detail.setData(listIndex, ref("urn:c"), ADD_ITEM_ROLE), detail.lastErrorMsg
+    assert values() == ["urn:a", "urn:b", "urn:c"]
+    listIndex = attr(detail, "supplemental_semantic_id")
+    assert detail.setData(
+        detail.index(0, 0, listIndex), ref("urn:A"), Qt.ItemDataRole.EditRole
+    )
+    assert values() == ["urn:A", "urn:b", "urn:c"]
+    assert detail.setData(detail.index(1, 0, listIndex), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert values() == ["urn:A", "urn:c"]
+
+
+def test_failed_replace_keeps_original(packModel, submodel) -> None:
+    index = find(packModel, submodel.get_referable("p1"))
+    duplicate = model.Property("p2", model.datatypes.String, value="dup")
+    assert not packModel.setData(index, duplicate, Qt.ItemDataRole.EditRole)
+    assert [e.id_short for e in submodel.submodel_element] == ["p0", "p1", "p2", "p3"]
+
+
+def test_replace_keeps_position(packModel, submodel) -> None:
+    index = find(packModel, submodel.get_referable("p1"))
+    new = model.Property("p1new", model.datatypes.String, value="x")
+    assert packModel.setData(index, new, Qt.ItemDataRole.EditRole)
+    assert [e.id_short for e in submodel.submodel_element] == [
+        "p0",
+        "p1new",
+        "p2",
+        "p3",
+    ]
+
+
+def test_replace_in_submodel_element_list_keeps_order(qapp) -> None:
+    from aas_editor.models.table_standard import StandardTable  # noqa: F401
+    from aas_editor.package import Package  # noqa: F401
+
+    items = [
+        model.Property(None, model.datatypes.String, value=f"e{i}") for i in range(3)
+    ]
+    sml = model.SubmodelElementList(
+        "list",
+        model.Property,
+        value_type_list_element=model.datatypes.String,
+        value=items,
+    )
+    sm = model.Submodel("urn:sm2", submodel_element=[sml])
+    from aas_editor.models import PacksTable, PackTreeViewItem
+    from aas_editor.settings import EXTENDED_COLUMNS_IN_PACK_TABLE
+    from aas_editor.settings.app_settings import (
+        ADD_ITEM_ROLE,
+        DEFAULT_COLUMNS_IN_PACKS_TABLE,
+    )
+
+    pack = Package()
+    pack.add(sm)
+    m = PacksTable(
+        list(DEFAULT_COLUMNS_IN_PACKS_TABLE) + list(EXTENDED_COLUMNS_IN_PACK_TABLE),
+        PackTreeViewItem(None, None),
+    )
+    m.setData(QModelIndex(), pack, ADD_ITEM_ROLE)
+    new = model.Property(None, model.datatypes.String, value="E1")
+    assert m.setData(find(m, items[1]), new, Qt.ItemDataRole.EditRole), m.lastErrorMsg
+    assert [e.value for e in sml.value] == ["e0", "E1", "e2"]
+
+
+class TestWholeRowSelection:
+    """The Detail tab selects whole rows: one row is several selected cells."""
+
+    @pytest.fixture
+    def view(self, detail, submodel):
+        from PyQt6.QtCore import QItemSelectionModel
+
+        from aas_editor.treeviews.base import TreeView
+
+        view = TreeView()
+        view.setModel(detail)
+        row = attr(detail, "id_short")
+        view.selectionModel().select(
+            row,
+            QItemSelectionModel.SelectionFlag.Select
+            | QItemSelectionModel.SelectionFlag.Rows,
+        )
+        assert len(view.selectedIndexes()) > 1
+        return view
+
+    def test_delete_acts_once(self, view, monkeypatch) -> None:
+        done = []
+        monkeypatch.setattr(view, "onOneItemDelClear", done.append)
+        monkeypatch.setattr(
+            view, "onMultipleDelClear", lambda indexes: done.extend(indexes)
+        )
+        view.onDelClear()
+        assert len(done) == 1 and done[0].column() == 0
+
+    def test_copy_acts_once(self, view, monkeypatch) -> None:
+        done = []
+        monkeypatch.setattr(view, "onOneItemCopy", done.append)
+        monkeypatch.setattr(
+            view, "onMultipleItemsCopy", lambda indexes: done.extend(indexes)
+        )
+        view.onCopy()
+        assert len(done) == 1 and done[0].column() == 0
+
+
+def test_language_row_opens_in_dialog(packModel, submodel) -> None:
+    from aas_editor.dialogs import EditObjDialog
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    submodel.description = model.MultiLanguageTextType({"en": "hello"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    row = detail.index(0, 0, attr(detail, "description"))
+    dialog = EditObjDialog(
+        type(row.data(OBJECT_ROLE)), None, objVal=row.data(OBJECT_ROLE)
+    )
+    assert dialog.inputWidget.getObj2add() == ("en", "hello")
+
+
+class TestUserError:
+    """A broken AAS rule gets a plain warning, a bug the error box to report it."""
+
+    @staticmethod
+    def message(raise_in: str, error: str) -> str:
+        return (
+            "Error occurred while setting X: boom\n\n"
+            "Traceback (most recent call last):\n"
+            '  File "/app/aas_editor/models/table_standard.py", line 1, in setData\n'
+            "    self.setChangedData(index, value)\n"
+            f'  File "{raise_in}", line 2, in f\n'
+            "    raise\n"
+            f"{error}: boom\n"
+        )
+
+    def test_rule_broken_in_basyx(self) -> None:
+        from aas_editor.treeviews.base import isUserError
+
+        basyx = "/venv/site-packages/basyx/aas/model/provider.py"
+        assert isUserError(self.message(basyx, "KeyError"))
+        assert isUserError(self.message(basyx, "ValueError"))
+        assert isUserError(self.message(
+            "/app/x.py", "basyx.aas.model.base.AASConstraintViolation"))
+
+    def test_bug_in_app(self) -> None:
+        from aas_editor.treeviews.base import isUserError
+
+        assert not isUserError(self.message("/app/aas_editor/x.py", "KeyError"))
+        assert not isUserError(self.message(
+            "/venv/site-packages/basyx/aas/model/base.py", "AttributeError"))

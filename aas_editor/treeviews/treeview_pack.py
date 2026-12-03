@@ -20,34 +20,57 @@ import json
 import logging
 import traceback
 import typing
+import uuid
 from functools import partial
 from pathlib import Path
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from PyQt6 import QtCore
-from PyQt6.QtCore import Qt, QModelIndex, QPoint, QThreadPool, pyqtSignal
+from PyQt6.QtCore import (
+    Qt,
+    QMimeData,
+    QModelIndex,
+    QPoint,
+    QStandardPaths,
+    QThreadPool,
+    pyqtSignal,
+)
 from PyQt6.QtGui import QDropEvent, QDragEnterEvent, QKeyEvent, QClipboard, QAction
 from PyQt6.QtWidgets import QMessageBox, QFileDialog, QMenu, QWidget, QApplication, \
     QInputDialog, QProgressDialog
 from basyx.aas.adapter.aasx import AASXReader, DictSupplementaryFileContainer
 from basyx.aas.adapter.json import read_aas_json_file, AASToJsonEncoder
 from basyx.aas.adapter.xml import read_aas_xml_file
-from basyx.aas.model import SetIdentifiableStore, Submodel, Referable, Identifiable
+from basyx.aas.model import (
+    File,
+    SetIdentifiableStore,
+    Submodel,
+    Referable,
+    Identifiable,
+    ModellingKind,
+)
+from basyx.aas.util import traversal
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.messsageBoxes
 from aas_editor.delegates import EditDelegate
 from aas_editor.package import Package, StoredFile
 from aas_editor.settings import FILTER_AAS_FILES, AAS_FILE_TYPE_FILTERS, NOT_GIVEN, REFERABLE_INHERITORS_ATTRS, \
-    AAS_FILE_TYPES, SUBMODELS
+    AAS_FILE_TYPES, SUBMODELS, FILESTORE
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, PACKAGE_ROLE, \
     MAX_RECENT_FILES, OPENED_PACKS_ROLE, OPENED_FILES_ROLE, ADD_ITEM_ROLE, \
     CLEAR_ROW_ROLE, AppSettings, COLUMN_NAME_ROLE, OBJECT_COLUMN_NAME, \
     OBJECT_VALUE_COLUMN_NAME, DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, COPY_ROLE, SUBMODEL_TEMPLATES_FOLDER, UPDATE_ROLE, \
     RECOVERY_DIR, SETTINGS
-from aas_editor.settings.shortcuts import SC_OPEN, SC_SAVE_ALL
+from aas_editor.settings.shortcuts import (
+    SC_CLOSE_FILE,
+    SC_OPEN,
+    SC_SAVE_ALL,
+    SC_SAVE_AS,
+)
 from aas_editor.settings.icons import NEW_PACK_ICON, OPEN_ICON, OPEN_DRAG_ICON, SAVE_ICON, SAVE_ALL_ICON, ADD_ICON, \
     EDIT_JSON_ICON
+from aas_editor.models.table_standard import history
 from aas_editor.utils import util_type
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getAttrTypeHint
 from aas_editor.utils.util_classes import ClassesInfo
@@ -162,12 +185,28 @@ def readTemplateSubmodels(smFile: Path) -> typing.List[Submodel]:
     return [obj for obj in objStore if isinstance(obj, Submodel)]
 
 
+def templateMenuPath(filepath: Path) -> typing.List[str]:
+    """Menu path of a template file: version folders go into its label."""
+    folders = [part for part in filepath.parts[:-1] if not part.isdigit()]
+    version = ".".join(part for part in filepath.parts[:-1] if part.isdigit())
+    return [*folders, f"{filepath.name} (v{version})" if version else filepath.name]
+
+
 class PackTreeView(TreeView):
-    EMPTY_VIEW_MSG = "Drop AAS files here"
+    EMPTY_VIEW_MSG = "Drop AAS files here or use File > Open"
     EMPTY_VIEW_ICON = OPEN_DRAG_ICON
     # Emitted from pool threads; queued to the GUI thread as the view lives there
     packRead = pyqtSignal(str, object)
-    packReadFailed = pyqtSignal(str, bool, str)
+    packReadFailed = pyqtSignal(str, bool, str, object)  # ..., FileCheck or None
+    # FileCheck of a file the reader refused, and the reader's error
+    fileChecked = pyqtSignal(object, str)
+    packOpenedTolerantly = pyqtSignal(object)  # Package with dropped objects
+    # A file could not be opened (normally, or tolerantly too); the reader's error.
+    # Without a listener the view asks with a message box instead.
+    openFailed = pyqtSignal(str, bool, str)
+    userOpenStarted = pyqtSignal()  # the user opens files: earlier failures are old
+    # Saved without its dropped objects, over the file or as another: stale notices
+    droppedObjectsSaved = pyqtSignal(str)
 
     def __init__(self, parent=None, **kwargs):
         self.scanFolderForExistFiles()
@@ -208,10 +247,6 @@ class PackTreeView(TreeView):
     @property
     def defaultNewFileType(self):
         return AppSettings.DEFAULT_NEW_FILETYPE.value()
-
-    @defaultNewFileType.setter
-    def defaultNewFileType(self, value):
-        AppSettings.DEFAULT_NEW_FILETYPE.setValue(value)
 
     # noinspection PyArgumentList
     def initActions(self):
@@ -261,9 +296,9 @@ class PackTreeView(TreeView):
         # Recent files actions
         self.recentFileActs = []
         for i in range(MAX_RECENT_FILES):
-            recentFileAct = QAction("", self,
-                                    statusTip=f"Open recent file",
-                                    visible=False)
+            recentFileAct = QAction("", self, visible=False)
+            recentFileAct.triggered.connect(
+                partial(lambda act: self._openRecent(act.data()), recentFileAct))
             self.recentFileActs.append(recentFileAct)
 
         self.saveAct = QAction(SAVE_ICON, "Save", self,
@@ -272,6 +307,7 @@ class PackTreeView(TreeView):
                                enabled=False)
 
         self.saveAsAct = QAction("Save As...", self,
+                                 shortcut=SC_SAVE_AS,
                                  statusTip="Save current file as..",
                                  triggered=lambda: self.savePackAsWithDialog(),
                                  enabled=False)
@@ -291,9 +327,18 @@ class PackTreeView(TreeView):
                                   enabled=True)
 
         self.closeAct = QAction("Close AAS file", self,
+                                shortcut=SC_CLOSE_FILE,
                                 statusTip="Close current file",
                                 triggered=lambda: self.closeFileWithDialog(),
                                 enabled=False)
+
+        self.revertAct = QAction(
+            "Revert to Saved",
+            self,
+            statusTip="Drop unsaved changes of the current file and reload it",
+            triggered=lambda: self.revertPackWithDialog(),
+            enabled=False,
+        )
 
         self.closeAllAct = QAction("Close all", self,
                                    statusTip="Close all files",
@@ -317,15 +362,40 @@ class PackTreeView(TreeView):
 
     def onTemplateFileChosen(self, filepath: Path) -> None:
         # File is re-read on each click, so pasted submodels are fresh objects
-        submodels = readTemplateSubmodels(SUBMODEL_TEMPLATES_FOLDER / filepath)
+        file = SUBMODEL_TEMPLATES_FOLDER / filepath
+        submodels = readTemplateSubmodels(file)
+        for other in (
+            file.with_suffix(suffix) for suffix in (".aasx", ".json", ".xml")
+        ):
+            if submodels:
+                break
+            if other != file and other.exists():  # same template, other format
+                submodels = readTemplateSubmodels(other)
         if not submodels:
-            QMessageBox.warning(self, "Add existing submodel", f"No submodels found in: {filepath}")
+            QMessageBox.warning(
+                self, "Add submodel from template", f"No submodels found in: {filepath}"
+            )
             return
+        submodels.sort(key=lambda sm: sm.id_short or sm.id)
         byLabel = {f"{sm.id_short} ({sm.id})" if sm.id_short else sm.id: sm for sm in submodels}
-        label, ok = QInputDialog.getItem(self, "Add existing submodel",
-                                         f"Submodels in {filepath.name}:", list(byLabel), 0, False)
-        if ok:
-            self.pasteSubmodel(byLabel[label])
+        if len(byLabel) == 1:
+            [submodel] = byLabel.values()
+        else:
+            label, ok = QInputDialog.getItem(
+                self,
+                "Add submodel from template",
+                f"Submodels in {filepath.name}:",
+                list(byLabel),
+                0,
+                False,
+            )
+            if not ok:
+                return
+            submodel = byLabel[label]
+        # A new submodel of this asset, not the template itself
+        submodel.id = f"urn:uuid:{uuid.uuid4()}"
+        submodel.kind = ModellingKind.INSTANCE
+        self.pasteSubmodel(submodel)
 
     def pasteSubmodel(self, submodel: Submodel):
         self.treeClipboard.clear()
@@ -365,13 +435,6 @@ class PackTreeView(TreeView):
             obj_json = self.copyJsonOfCurrentObject()
             return self.replItemWithDialog(index=index, objVal=obj_json, editDialogType=dialogs.EditObjJsonDialog)
 
-    def toggleDefNewFileType(self):
-        # FIXME refactor
-        action = self.sender()
-        if action:
-            typ = action.text()
-            self.defaultNewFileType = AAS_FILE_TYPE_FILTERS[typ]
-
     # noinspection PyUnresolvedReferences
     def initMenu(self):
         super(PackTreeView, self).initMenu()
@@ -395,17 +458,13 @@ class PackTreeView(TreeView):
 
         self.openInCurrTabAct.triggered.connect(
             lambda: self.openInCurrTabClicked.emit(self.currentIndex()))
-        self.openInNewTabAct.triggered.connect(
-            lambda: self.openInNewTabClicked.emit(self.currentIndex()))
-        self.openInBackgroundAct.triggered.connect(
-            lambda: self.openInBgTabClicked.emit(self.currentIndex()))
         self.openInNewWindowAct.triggered.connect(
             lambda: self.openInNewWindowClicked.emit(self.currentIndex()))
 
     # Create Menu for adding existing submodels.
     def initMenuAddExistingSubmodels(self):
         # 1. Initialize the root submenu
-        self.addExistSubmodelsMenu = QMenu("Add existing submodel", self.attrsMenu)
+        self.addExistSubmodelsMenu = QMenu("Add submodel from template", self.attrsMenu)
         self.addExistSubmodelsMenu.setIcon(ADD_ICON)
         self.addExistSubmodelsMenu.menuAction().setEnabled(False)
 
@@ -414,8 +473,7 @@ class PackTreeView(TreeView):
             # current_level tracks where we are in the tree for this specific file
             current_level = self.addExistSubmodelsMenu
 
-            # Filter out parts that are purely numeric (Submodel Versions)
-            clean_parts = [p for p in filepath.parts if not p.isdigit()]
+            clean_parts = templateMenuPath(filepath)
 
             # Use parts to build the nested structure; last part is the file itself
             for part in clean_parts[:-1]:
@@ -477,6 +535,7 @@ class PackTreeView(TreeView):
 
     def updateCloseActs(self, index: QModelIndex):
         self.closeAct.setEnabled(self.isCloseOk())
+        self.revertAct.setEnabled(self.isCloseOk())
         self.closeAllAct.setEnabled(self.isCloseAllOk())
 
     def updateAddActs(self, index: QModelIndex):
@@ -580,7 +639,7 @@ class PackTreeView(TreeView):
     def newPackWithDialog(self, filetype=None, filter=FILTER_AAS_FILES):
         saved = False
         filetype = self.defaultNewFileType if filetype is None else filetype
-        file = f'new_aas_file.{filetype}'
+        file = str(self.startFolder() / f"new_aas_file.{filetype}")
 
         while not saved:
             file, _ = QFileDialog.getSaveFileName(self, 'Create new AAS File', file,
@@ -596,9 +655,26 @@ class PackTreeView(TreeView):
                 # cancel pressed
                 return
 
+    @staticmethod
+    def startFolder() -> Path:
+        """Folder of the last opened or saved file, else Documents, else home."""
+        files = SETTINGS.value("recentFiles", []) or []
+        for file in files:
+            if Path(file).parent.is_dir():
+                return Path(file).parent
+        documents = Path(
+            QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.DocumentsLocation
+            )
+        )
+        return documents if documents.is_dir() else Path.home()
+
     def openPackWithDialog(self, filter=FILTER_AAS_FILES):
-        file, _ = QFileDialog.getOpenFileName(self, "Open AAS file", "", filter=filter)
+        file, _ = QFileDialog.getOpenFileName(
+            self, "Open AAS file", str(self.startFolder()), filter=filter
+        )
         if file:
+            self.userOpenStarted.emit()
             self.openPack(file)
 
     def addFileWithDialog(self, parent: QModelIndex):
@@ -614,21 +690,39 @@ class PackTreeView(TreeView):
                 return
 
     def openPack(self, file: str, *,
-                 onOpened: Optional[Callable[[Package], None]] = None) -> None:
+                 onOpened: Optional[Callable[[Package], None]] = None,
+                 failsafe: bool = False) -> None:
         """Read the file in a background thread, then add it to the tree.
 
         Returns at once; onOpened gets the package once it is in the tree.
+        failsafe: tolerant mode, skipping what cannot be read.
         """
         absFile = Path(file).absolute()
         if absFile in self._loading:
             return
         if absFile in self.model().data(QModelIndex(), OPENED_FILES_ROLE):
-            QMessageBox.critical(self, "Error", f"Package {file} is already opened")
+            self.showOpenedFile(absFile)
             return
         self._loading[absFile] = onOpened
         # str: session restore passes Path objects, the read signals carry str
-        self._readPackInBackground(str(file), failsafe=False)
+        self._readPackInBackground(str(file), failsafe=failsafe)
         self._updateLoadProgress()
+
+    def showOpenedFile(self, file: Path) -> None:
+        """Select the row of an opened file: opening it again just shows it."""
+        for row in range(self.model().rowCount()):
+            index = self.model().index(row, 0)
+            if index.data(PACKAGE_ROLE).file == file:
+                self.setCurrentIndex(index)
+                self.scrollTo(index)
+                return
+
+    def _openRecent(self, file: str) -> None:
+        self.userOpenStarted.emit()
+        self.openPack(file)
+
+    def openTolerantly(self, file: str) -> None:
+        self.openPack(file, failsafe=True)
 
     def loadingFiles(self) -> set[Path]:
         return set(self._loading)
@@ -639,7 +733,9 @@ class PackTreeView(TreeView):
             try:
                 pack = Package(file, failsafe=failsafe)
             except BaseException:  # anything else would leave the file loading forever
-                self.packReadFailed.emit(file, failsafe, traceback.format_exc())
+                tb = traceback.format_exc()
+                self.packReadFailed.emit(file, failsafe, tb,
+                                         None if failsafe else _checkUnreadable(file))
             else:
                 self.packRead.emit(file, pack)
 
@@ -672,10 +768,22 @@ class PackTreeView(TreeView):
         onOpened = self._finishLoad(file)
         self.updateRecentFiles(pack.file.absolute().as_posix())
         self.add_pack_to_tree(pack)
+        if pack.dropped:
+            self.packOpenedTolerantly.emit(pack)
         if onOpened is not None:
             onOpened(pack)
 
-    def _onPackReadFailed(self, file: str, failsafe: bool, tb: str) -> None:
+    def _onPackReadFailed(self, file: str, failsafe: bool, tb: str,
+                          check: "Optional[FileCheck]") -> None:
+        error = tb.strip().splitlines()[-1]
+        if check is not None:
+            self.fileChecked.emit(check, error)
+        if self.receivers(self.openFailed):  # the main window shows a notice
+            self._finishLoad(file)
+            if failsafe:
+                self.removeFromRecentFiles(file)
+            self.openFailed.emit(file, failsafe, error)
+            return
         if failsafe:
             self._finishLoad(file)
             self.removeFromRecentFiles(file)
@@ -686,10 +794,9 @@ class PackTreeView(TreeView):
         msgBox = QMessageBox()
         msgBox.setIcon(QMessageBox.Icon.Warning)
         msgBox.setText(f"Error while reading package:\n{file}")
-        msgBox.setInformativeText(
-            "The file might not align with the official schema. "
-            "Verify with the Tools/compliance tool for specifics. \n\n"
-            "Proceeding may result in missing or incorrect objects. Continue anyway?")
+        msgBox.setInformativeText(f"{_checkSummary(check)}\n\n"
+                                  "Proceeding may result in missing or incorrect "
+                                  "objects. Continue anyway?")
         msgBox.setStandardButtons(
             QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes)
         msgBox.setDefaultButton(QMessageBox.StandardButton.Yes)
@@ -698,6 +805,28 @@ class PackTreeView(TreeView):
             self._readPackInBackground(file, failsafe=True)
         else:
             self._finishLoad(file)
+
+    def indexOfObjects(self, objects: typing.Sequence[object]) -> QModelIndex:
+        """View row of objects[-1], found along the object path from the package.
+
+        Invalid if a row is missing or hidden by the search filter.
+        """
+        from aas_editor.models.deep_search import isGroupRow
+
+        model = self.sourceModel()
+        index = QModelIndex()
+        for obj in objects:
+            children = [model.index(row, 0, index)
+                        for row in range(model.rowCount(index))]
+            # Objects may sit in a group row: shells, submodels, files...
+            children += [model.index(row, 0, group) for group in children
+                         if isGroupRow(group.data(OBJECT_ROLE))
+                         for row in range(model.rowCount(group))]
+            index = next((child for child in children
+                          if _sameObject(child.data(OBJECT_ROLE), obj)), QModelIndex())
+            if not index.isValid():
+                return QModelIndex()
+        return self.model().mapFromSource(index)
 
     def add_pack_to_tree(self, pack: Package):
         self.model().setData(QModelIndex(), pack, ADD_ITEM_ROLE)
@@ -713,44 +842,98 @@ class PackTreeView(TreeView):
 
     def savePack(self, pack: Package = None, file: str = None) -> bool:
         pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
-        originalFile = pack.file  # write(file) may change pack.file on Save-As
+        if pack is None:
+            return False
+        originalFile = pack.file  # write(file) changes pack.file on Save-As
+        target = pack.file if file is None else Path(file).absolute()
+        overwrites = target == pack.file
+        if not overwrites and target in self.model().data(
+            QModelIndex(), OPENED_FILES_ROLE
+        ):
+            QMessageBox.warning(
+                self,
+                "Not saved",
+                f"Close it first or choose another file. Open in AAS Manager: "
+                f"{target.name}",
+            )
+            return False
+        # Also after a Save As: the original still holds the dropped objects
+        losesDropped = bool(pack.dropped) \
+            and target.resolve() == pack.droppedFrom.resolve()
+        if losesDropped:
+            answer = self._askSaveWithoutDropped(pack)
+            if answer == QMessageBox.StandardButton.Yes:
+                return self.savePackAsWithDialog(pack=pack)
+            if answer != QMessageBox.StandardButton.Save:
+                return False
+        if target.suffix.lower() != ".aasx" and len(pack.fileStore):
+            answer = QMessageBox.question(
+                self, "Embedded files would be lost",
+                f"{target.suffix[1:].upper()} files cannot hold the embedded files of "
+                f"{pack.name}. Save without them?",
+                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel)
+            if answer != QMessageBox.StandardButton.Save:
+                return False
         try:
             pack.write(file)
-            pack.changed = False
-            pack.delete_recovery(RECOVERY_DIR, for_file=originalFile)
-            self.updateRecentFiles(pack.file.absolute().as_posix())
-            self.updateWindowModified()
-            return True
-        except (TypeError, ValueError, KeyError, OSError) as e:
-            widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"Package couldn't be saved: {file}: {e}").exec()
-        except AttributeError as e:
-            widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"No chosen package to save: {e}").exec()
-        return False
+        except Exception as e:  # any: the caller (e.g. quitting) must know it failed
+            logging.exception(f"Could not save {target}")
+            QMessageBox.warning(self, "Not saved", f"Could not save {target.name}: {e}")
+            return False
+        if pack.dropped:  # the original is overwritten or no longer open
+            self.droppedObjectsSaved.emit(originalFile.absolute().as_posix())
+        if losesDropped:
+            pack.dropped = []
+        pack.changed = False
+        pack.delete_recovery()
+        self.updateRecentFiles(pack.file.absolute().as_posix())
+        self.updateWindowModified()
+        return True
+
+    def _askSaveWithoutDropped(self, pack: Package) -> QMessageBox.StandardButton:
+        count = len(pack.dropped)
+        objects = f"{count} object{'' if count == 1 else 's'}"
+        buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Save \
+            | QMessageBox.StandardButton.Cancel
+        box = QMessageBox(QMessageBox.Icon.Warning, "Objects would be lost",
+                          f"{objects} of {pack.droppedFrom.name} could not be read "
+                          f"when opening it tolerantly and would be lost when saving over "
+                          f"the file.", buttons, self)
+        box.setInformativeText("Save as a copy to keep the original file, or save "
+                               "anyway.")
+        box.setDetailedText("\n".join(d.text() for d in pack.dropped))
+        box.button(QMessageBox.StandardButton.Yes).setText("Save as Copy…")
+        box.button(QMessageBox.StandardButton.Save).setText("Save Anyway")
+        box.setDefaultButton(QMessageBox.StandardButton.Yes)
+        return box.exec()
 
     def savePackInTypeWithDialog(self, filetype=None, pack: Package = None) -> bool:
         pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
         file = pack.file.as_posix() if filetype is None else pack.file.with_suffix(f".{filetype}").as_posix()
-        self.savePackAsWithDialog(file, pack)
+        return self.savePackAsWithDialog(file, pack)
 
     def savePackAsWithDialog(self, file=None, pack: Package = None, filter=FILTER_AAS_FILES) -> bool:
         pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
-        saved = False
+        if pack is None:
+            return False
         file = pack.file.as_posix() if file is None else file
-        while not saved:
-            try:
-                file, _ = QFileDialog.getSaveFileName(self, 'Save AAS File', file,
-                                                      filter=filter)
-            except AttributeError as e:
-                widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"No chosen package to save: {e}").exec()
-            else:
-                if file:
-                    saved = self.savePack(pack, file)
-                else:
-                    # cancel pressed
-                    return
+        while True:
+            file, _ = QFileDialog.getSaveFileName(
+                self, "Save AAS File", file, filter=filter
+            )
+            if not file:  # cancel pressed
+                return False
+            if self.savePack(pack, file):
+                return True
 
     def saveAll(self) -> bool:
-        saved = [self.savePack(pack) for pack in self.model().data(QModelIndex(), OPENED_PACKS_ROLE)]
+        # Unchanged files stay as they are on disk
+        saved = [
+            self.savePack(pack)
+            for pack in self.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+            if pack.changed
+        ]
         self.updateWindowModified()
         return all(saved)
 
@@ -766,13 +949,19 @@ class PackTreeView(TreeView):
         if packItem.isValid():
             try:
                 if pack.changed:
-                    dialog = QMessageBox(QMessageBox.Icon.NoIcon, f"Close {pack}",
-                                         f"Do you want to save your changes in {pack} before closing?",
-                                         standardButtons=QMessageBox.StandardButton.Save |
-                                                         QMessageBox.StandardButton.Cancel |
-                                                         QMessageBox.StandardButton.Discard)
+                    dialog = QMessageBox(
+                        QMessageBox.Icon.NoIcon,
+                        f"Close {pack}",
+                        f"Do you want to save your changes in {pack} before closing?",
+                        standardButtons=QMessageBox.StandardButton.Save
+                        | QMessageBox.StandardButton.Cancel
+                        | QMessageBox.StandardButton.Discard,
+                        parent=self,
+                    )
                     dialog.setDefaultButton(QMessageBox.StandardButton.Save)
-                    dialog.button(QMessageBox.StandardButton.Save).setText("&Save&Close")
+                    dialog.button(QMessageBox.StandardButton.Save).setText(
+                        "&Save and Close"
+                    )
                     res = dialog.exec()
                     if res == QMessageBox.StandardButton.Save:
                         if not self.savePack():
@@ -782,10 +971,34 @@ class PackTreeView(TreeView):
                     elif res == QMessageBox.StandardButton.Discard:
                         # Discarding: drop the recovery file so it is not offered for
                         # restore next launch. (A failed Save keeps it, as a safety net.)
-                        pack.delete_recovery(RECOVERY_DIR)
+                        pack.delete_recovery()
                 self.closeFile(packItem)
             except AttributeError as e:
                 QMessageBox.critical(self, "Error", f"No chosen package to close: {e}")
+
+    def revertPackWithDialog(self) -> None:
+        """Drop unsaved changes: close the file without saving and read it again."""
+        pack = self.currentIndex().data(PACKAGE_ROLE)
+        if pack is None:
+            return
+        if not pack.file.exists():
+            QMessageBox.warning(
+                self, "Revert to saved", f"Never saved: {pack.file.name}"
+            )
+            return
+        if pack.changed:
+            answer = QMessageBox.question(
+                self, "Revert to saved",
+                f"Drop all unsaved changes of {pack.file.name} and reload it?",
+                QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel)
+            if answer != QMessageBox.StandardButton.Discard:
+                return
+        packItem, = self.model().match(QModelIndex(), OBJECT_ROLE, pack, hits=1)
+        pack.delete_recovery()
+        self.closeFile(packItem)
+        # As it was opened (tolerantly or not); closing dropped its undo steps
+        self.openPack(str(pack.file), failsafe=bool(pack.dropped))
 
     def closeAllFilesWithDialog(self):
         self.updateWindowModified()
@@ -808,7 +1021,7 @@ class PackTreeView(TreeView):
                 # so they are not offered for restore on next launch.
                 for pack in self.model().data(QModelIndex(), OPENED_PACKS_ROLE):
                     if pack.changed:
-                        pack.delete_recovery(RECOVERY_DIR)
+                        pack.delete_recovery()
         self.closeAllFiles()
 
     def closeAllFiles(self):
@@ -838,6 +1051,7 @@ class PackTreeView(TreeView):
         files.insert(0, file)
         del files[MAX_RECENT_FILES:]
         SETTINGS.setValue('recentFiles', files)
+        self.updateRecentFileActs()
 
     def removeFromRecentFiles(self, file: str):
         files = SETTINGS.value('recentFiles', [])
@@ -848,6 +1062,7 @@ class PackTreeView(TreeView):
         except AttributeError:
             files = []
         SETTINGS.setValue('recentFiles', files)
+        self.updateRecentFileActs()
 
     def updateRecentFileActs(self):
         files = SETTINGS.value('recentFiles', [])
@@ -858,15 +1073,17 @@ class PackTreeView(TreeView):
 
         for i, file in enumerate(files):
             recentFileAct = self.recentFileActs[i]
-            display_text = file if len(file) < 30 else f"..{file[-30:]}"
-            recentFileAct.setText(display_text)
+            recentFileAct.setText(Path(file).name)
+            recentFileAct.setData(file)
+            recentFileAct.setStatusTip(file)
+            recentFileAct.setToolTip(file)
             recentFileAct.setVisible(True)
-            recentFileAct.triggered.connect(partial(self.openPack, file=file))
 
         for i in range(len(files), MAX_RECENT_FILES):
             self.recentFileActs[i].setVisible(False)
 
-        self.recentFilesSeparator.setVisible(bool(files))
+        if self.recentFilesSeparator is not None:
+            self.recentFilesSeparator.setVisible(bool(files))
 
     def collapse(self, index: QtCore.QModelIndex) -> None:
         newIndex = index.siblingAtColumn(0)
@@ -903,17 +1120,30 @@ class PackTreeView(TreeView):
                     break
                 i += delta
 
+    @staticmethod
+    def droppedAasFiles(mimeData: QMimeData) -> list[str]:
+        return [
+            url.toLocalFile()
+            for url in mimeData.urls()
+            if url.isLocalFile()
+            and Path(url.toLocalFile()).suffix.lower() in (".aasx", ".json", ".xml")
+        ]
+
     def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls:
+        if self.droppedAasFiles(event.mimeData()):
             event.accept()
+        else:
+            event.ignore()
 
     def dragMoveEvent(self, event):
-        if event.mimeData().hasUrls:
+        if self.droppedAasFiles(event.mimeData()):
             event.accept()
+        else:
+            event.ignore()
 
     def dropEvent(self, e: QDropEvent) -> None:
-        for url in e.mimeData().urls():
-            file = str(url.toLocalFile())
+        self.userOpenStarted.emit()
+        for file in self.droppedAasFiles(e.mimeData()):
             self.openPack(file)
 
     def onOneItemDelClear(self, index: QModelIndex):
@@ -967,26 +1197,57 @@ class PackTreeView(TreeView):
             if util_type.checkType(obj2paste, targetTypeHint):
                 self._onPasteReplace(index, obj2paste, withDialog=bool(reqAttrsDict))
 
-    def add_handover_to_file(self, handover_submodel: Submodel):
-        """Add the given handover submodel to the currently open package file."""
+    def add_handover_to_file(
+        self, handover_submodel: Submodel,
+        files: Optional[typing.Dict[str, str]] = None
+    ) -> None:
+        """Add the given handover submodel to the currently open package file.
+
+        files: PDF name in the File elements -> its path.
+        The PDFs go into the package with the submodel: one undo step, and
+        none of them stays if the submodel cannot be added.
+        """
         try:
             package = self._ensure_package()
             if not package:
                 return
-
-            packIndex = self.model().match(QModelIndex(), OBJECT_ROLE, package, hits=1)[0]
-            for row in range(self.model().rowCount(packIndex)):
-                currIndex = self.model().index(row, 0, packIndex)
-                if currIndex.data(NAME_ROLE) == SUBMODELS:
-                    self.setFocus()
-                    self.setCurrentIndex(currIndex)
-                    self.treeClipboard.clear()
-                    self.treeClipboard.append(handover_submodel)
-                    self._onPasteAdd(currIndex, handover_submodel, withDialog=False)
-                    QMessageBox.information(self, "Success", f"Handover submodel added to {package.file.name}")
-                    break
-            else:
-                QMessageBox.warning(self, "Update Warning", "Submodels node not found in package tree.")
+            packIndex = self.model().match(QModelIndex(), OBJECT_ROLE, package,
+                                           hits=1)[0]
+            groups = {self.model().index(row, 0, packIndex).data(NAME_ROLE):
+                      self.model().index(row, 0, packIndex)
+                      for row in range(self.model().rowCount(packIndex))}
+            if SUBMODELS not in groups:
+                QMessageBox.warning(self, "Update Warning",
+                                    "Submodels node not found in package tree.")
+                return
+            # Read all PDFs first: a missing one changes nothing
+            read = DictSupplementaryFileContainer()
+            pdfs = {}
+            for name, path in (files or {}).items():
+                with Path(path).open("rb") as pdf:
+                    pdfs[name] = StoredFile(read.add_file(
+                        f"/aasx/files/{name}", pdf, "application/pdf"), read)
+            changed = package.changed
+            with history.group():
+                for name, stored in pdfs.items():
+                    # Added under its (maybe renamed) name in the package
+                    self.model().setData(groups[FILESTORE], stored, ADD_ITEM_ROLE)
+                    for element in traversal.walk_submodel(handover_submodel):
+                        if isinstance(element, File) and element.value == name:
+                            element.value = stored.name
+                self.setFocus()
+                self.setCurrentIndex(groups[SUBMODELS])
+                self.treeClipboard.clear()
+                self.treeClipboard.append(handover_submodel)
+                added = self._setItemData(groups[SUBMODELS], handover_submodel,
+                                          ADD_ITEM_ROLE)
+            if not added:
+                if pdfs:  # the PDFs just added, without a submodel
+                    history.rollback()
+                    package.changed = changed
+                return
+            QMessageBox.information(self, "Success",
+                                    f"Handover submodel added to {package.file.name}")
         except Exception as e:
             logging.exception("Failed to add handover submodel")
             widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"Failed to add handover submodel: {e}").exec()
@@ -1010,3 +1271,37 @@ class PackTreeView(TreeView):
             return self.newPackWithDialog()
 
         return None
+
+
+def _sameObject(a: object, b: object) -> bool:
+    """StoredFile rows are rebuilt on each read: compare those by name."""
+    if isinstance(a, StoredFile) and isinstance(b, StoredFile):
+        return a.name == b.name
+    return a is b
+
+
+if TYPE_CHECKING:
+    from aas_editor.utils.file_check import FileCheck
+
+
+def _checkUnreadable(file: str) -> "Optional[FileCheck]":
+    """Why basyx could not read the file: check it against the AAS schema."""
+    from aas_editor.utils.file_check import checkFile
+
+    try:
+        return checkFile(Path(file))
+    except Exception:  # noqa: BLE001  the check must never stop the loading
+        logging.exception(f"Checking unreadable file failed: {file}")
+        return None
+
+
+def _checkSummary(check: "FileCheck") -> str:
+    if check is None or check.error:
+        reason = f" ({check.error})" if check is not None else ""
+        return f"The file might not align with the official schema{reason}."
+    count = len(check.problems)
+    if not count:
+        return "The file follows the AAS 3.1 schema; the reader still refused it " \
+               "(details below and in the Problems tab)."
+    return f"{count} problem{'' if count == 1 else 's'} found against the AAS 3.1 " \
+           f"schema, listed in the Problems tab."

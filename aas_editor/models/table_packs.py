@@ -16,9 +16,28 @@ from PyQt6.QtGui import QFont
 from aas_editor.models import StandardTable, PackTreeViewItem
 from aas_editor.models.table_standard import insertAt
 from aas_editor.package import Package
-from aas_editor.settings.app_settings import PACKAGE_ROLE, DEFAULT_FONT, OPENED_PACKS_ROLE, OPENED_FILES_ROLE, \
-    DEFAULT_COLUMNS_IN_PACKS_TABLE, OBJECT_ROLE, COLUMN_NAME_ROLE, NAME_ROLE
+from aas_editor.settings.app_settings import (
+    PACKAGE_ROLE,
+    DEFAULT_FONT,
+    OPENED_PACKS_ROLE,
+    OPENED_FILES_ROLE,
+    DEFAULT_COLUMNS_IN_PACKS_TABLE,
+    OBJECT_ROLE,
+    COLUMN_NAME_ROLE,
+    NAME_ROLE,
+    TYPE_COLUMN_NAME,
+)
+from aas_editor.settings.aas_settings import (
+    CONCEPT_DESCRIPTIONS,
+    FILESTORE,
+    SHELLS,
+    SUBMODELS,
+)
 from aas_editor.utils.util_classes import ClassesInfo
+
+
+GROUP_LABELS = {SHELLS: "Shells", SUBMODELS: "Submodels",
+                CONCEPT_DESCRIPTIONS: "Concept descriptions", FILESTORE: "Files"}
 
 
 class PacksTable(StandardTable):
@@ -41,7 +60,35 @@ class PacksTable(StandardTable):
         files = set([pack.file for pack in self.openedPacks()])
         return files
 
+    def _packChanged(self, pack: Package) -> None:
+        for row in range(self.rowCount()):
+            index = self.index(row, 0)
+            if self.objByIndex(index).obj is pack:
+                self.dataChanged.emit(index, index, [Qt.ItemDataRole.DisplayRole])
+
     def data(self, index: QModelIndex, role: int = ...) -> Any:
+        if (
+            role == Qt.ItemDataRole.DisplayRole
+            and index.parent().isValid()
+            and not index.parent().parent().isValid()
+            and index.data(NAME_ROLE) in GROUP_LABELS
+        ):  # shells, submodels... of a file
+            if index.column() == 0:
+                pack = index.data(PACKAGE_ROLE)
+                # Only the shown group: each count walks the whole store
+                count = {SHELLS: lambda: pack.numOfShells,
+                         SUBMODELS: lambda: pack.numOfSubmodels,
+                         CONCEPT_DESCRIPTIONS: lambda: pack.numOfConceptDescriptions,
+                         FILESTORE: lambda: len(pack.fileStore),
+                         }[index.data(NAME_ROLE)]()
+                return f"{GROUP_LABELS[index.data(NAME_ROLE)]} ({count})"
+            if index.data(COLUMN_NAME_ROLE) == TYPE_COLUMN_NAME:
+                return "Group"
+        if role == Qt.ItemDataRole.DisplayRole and index.column() == 0 \
+                and not index.parent().isValid():
+            pack = self.objByIndex(index).obj
+            if isinstance(pack, Package) and pack.changed:
+                return f"{super().data(index, role)} *"  # unsaved changes
         if role == Qt.ItemDataRole.ForegroundRole:
             return self._getFgColor(index)
         elif role == OPENED_PACKS_ROLE:
@@ -95,6 +142,7 @@ class PacksTable(StandardTable):
     def _getKwargsForItemInit(self, obj: Union[Package, 'SubmodelElement', Iterable], parent):
         kwargs = super()._getKwargsForItemInit(obj, parent)
         if isinstance(obj, Package):
+            obj.onChanged = self._packChanged
             kwargs["parent"] = self._rootItem
             kwargs["new"] = False
         return kwargs

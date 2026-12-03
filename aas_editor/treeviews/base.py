@@ -16,12 +16,31 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
+from pathlib import Path
 from typing import Optional, List, Any
 
-from PyQt6.QtCore import Qt, pyqtSignal, QRect, QPoint, QAbstractItemModel, QModelIndex, QTimer
+from PyQt6.QtCore import (
+    Qt,
+    pyqtSignal,
+    QRect,
+    QPoint,
+    QAbstractItemModel,
+    QModelIndex,
+    QPersistentModelIndex,
+    QTimer,
+)
 from PyQt6.QtGui import QMouseEvent, QPaintEvent, QPainter, QWheelEvent, QAction, QPalette, QColor, QClipboard, \
     QKeyEvent
-from PyQt6.QtWidgets import QTreeView, QHeaderView, QWidget, QMenu, QAbstractItemView, QApplication, QDialog
+from PyQt6.QtWidgets import (
+    QTreeView,
+    QHeaderView,
+    QWidget,
+    QMenu,
+    QAbstractItemView,
+    QApplication,
+    QDialog,
+    QMessageBox,
+)
 
 import aas_editor.dialogs as dialogs
 import aas_editor.settings as settings
@@ -33,18 +52,72 @@ from aas_editor.settings.app_settings import *
 from aas_editor.additional.classes import DictItem
 from aas_editor.delegates import EditDelegate
 from aas_editor.models import StandardTable
-from aas_editor.settings import TOOLBARS_HEIGHT, COPY_ICON, SC_COPY, PASTE_ICON, SC_PASTE, CUT_ICON, SC_CUT, ADD_ICON, SC_NEW, \
-    EDIT_ICON, SC_EDIT_IN_DIALOG, DEL_ICON, SC_DELETE, UPDATE_ICON, UNDO_ICON, SC_UNDO, REDO_ICON, SC_REDO, SC_COLLAPSE, \
-    SC_COLLAPSE_RECURS, COLLAPSE_ALL_ICON, SC_COLLAPSE_ALL, SC_EXPAND, SC_EXPAND_RECURS, EXPAND_ALL_ICON, SC_EXPAND_ALL, \
-    ZOOM_IN_ICON, SC_ZOOM_IN, ZOOM_OUT_ICON, SC_ZOOM_OUT, OBJECT_ROLE, NAME_ROLE, UNDO_ROLE, REDO_ROLE, DEFAULT_FONT, \
-    MAX_FONT_SIZE, MIN_FONT_SIZE, NOT_GIVEN, UPDATE_ROLE, PARENT_OBJ_ROLE, CLEAR_ROW_ROLE, COPY_ROLE, TYPE_HINT_ROLE, \
-    ADD_ITEM_ROLE, DATA_CHANGE_FAILED_ROLE
+from aas_editor.models.table_standard import history
+from aas_editor.settings import (
+    TOOLBARS_HEIGHT,
+    COPY_ICON,
+    SC_COPY,
+    PASTE_ICON,
+    SC_PASTE,
+    CUT_ICON,
+    SC_CUT,
+    ADD_ICON,
+    SC_NEW,
+    EDIT_ICON,
+    SC_EDIT_IN_DIALOG,
+    DEL_ICON,
+    SC_DELETE,
+    UPDATE_ICON,
+    UNDO_ICON,
+    SC_UNDO,
+    REDO_ICON,
+    SC_REDO,
+    SC_COLLAPSE,
+    SC_COLLAPSE_RECURS,
+    COLLAPSE_ALL_ICON,
+    SC_COLLAPSE_ALL,
+    SC_EXPAND,
+    SC_EXPAND_RECURS,
+    EXPAND_ALL_ICON,
+    SC_EXPAND_ALL,
+    ZOOM_IN_ICON,
+    SC_ZOOM_IN,
+    ZOOM_OUT_ICON,
+    SC_ZOOM_OUT,
+    OBJECT_ROLE,
+    NAME_ROLE,
+    DEFAULT_FONT,
+    MAX_FONT_SIZE,
+    MIN_FONT_SIZE,
+    NOT_GIVEN,
+    UPDATE_ROLE,
+    PARENT_OBJ_ROLE,
+    CLEAR_ROW_ROLE,
+    COPY_ROLE,
+    TYPE_HINT_ROLE,
+    ADD_ITEM_ROLE,
+    DATA_CHANGE_FAILED_ROLE,
+)
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import isIterable, checkType, isoftype
 
 EMPTY_VIEW_MSG = "There are no elements in this view"
+BASYX_RULE_ERRORS = ("KeyError", "ValueError")  # duplicate ids, bad values...
 EMPTY_VIEW_ICON = None
+
+def isUserError(message: str) -> bool:
+    """The traceback message is of a broken AAS rule, not of a bug to report."""
+    lines = message.strip().splitlines()
+    error = lines[-1].split(":")[0] if lines else ""
+    if error.endswith("AASConstraintViolation"):
+        return True
+    # KeyError and ValueError only where basyx checks its rules, not from a bug here
+    raisedIn = next((line for line in reversed(lines)
+                     if line.lstrip().startswith("File ")), "")
+    return error in BASYX_RULE_ERRORS and "basyx" in Path(
+        raisedIn.split('"')[1] if '"' in raisedIn else "").parts
+
 
 class HeaderView(QHeaderView):
     def __init__(self, orientation, parent: Optional[QWidget] = ...) -> None:
@@ -52,6 +125,8 @@ class HeaderView(QHeaderView):
         self.setSectionsMovable(True)
         self.setStretchLastSection(True)
         self.setFixedHeight(TOOLBARS_HEIGHT)
+        # Unsorted: file order. Qt's default would sort column 0 Z to A
+        self.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
 
         self.currSortSection = self.sortIndicatorSection()
         self.currOrder = self.sortIndicatorOrder()
@@ -229,6 +304,13 @@ class BasicTreeView(QTreeView):
         super(BasicTreeView, self).setModel(model)
         self.modelChanged.emit(model)
 
+    def collapseRecursively(self, index: QModelIndex) -> None:
+        """Collapse the item and all items below it, so expanding shows one level."""
+        model = self.model()
+        for row in range(model.rowCount(index) if self.isExpanded(index) else 0):
+            self.collapseRecursively(model.index(row, 0, index))
+        QTreeView.collapse(self, index)
+
     def setModelWithProxy(self, model: QtCore.QAbstractItemModel) -> None:
         # proxy model will always be used by setting new models
         proxyModel = SearchProxyModel()
@@ -286,7 +368,10 @@ class BasicTreeView(QTreeView):
 
     def setWindowModified(self, a0: bool) -> None:
         window = self.window()
-        window.setWindowModified(a0)
+        if window is self:  # no window around the view: it is its own window
+            super().setWindowModified(a0)
+        else:
+            window.setWindowModified(a0)
 
     def markPackChanged(self, index: QModelIndex = None) -> None:
         """Mark the package behind the given index as modified.
@@ -303,8 +388,6 @@ class BasicTreeView(QTreeView):
 
 class TreeView(BasicTreeView):
     openInCurrTabClicked = pyqtSignal(QModelIndex)
-    openInNewTabClicked = pyqtSignal(QModelIndex)
-    openInBgTabClicked = pyqtSignal(QModelIndex)
     openInNewWindowClicked = pyqtSignal(QModelIndex)
 
     treeClipboard = TreeClipboard()
@@ -418,11 +501,14 @@ class TreeView(BasicTreeView):
                                    triggered=lambda: self.collapse(self.currentIndex()))
         self.addAction(self.collapseAct)
 
-        self.collapseRecAct = QAction("Collapse recursively", self,
-                                      shortcut=SC_COLLAPSE_RECURS,
-                                      shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut,
-                                      statusTip="Collapse recursively selected item",
-                                      triggered=lambda: self.collapse(self.currentIndex()))
+        self.collapseRecAct = QAction(
+            "Collapse recursively",
+            self,
+            shortcut=SC_COLLAPSE_RECURS,
+            shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+            statusTip="Collapse recursively selected item",
+            triggered=lambda: self.collapseRecursively(self.currentIndex()),
+        )
         self.addAction(self.collapseRecAct)
 
         self.collapseAllAct = QAction(COLLAPSE_ALL_ICON, "Collapse all", self,
@@ -453,24 +539,15 @@ class TreeView(BasicTreeView):
                                     triggered=lambda: self.expandAll())
         self.addAction(self.expandAllAct)
 
-        self.openInCurrTabAct = QAction("Open in current ta&b", self,
-                                        statusTip="Open selected item in current tab",
+        self.openInCurrTabAct = QAction("&Open", self,
+                                        statusTip="Open selected item",
                                         enabled=False)
-
-        self.openInNewTabAct = QAction("Open in new &tab", self,
-                                       statusTip="Open selected item in new tab",
-                                       enabled=False)
-
-        self.openInBackgroundAct = QAction("Open in &background tab", self,
-                                           statusTip="Open selected item in background tab",
-                                           enabled=False)
 
         self.openInNewWindowAct = QAction("Open in new window", self,
                                           statusTip="Open selected item in new window",
                                           enabled=False)
 
-        self.openInActs = [self.openInCurrTabAct, self.openInNewTabAct, self.openInBackgroundAct,
-                           self.openInNewWindowAct]
+        self.openInActs = [self.openInCurrTabAct, self.openInNewWindowAct]
 
         self.zoomInAct = QAction(ZOOM_IN_ICON, "Zoom in", self,
                                  shortcut=SC_ZOOM_IN,
@@ -532,14 +609,21 @@ class TreeView(BasicTreeView):
         self.ctrlWheelScrolled.connect(lambda delta: self.zoom(delta=delta))
         self.updateTreeClipboard()
         QApplication.clipboard().dataChanged.connect(self.updateTreeClipboard)
+        history.changed.connect(self.updateUndoRedoActs)
 
     def onModelChanged(self, model: StandardTable):
         self.selectionModel().currentChanged.connect(self.onCurrentChanged)
         self.setCurrentIndex(self.rootIndex())
         self.model().dataChanged.connect(self.onDataChanged)
+        # The undo history keeps an old model alive: its rows are not this view's
+        old = getattr(self, "_rowsSource", None)
+        if old is not None:
+            old.rowsInserted.disconnect(self.onRowsInserted)
+            old.rowsRemoved.disconnect(self.onRowsRemoved)
+        self._rowsSource = self.sourceModel()
         # Source, not proxy: filtering hides rows but must not move the selection
-        self.sourceModel().rowsInserted.connect(self.onRowsInserted)
-        self.sourceModel().rowsRemoved.connect(self.onRowsRemoved)
+        self._rowsSource.rowsInserted.connect(self.onRowsInserted)
+        self._rowsSource.rowsRemoved.connect(self.onRowsRemoved)
         self.header().updateMenu()
 
     def onCurrentChanged(self, current: QModelIndex, previous: QModelIndex):
@@ -549,17 +633,14 @@ class TreeView(BasicTreeView):
 
     def onDataChanged(self, topLeft: QModelIndex, bottomRight: QModelIndex, roles):
         self.itemDataChangeFailed(topLeft, bottomRight, roles)
-        # completion list will be hidden now; we will show it again after a delay
-        QTimer.singleShot(100, self.updateUndoRedoActs)
-        # self.setCurrentIndex(bottomRight)
 
     def onRowsInserted(self, parent: QModelIndex, first: int, last: int):
-        self.setCurrentFromSource(self.sourceModel().index(last, 0, parent))
-        QTimer.singleShot(100, self.updateUndoRedoActs)
+        if not getattr(self.sourceModel(), "refreshing", False):
+            self.setCurrentFromSource(self.sourceModel().index(last, 0, parent))
 
     def onRowsRemoved(self, parent: QModelIndex, first: int, last: int):
-        self.setCurrentFromSource(parent)
-        QTimer.singleShot(100, self.updateUndoRedoActs)
+        if not getattr(self.sourceModel(), "refreshing", False):
+            self.setCurrentFromSource(parent)
 
     def setCurrentFromSource(self, index: QModelIndex) -> None:
         model = self.model()
@@ -609,13 +690,8 @@ class TreeView(BasicTreeView):
         self.addAct.setText(addActText)
 
     def updateUndoRedoActs(self):
-        """update undo/redo actions"""
-        # check if there is undo act
-        undoEnabled = bool(self.model().data(QModelIndex(), UNDO_ROLE))
-        self.undoAct.setEnabled(undoEnabled)
-        # check if there is redo act
-        redoEnabled = bool(self.model().data(QModelIndex(), REDO_ROLE))
-        self.redoAct.setEnabled(redoEnabled)
+        self.undoAct.setEnabled(bool(history.undoSteps))
+        self.redoAct.setEnabled(bool(history.redoSteps))
 
     def zoomIn(self):
         self.zoom(delta=+2)
@@ -639,20 +715,38 @@ class TreeView(BasicTreeView):
             self.model().setData(QModelIndex(), font, Qt.ItemDataRole.FontRole)
             self.setFont(font)
         else:
-            print("zoom pressed with no model")
+            logging.debug("zoom pressed with no model")
 
     def onUndo(self):
-        self._setItemData(QModelIndex(), NOT_GIVEN, UNDO_ROLE)
+        self._showReplayed(history.undo(), "undone")
 
     def onRedo(self):
-        self._setItemData(QModelIndex(), NOT_GIVEN, REDO_ROLE)
+        self._showReplayed(history.redo(), "redone")
+
+    def _showReplayed(self, done: bool, verb: str) -> None:
+        if done:
+            self.setWindowModified(True)
+        else:  # the step is gone: kept, it would block all older steps
+            QMessageBox.warning(self, "Not changed",
+                                f"The change could not be {verb}, its rows were not "
+                                f"found. It was removed from the history.")
 
     def onUpdate(self):
         index = self.currentIndex()
         self.model().setData(index, NOT_GIVEN, UPDATE_ROLE)
 
+    @staticmethod
+    def oneIndexPerRow(indexes: List[QModelIndex]) -> List[QModelIndex]:
+        """A selected row is a selected cell per column: keep one, column 0 first."""
+        rows = {}
+        for index in sorted(indexes, key=lambda i: i.column()):
+            rows.setdefault((QPersistentModelIndex(index.parent()), index.row()), index)
+        return list(rows.values())
+
     def onDelClear(self):
-        indexes = self.getTopLevelSameLevelIndexes(self.selectedIndexes())
+        indexes = self.getTopLevelSameLevelIndexes(
+            self.oneIndexPerRow(self.selectedIndexes())
+        )
         if indexes and len(indexes) == 1:
             self.onOneItemDelClear(indexes[0])
         elif indexes:
@@ -668,11 +762,13 @@ class TreeView(BasicTreeView):
             self._setItemData(index, NOT_GIVEN, CLEAR_ROW_ROLE)
 
     def onMultipleDelClear(self, indexes: List[QModelIndex]):
-        for index in sorted(indexes, key=lambda x: x.row(), reverse=True):  # reverse to avoid shifting rows
-            self.onOneItemDelClear(index)
+        with history.group():
+            # reverse to avoid shifting rows
+            for index in sorted(indexes, key=lambda x: x.row(), reverse=True):
+                self.onOneItemDelClear(index)
 
     def onCopy(self):
-        indexes = self.selectedIndexes()
+        indexes = self.oneIndexPerRow(self.selectedIndexes())
         if indexes and len(indexes) == 1:
             self.onOneItemCopy(indexes[0])
         elif indexes:
@@ -747,6 +843,10 @@ class TreeView(BasicTreeView):
             self.treeClipboard.append(txtInSystemClipboard)
 
     def onPaste(self):
+        with history.group():  # several objects: one step
+            self._paste()
+
+    def _paste(self) -> None:
         index = self.currentIndex()
         if not self.isPasteOk(index):
             return
@@ -822,7 +922,7 @@ class TreeView(BasicTreeView):
                 continue
             result = self._setItemData(parent, obj, ADD_ITEM_ROLE)
         if dialog.result() == QDialog.DialogCode.Rejected:
-            print("Item adding cancelled")
+            logging.debug("Item adding cancelled")
         dialog.deleteLater()
         self.setFocus()
         return result
@@ -848,7 +948,7 @@ class TreeView(BasicTreeView):
                 continue
             result = self._setItemData(index, obj, Qt.ItemDataRole.EditRole)
         if dialog.result() == QDialog.DialogCode.Rejected:
-            print("Item editing cancelled")
+            logging.debug("Item editing cancelled")
         dialog.deleteLater()
         self.setFocus()
         self.setCurrentIndex(index)
@@ -858,6 +958,14 @@ class TreeView(BasicTreeView):
         return dialog.getObj2add()
 
     def _setItemData(self, index: QModelIndex, value: Any, role: int = ...) -> bool:
+        with history.group():  # several items or a follow-up change: one step
+            result = self._setModelData(index, value, role)
+        if result:  # a failed or cancelled change leaves the file as it was
+            self.setWindowModified(True)
+            self.markPackChanged(index)
+        return result
+
+    def _setModelData(self, index: QModelIndex, value: Any, role: int) -> bool:
         if role == Qt.ItemDataRole.EditRole:
             result = self.model().setData(index, value, Qt.ItemDataRole.EditRole)
         elif role == ADD_ITEM_ROLE:
@@ -871,15 +979,9 @@ class TreeView(BasicTreeView):
                 result = self.model().setData(index, value, ADD_ITEM_ROLE)
         elif role == CLEAR_ROW_ROLE:
             result = self.model().setData(index, value, CLEAR_ROW_ROLE)
-        elif role == UNDO_ROLE:
-            result = self.model().setData(index, value, UNDO_ROLE)
-        elif role == REDO_ROLE:
-            result = self.model().setData(index, value, REDO_ROLE)
         else:
             raise ValueError("Role can be only of Item Edit type: "
-                             "EditRole, AddItemRole, CLEAR_ROLE, UNDO_ROLE, REDO_ROLE")
-        self.setWindowModified(True)
-        self.markPackChanged(index)
+                             "EditRole, AddItemRole, CLEAR_ROLE")
         return result
 
     def commitData(self, editor: QWidget) -> None:
@@ -890,7 +992,19 @@ class TreeView(BasicTreeView):
     def itemDataChangeFailed(self, topLeft, bottomRight, roles):
         """Check dataChanged signal if data change failed and show Error dialog if failed"""
         if DATA_CHANGE_FAILED_ROLE in roles:
-            widgets.messsageBoxes.ErrorMessageBox.withDetailedText(self, self.model().data(topLeft, DATA_CHANGE_FAILED_ROLE)).exec()
+            message = self.model().data(topLeft, DATA_CHANGE_FAILED_ROLE)
+            if isUserError(message):
+                # A rule of AAS was broken (e.g. a duplicate id): not a bug to report
+                text, _, details = message.partition("\n\n")
+                box = QMessageBox(
+                    QMessageBox.Icon.Warning, "Not changed", text, parent=self
+                )
+                box.setDetailedText(details)
+                box.exec()
+            else:
+                widgets.messsageBoxes.ErrorMessageBox.withDetailedText(
+                    self, message
+                ).exec()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):

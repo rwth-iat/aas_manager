@@ -1131,27 +1131,27 @@ QDockWidget::float-button
 
 QDockWidget::float-button
 {
-    border-image: url(:/dark/undock.svg);
+    border-image: url(themes:dark/undock.svg);
 }
 
 QDockWidget::float-button:hover
 {
-    border-image: url(:/dark/undock-hover.svg) ;
+    border-image: url(themes:dark/undock-hover.svg) ;
 }
 
 QDockWidget::close-button
 {
-    border-image: url(:/dark/close.svg) ;
+    border-image: url(themes:dark/close.svg) ;
 }
 
 QDockWidget::close-button:hover
 {
-    border-image: url(:/dark/close-hover.svg) ;
+    border-image: url(themes:dark/close-hover.svg) ;
 }
 
 QDockWidget::close-button:pressed
 {
-    border-image: url(:/dark/close-pressed.svg) ;
+    border-image: url(themes:dark/close-pressed.svg) ;
 }
 
 QTreeView,

@@ -1,3 +1,5 @@
+# QtWebEngineWidgets must be imported before the QApplication exists (qapp)
+from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import pytest
 
 
@@ -29,6 +31,31 @@ class TestAppSettingsPaths:
         assert isinstance(app_settings.PYPROJECT_TOML, dict)
         assert "project" in app_settings.PYPROJECT_TOML
 
+    def test_installed_package_reads_project_metadata(self, app_settings, tmp_path):
+        # An installed wheel has no pyproject.toml next to the package
+        project = app_settings.readProject(tmp_path / "pyproject.toml")["project"]
+        assert project["version"] == app_settings.VERSION
+        assert project["urls"]["Issues"] == app_settings.REPORT_ERROR_LINK
+        assert project["authors"][0]["email"] == app_settings.CONTACT
+        assert project["license"]["text"] == app_settings.LICENSE
+        assert project["description"]
+
     def test_log_file_next_to_settings(self, app_settings):
         settingsDir = app_settings.SETTINGS_FILE.with_suffix("")
         assert app_settings.LOG_FILE.parent == settingsDir
+
+
+def test_settings_dialog_accepts_unknown_stored_value(qapp) -> None:
+    from aas_editor.settings.app_settings import AppSettings
+    from aas_editor.widgets.settingWidgets import SettingsDialog
+
+    before = AppSettings.DEFAULT_NEW_FILETYPE.value()
+    AppSettings.DEFAULT_NEW_FILETYPE.setValue("no such type")
+    try:
+        SettingsDialog().accept()  # no crash
+        assert (
+            AppSettings.DEFAULT_NEW_FILETYPE.value()
+            in AppSettings.DEFAULT_NEW_FILETYPE.options.values()
+        )
+    finally:
+        AppSettings.DEFAULT_NEW_FILETYPE.setValue(before)
