@@ -44,7 +44,12 @@ https://www.plattform-i40.de/PI40/Redaktion/EN/Downloads/Publikation/Details_of_
 
 ## Installation
 ### User version
-You can find binaries of the editor for Windows or Linux systems in [the releases](https://github.com/rwth-iat/aas_manager/releases).
+You can find binaries of the editor for Windows, Linux and macOS in [the releases](https://github.com/rwth-iat/aas_manager/releases).
+
+**macOS:** download the DMG for your Mac (`AppleSilicon` for M-chips, `Intel` otherwise), open it and drag *AAS Manager* to *Applications*.
+The app is not notarized by Apple, so the first start shows "Apple could not verify 'AAS Manager'".
+Click *Done*, open *System Settings → Privacy & Security*, click *Open Anyway* next to the AAS Manager message and confirm.
+Later starts open normally.
 
 ### Development version
 1. Clone the repo
