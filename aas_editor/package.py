@@ -273,7 +273,8 @@ class Package:
     def recovery_path(self, recovery_dir: Path) -> Path:
         return recovery_dir / f"{self._recovery_stem()}.json"
 
-    def write_recovery(self, recovery_dir: Path) -> Path:
+    def write_recovery(self, recovery_dir: Path, writer: str = "") -> Path:
+        """writer: the instance writing it, while it runs its entries are in use"""
         recovery_dir.mkdir(parents=True, exist_ok=True)
         original_file = self._file
         stem = self._recovery_stem()
@@ -305,6 +306,7 @@ class Package:
             json.dump({
                 "original_path": original_file.as_posix(),
                 "recovery_filename": rec_path.name,
+                "writer": writer,
                 # Saving the restored package over the original must still warn
                 "dropped": [dataclasses.asdict(d) for d in self.dropped],
             }, f)

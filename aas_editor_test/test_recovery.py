@@ -241,6 +241,34 @@ class TestStartup:
         assert crashedFile in {Path(f) for f in AppSettings.AAS_FILES_TO_OPEN_ON_START.value()}
 
 
+    def test_new_owner_skips_recovery_of_running_instance(self, crashed, json_file,
+                                                          tmp_path, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QMessageBox
+
+        from aas_editor.editorApp import EditorApp
+
+        crashedFile, recDir, asked, windows = crashed
+        first = EditorApp()  # owner: restores the crash
+        windows.append(first)
+        second = EditorApp()  # still running, with unsaved changes
+        windows.append(second)
+        other = tmp_path / "other.json"
+        other.write_bytes(json_file.read_bytes())
+        pack = Package(other)
+        second.mainTreeView.add_pack_to_tree(pack)
+        pack.changed = True
+        second._save_recovery_files()
+        ask = QMessageBox.question
+        monkeypatch.setattr(QMessageBox, "question",
+                            lambda *a, **k: QMessageBox.StandardButton.Discard)
+        assert first.close()  # the second one goes on
+        monkeypatch.setattr(QMessageBox, "question", ask)
+        asked.clear()
+        windows.append(EditorApp())  # the new owner
+        assert asked == []  # not offered as if it had crashed
+        assert other.resolve() in find_recovery_files(recDir)  # and not deleted
+
+
 def test_restore_keeps_what_tolerant_opening_dropped(qapp, json_file: Path, tmp_path: Path) -> None:
     broken = tmp_path / "broken.json"
     broken.write_text(json_file.read_text().replace('"valueType": "xs:string"',
@@ -280,3 +308,19 @@ def test_recovery_of_unlisted_file_is_offered(qapp, json_file: Path, tmp_path: P
                             lambda *a, **k: QMessageBox.StandardButton.Discard)
         win.close()
         AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
+
+
+def test_live_writers(qapp, tmp_path: Path) -> None:
+    import socket
+
+    from aas_editor.utils.recovery import live_writers, writer_lock
+
+    running = writer_lock(tmp_path, "running")
+    assert running.tryLock(0)
+    gone = tmp_path / "gone.writer.lock"  # left by a crash: its process is gone
+    gone.write_text(f"999999\nAAS Manager\n{socket.gethostname()}\n")
+    try:
+        assert live_writers(tmp_path) == {"running"}
+        assert not gone.exists()
+    finally:
+        running.unlock()
