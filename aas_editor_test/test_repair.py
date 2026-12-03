@@ -401,3 +401,13 @@ def test_new_open_drops_failures_of_files_not_open(qapp, tmp_path) -> None:
     EditorApp._onUserOpen(window)
     assert window.dismissed == [failed]
     assert calls == [{Path(opened)}] and window._fileChecks == {}
+
+
+def test_broken_rels_cannot_be_repaired(repair, tmp_path) -> None:
+    import zipfile
+
+    file = tmp_path / "broken.aasx"
+    with zipfile.ZipFile(file, "w") as package:
+        package.writestr("_rels/.rels", "<not xml")
+    with pytest.raises(ValueError, match="No AAS part"):
+        repair.openFile(file)  # a message for the user, not a crash

@@ -216,7 +216,11 @@ def aasSpecParts(package: zipfile.ZipFile) -> List[str]:
     parts = []
     for rels in (n for n in package.namelist() if n.endswith(".rels")):
         folder = posixpath.dirname(posixpath.dirname(rels))  # the source part's folder
-        for relation in etree.fromstring(package.read(rels)):
+        try:
+            relations = etree.fromstring(package.read(rels))
+        except etree.XMLSyntaxError:  # a broken rels part names no AAS part
+            continue
+        for relation in relations:
             if not relation.get("Type", "").endswith("/aas-spec"):
                 continue
             target = relation.get("Target", "")
