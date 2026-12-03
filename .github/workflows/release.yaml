@@ -100,6 +100,22 @@ jobs:
               7z a AAS_Manager_Win.zip AAS_Manager
             OUT_FILE_NAME: AAS_Manager_Win.zip
             ASSET_MIME: application/vnd.microsoft.portable-executable
+          - os: macos-latest
+            TARGET: macos-AppleSilicon
+            CMD_BUILD: |
+              pyinstaller aas_manager.spec
+              mkdir dmg && mv "dist/AAS Manager.app" dmg/ && ln -s /Applications dmg/
+              hdiutil create -volname "AAS Manager" -srcfolder dmg -format UDZO dist/AAS_Manager_macOS_AppleSilicon.dmg
+            OUT_FILE_NAME: AAS_Manager_macOS_AppleSilicon.dmg
+            ASSET_MIME: application/x-apple-diskimage
+          - os: macos-15-intel
+            TARGET: macos-Intel
+            CMD_BUILD: |
+              pyinstaller aas_manager.spec
+              mkdir dmg && mv "dist/AAS Manager.app" dmg/ && ln -s /Applications dmg/
+              hdiutil create -volname "AAS Manager" -srcfolder dmg -format UDZO dist/AAS_Manager_macOS_Intel.dmg
+            OUT_FILE_NAME: AAS_Manager_macOS_Intel.dmg
+            ASSET_MIME: application/x-apple-diskimage
     steps:
       - uses: actions/checkout@v4
 

@@ -53,6 +53,7 @@ dev = [
 ]
 build = [
     "pyinstaller==6.15.0",
+    "Pillow",  # PyInstaller turns logo.png into the macOS .icns
 ]
 
 [tool.pytest.ini_options]
