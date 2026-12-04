@@ -52,9 +52,9 @@ class EditDialog(QDialog):
         self.buttonBox = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | 
                                           QDialogButtonBox.StandardButton.Cancel, self)
         self.buttonCancel = self.buttonBox.button(QDialogButtonBox.StandardButton.Cancel)
-        self.buttonCancel.released.connect(self.reject)
+        self.buttonCancel.clicked.connect(self.reject)
         self.buttonOk = self.buttonBox.button(QDialogButtonBox.StandardButton.Ok)
-        self.buttonOk.released.connect(self.accept)
+        self.buttonOk.clicked.connect(self.accept)
         self.buttonOk.setDisabled(True)
         self.buttonOk.setDefault(True)
         self.buttonOk.setAutoDefault(True)
