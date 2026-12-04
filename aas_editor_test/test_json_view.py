@@ -234,6 +234,16 @@ class TestFindReplace:
         self.find(view, "(")
         assert view.findCount.text() == "Invalid regex"
 
+    def test_invalid_replacement_shows_error(self, view) -> None:
+        original = view.editor.text()
+        view.regexBtn.setChecked(True)
+        self.find(view, "phone")
+        view.replaceLine.setText(r"C:\path")
+        view.replaceCurrent()
+        view.replaceAll()
+        assert view.findCount.text() == "Invalid replacement"
+        assert view.editor.text() == original
+
     def test_escape_closes(self, qapp, view) -> None:
         from PyQt6.QtCore import Qt
         from PyQt6.QtTest import QTest

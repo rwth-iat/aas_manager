@@ -407,7 +407,11 @@ class JsonView(QWidget):
         if not self._matches:
             return
         match = self._matches[self._current]
-        replacement = self._replacement(match)
+        try:
+            replacement = self._replacement(match)
+        except re.error:  # e.g. \p or a group the regex does not have
+            self.findCount.setText("Invalid replacement")
+            return
         self._select()
         self.editor.replaceSelectedText(replacement)
         after = match.start() + len(replacement)
@@ -422,11 +426,16 @@ class JsonView(QWidget):
             return
         text = self.editor.text()
         regex = self._regex()
+        try:
+            # Empty matches are not counted or shown: they are not replaced either
+            newText = regex.sub(lambda m: self._replacement(m) if m.group() else "",
+                                text)
+        except re.error:
+            self.findCount.setText("Invalid replacement")
+            return
         self.editor.beginUndoAction()
         self.editor.selectAll()
-        # Empty matches are not counted or shown: they are not replaced either
-        self.editor.replaceSelectedText(regex.sub(
-            lambda m: self._replacement(m) if m.group() else "", text))
+        self.editor.replaceSelectedText(newText)
         self.editor.endUndoAction()
 
     def showObject(self, obj: object) -> None:
