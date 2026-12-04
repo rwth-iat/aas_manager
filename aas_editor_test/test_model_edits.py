@@ -100,6 +100,22 @@ def test_constrained_list_add_edit_delete(packModel, submodel) -> None:
     assert values() == ["urn:A", "urn:c"]
 
 
+def test_edit_of_equal_list_entry_changes_its_own_row(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+
+    submodel.semantic_id = ref("urn:sem")
+    submodel.supplemental_semantic_id.extend([ref("urn:a"), ref("urn:a")])
+    detail = DetailedInfoTable(find(packModel, submodel))
+    listIndex = attr(detail, "supplemental_semantic_id")
+    assert detail.setData(
+        detail.index(1, 0, listIndex), ref("urn:b"), Qt.ItemDataRole.EditRole
+    )
+    assert [r.key[0].value for r in submodel.supplemental_semantic_id] == [
+        "urn:a",
+        "urn:b",
+    ]
+
+
 def test_failed_replace_keeps_original(packModel, submodel) -> None:
     index = find(packModel, submodel.get_referable("p1"))
     duplicate = model.Property("p2", model.datatypes.String, value="dup")

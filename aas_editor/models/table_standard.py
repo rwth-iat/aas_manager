@@ -536,8 +536,8 @@ class StandardTable(QAbstractItemModel):
 
         if isinstance(parentObj, MutableSequence):
             oldValue = item.obj
-            objIndex = parentObj.index(item.obj)
-            parentObj[objIndex] = newValue
+            # The row, not index(): that finds the first of equal entries
+            parentObj[index.row()] = newValue
             item.obj = newValue
         elif isinstance(parentObj, AbstractSet):
             oldValue = item.obj
