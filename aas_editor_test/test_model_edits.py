@@ -116,6 +116,25 @@ def test_edit_of_equal_list_entry_changes_its_own_row(packModel, submodel) -> No
     ]
 
 
+def test_language_renamed_onto_existing_one_is_refused(packModel, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    submodel.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    description = attr(detail, "description")
+    [en] = [
+        detail.index(r, 0, description)
+        for r in range(detail.rowCount(description))
+        if detail.index(r, 0, description).data(OBJECT_ROLE).key == "en"
+    ]
+    assert not detail.setData(en, DictItem("de", "C"), Qt.ItemDataRole.EditRole)
+    assert "Key already exists: de" in detail.lastErrorMsg
+    assert dict(submodel.description) == {"en": "A", "de": "B"}
+    assert en.data(OBJECT_ROLE) == ("en", "A")
+
+
 def test_failed_replace_keeps_original(packModel, submodel) -> None:
     index = find(packModel, submodel.get_referable("p1"))
     duplicate = model.Property("p2", model.datatypes.String, value="dup")

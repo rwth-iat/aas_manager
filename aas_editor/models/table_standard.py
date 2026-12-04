@@ -551,6 +551,9 @@ class StandardTable(QAbstractItemModel):
             item.obj = newValue
         elif isinstance(item.obj, DictItem):
             oldValue: DictItem = item.obj
+            if newValue.key != oldValue.key and newValue.key in parentObj:
+                # update() would overwrite the other entry's text
+                raise KeyError(f"Key already exists: {newValue.key}")
             item.obj = newValue
             if newValue.key != oldValue.key:
                 parentObj.pop(oldValue.key)
