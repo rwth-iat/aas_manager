@@ -265,6 +265,15 @@ class TestCommitData:
         commit("1 not an idShort")
         assert not detail.package.changed
 
+    def test_unchanged_value_leaves_file_unchanged(self, commit, detail,
+                                                   submodel) -> None:
+        from aas_editor.models.table_standard import history
+
+        steps = list(history.undoSteps)
+        commit(submodel.id_short)
+        assert not detail.package.changed
+        assert list(history.undoSteps) == steps
+
     def test_accepted_value_marks_file_changed(self, commit, detail, submodel) -> None:
         commit("renamed")
         assert submodel.id_short == "renamed"
