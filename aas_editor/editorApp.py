@@ -518,11 +518,14 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                 act.setChecked(act.text() == theme)
 
     def closeEvent(self, a0: QCloseEvent) -> None:
-        panes = [self.itemPane, *ItemPane.openedWindows]
-        for pane in panes:
-            if pane.isRepairing() and not pane.repairView.closeRepair():
-                return a0.ignore()
-            if not pane._resolveUnappliedJson(quitting=True):
+        pane = self.itemPane
+        if pane.isRepairing() and not pane.repairView.closeRepair():
+            return a0.ignore()
+        if not pane._resolveUnappliedJson(quitting=True):
+            return a0.ignore()
+        # Detached windows ask about their JSON themselves; before the save question
+        for detached in ItemPane.openedWindows[:]:
+            if not detached.close():
                 return a0.ignore()
         # Edits made in a detached tab window set the flag on that window, not on this one,
         # so rebuild it from the packages before deciding whether to ask for saving
@@ -550,8 +553,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             else:
                 return a0.ignore()
         a0.accept()
-        for pane in ItemPane.openedWindows[:]:
-            pane.close()
         self._recoveryLock.unlock()
         self._writerLock.unlock()
         self.writeSettings()
