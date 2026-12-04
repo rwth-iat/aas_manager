@@ -521,11 +521,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         pane = self.itemPane
         if pane.isRepairing() and not pane.repairView.closeRepair():
             return a0.ignore()
-        if not pane._resolveUnappliedJson(quitting=True):
-            return a0.ignore()
-        # Detached windows ask about their JSON themselves; before the save question
-        for detached in ItemPane.openedWindows[:]:
-            if not detached.close():
+        # Applying JSON changes a file: ask before the save question
+        for itemPane in [pane, *ItemPane.openedWindows]:
+            if not itemPane._resolveUnappliedJson(quitting=True):
                 return a0.ignore()
         # Edits made in a detached tab window set the flag on that window, not on this one,
         # so rebuild it from the packages before deciding whether to ask for saving
@@ -553,6 +551,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             else:
                 return a0.ignore()
         a0.accept()
+        for detached in ItemPane.openedWindows[:]:
+            detached.jsonView.revert()  # answered above: closing must not ask again
+            detached.close()
         self._recoveryLock.unlock()
         self._writerLock.unlock()
         self.writeSettings()
