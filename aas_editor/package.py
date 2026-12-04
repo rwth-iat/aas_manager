@@ -447,17 +447,9 @@ class StoredFile:
         if not isinstance(new_name, str) or new_name.strip() == "":
             raise TypeError("new name must be a non-empty string")
 
-        if self.savedInStore():
-            new_stored_name = self._fileStore.rename_file(self.name, new_name)
-            self._name = new_stored_name
-        else:
-            if self._filePath is None:
-                raise ValueError("No local file path available to rename")
-            new_path = self._filePath.parent.joinpath(new_name)
-            if new_path.exists():
-                raise FileExistsError(f"Target file already exists: {new_path}")
-            self._filePath.rename(new_path)
-            self._filePath = new_path
+        if not self.savedInStore():  # never rename the user's own file on disk
+            raise ValueError("Only files in a package can be renamed")
+        self._name = self._fileStore.rename_file(self.name, new_name)
 
     @property
     def mime_type(self) -> str:

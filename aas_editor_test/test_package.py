@@ -348,6 +348,14 @@ class TestStoredFile:
         with pytest.raises(TypeError):
             sf.name = ""
 
+    def test_name_setter_leaves_local_file_alone(self, tmp_path: Path) -> None:
+        dummy = tmp_path / "image.png"
+        dummy.write_bytes(b"\x89PNG")
+        sf = StoredFile(filePath=str(dummy))
+        with pytest.raises(ValueError):
+            sf.name = "renamed.png"
+        assert dummy.exists() and not (tmp_path / "renamed.png").exists()
+
     def test_setfilestore_rejects_wrong_type(self) -> None:
         with pytest.raises(TypeError):
             StoredFile(name="test", fileStore="not-a-filestore")
