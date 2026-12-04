@@ -503,7 +503,8 @@ class ItemPane(QWidget):
             try:
                 mediaContent: "MediaContent" = self.packItem.data(MEDIA_CONTENT_ROLE)
                 if self.packItem.data(IS_URL_MEDIA_ROLE):
-                    self.mediaWidget.load(QUrl(mediaContent.value))
+                    # fromUserInput: www.… gets its http://
+                    self.mediaWidget.load(QUrl.fromUserInput(mediaContent.value))
                 else:
                     showInWebView(
                         self.mediaWidget,
