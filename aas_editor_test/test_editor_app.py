@@ -108,19 +108,6 @@ class TestClose:
         assert jsonView.isDirty() and len(asked) == 1
 
 
-def test_removed_object_drops_unapplied_json(opened, monkeypatch) -> None:
-    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
-
-    jsonView = TestClose().editJson(opened)
-    asked = []
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[1])
-                        or QMessageBox.StandardButton.Apply)
-    tree = opened.mainTreeView
-    source = tree.model().mapToSource(firstItem(opened))
-    assert source.model().setData(source, NOT_GIVEN, CLEAR_ROW_ROLE)
-    assert asked == []  # nothing left to apply it to
-    assert not jsonView.isDirty()
-
     def test_save_is_default_when_quitting_with_changes(self, opened,
                                                         monkeypatch) -> None:
         opened.setWindowModified(True)
@@ -136,6 +123,20 @@ def test_removed_object_drops_unapplied_json(opened, monkeypatch) -> None:
         pane = ItemPane.openItemInNewWindow(firstItem(opened))
         assert opened.close()
         assert not pane.isVisible()
+
+
+def test_removed_object_drops_unapplied_json(opened, monkeypatch) -> None:
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+
+    jsonView = TestClose().editJson(opened)
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[1])
+                        or QMessageBox.StandardButton.Apply)
+    tree = opened.mainTreeView
+    source = tree.model().mapToSource(firstItem(opened))
+    assert source.model().setData(source, NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert asked == []  # nothing left to apply it to
+    assert not jsonView.isDirty()
 
 
 class TestItemPaneFollowsReplace:
