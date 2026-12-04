@@ -376,6 +376,10 @@ class ItemPane(QWidget):
         if answer == QMessageBox.StandardButton.Cancel:
             return False
         if answer == QMessageBox.StandardButton.Apply and not self.jsonView.apply():
+            if quitting:  # the window stays: the text can still be fixed
+                QMessageBox.warning(self, "JSON changes not applied",
+                                    self.jsonView.errorLabel.text())
+                return False
             QMessageBox.warning(self, "JSON changes dropped",
                                 self.jsonView.errorLabel.text())
         if not quitting:

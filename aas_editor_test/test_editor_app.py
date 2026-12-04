@@ -146,6 +146,17 @@ class TestClose:
         assert opened.close()
         assert len(asked) == 1
 
+    def test_failed_apply_on_quit_keeps_window(self, opened, monkeypatch) -> None:
+        jsonView = self.editJson(opened)
+        jsonView.editor.setText(f"{jsonView.editor.text()}}}")
+        self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Apply})
+        warned = []
+        monkeypatch.setattr(QMessageBox, "warning",
+                            lambda *a, **k: warned.append(a[1]))
+        assert not opened.close()
+        assert jsonView.isDirty() and warned == ["JSON changes not applied"]
+
     def test_detached_windows_close_with_main_window(self, opened) -> None:
         from aas_editor.widgets import ItemPane
 
