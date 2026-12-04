@@ -68,7 +68,7 @@ class Completion:
 def locate(text: str) -> Located:
     """Parse JSON and remember where each key and value is.
 
-    :raise json.JSONDecodeError for invalid JSON
+    :raise json.JSONDecodeError for invalid JSON, also NaN and Infinity
     """
     located = Located(json.loads(text))
     _value(text, WHITESPACE.match(text, 0).end(), (), located)
@@ -88,7 +88,10 @@ def _value(text: str, pos: int, path: JsonPath, located: Located) -> int:
     elif char in "tfn":
         end = pos + (4 if char in "tn" else 5)
     else:
-        end = NUMBER.match(text, pos).end()
+        number = NUMBER.match(text, pos)
+        if number is None:  # NaN, Infinity: Python reads them, JSON has none
+            raise json.JSONDecodeError("Expecting value", text, pos)
+        end = number.end()
     located.values[path] = (pos, end)
     return end
 
