@@ -348,13 +348,6 @@ def _parseAttrDoc(attr: str, doc: str) -> str:
     return ""
 
 
-def richText(text: str):
-    if text:
-        return f"<html><head/><body><p>{text}</p></body></html>"
-    else:
-        return ""
-
-
 def inheritors(klass) -> set:
     """Return all inheritors of the class"""
     subclasses = set()
@@ -499,4 +492,9 @@ def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
     if len(data) < MAX_WEB_CONTENT:
         view.setContent(QByteArray(data), contentType)
     else:
+        from PyQt6.QtWebEngineCore import QWebEngineSettings
+
+        # Content of an untrusted package: as a file it may read other local files
+        view.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
         view.load(QUrl.fromLocalFile(str(writeTempFile(name, data, contentType))))

@@ -343,16 +343,3 @@ def typeHintToType(typeHint):
         return list
     else:
         return typeHint
-
-
-def typecast(val, typ):
-    if type(val) is typ:
-        return val
-    elif typ in (type, None):
-        return val
-    elif typ in (type(None),):
-        return None
-    else:
-        return typ(val)
-
-

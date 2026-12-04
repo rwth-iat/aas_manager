@@ -24,6 +24,16 @@ class TestPackageLoad:
         pkg = Package(json_file)
         assert pkg.file == json_file.absolute()
 
+    def test_ids_offered_as_completions_once(self, qapp: object, json_file: Path) -> None:
+        from basyx.aas.model import Key
+
+        from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
+
+        ids = DEFAULT_COMPLETIONS[Key]["value"]
+        pkg = Package(json_file)
+        Package(json_file)
+        assert all(ids.count(obj.id) == 1 for obj in pkg.objStore)
+
     def test_empty_package(self, qapp: object) -> None:
         pkg = Package()
         assert pkg.numOfShells == 0

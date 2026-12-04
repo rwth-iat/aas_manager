@@ -67,9 +67,6 @@ class GroupBox(QGroupBox):
         self.type = GroupBoxType.CLOSABLE if b else GroupBoxType.SIMPLE
         self.setCheckable(b)
 
-    def isClosable(self) -> bool:
-        return self.isCheckable() and self.type is GroupBoxType.CLOSABLE
-
     def setVal(self, val):
         pass
 
@@ -237,10 +234,6 @@ class ObjGroupBox(GroupBox):
                     break
             except Exception as e:
                 ErrorMessageBox.withTraceback(self, str(e)).exec()
-
-    def setVal4param(self, param: str, val):
-        paramWidget = self.paramWidgets[param]
-        paramWidget.setVal(val)
 
     def setVal(self, val):
         if val and isValOk4Typehint(val, self.objTypeHint):

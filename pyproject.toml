@@ -12,7 +12,6 @@ dependencies = [
     "pytz>=2023.3",
     "PyQt6-WebEngine",
     "PyQt6-QScintilla",
-    "toml>=0.10.2",
     "certifi",
 
     # Handover Documentation Tool

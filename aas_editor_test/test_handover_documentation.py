@@ -214,3 +214,37 @@ def test_same_pdf_name_from_two_folders_stays_apart(handover_dialog) -> None:
     second.setToolTip("/b/manual.pdf")
     dialog.documentList.addItem(second)
     assert dialog.pdfFiles() == {"manual.pdf": "/a/manual.pdf", name: "/b/manual.pdf"}
+
+
+class TestCloseWhileProcessing:
+    """The LLM call cannot be stopped: closing must not wait for it, and its
+    late answer must not open a dialog."""
+
+    @pytest.fixture
+    def answers(self, handover_dialog, monkeypatch):
+        import time
+
+        from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+        def slowRun(thread) -> None:
+            time.sleep(1)
+            thread.show_answer_dialog.emit("{}")
+
+        answers = []
+        monkeypatch.setattr(tool.PdfProcessingThread, "run", slowRun)
+        monkeypatch.setattr(tool.HandoverDocumentationToolDialog,
+                            "show_answer_dialog",
+                            lambda self, answer: answers.append(answer))
+        handover_dialog.processPdf("a.pdf")
+        return answers
+
+    @pytest.mark.parametrize("close", ["close", "reject"])
+    def test_close_does_not_wait(self, qapp, handover_dialog, answers, close) -> None:
+        import time
+
+        start = time.monotonic()
+        getattr(handover_dialog, close)()
+        assert time.monotonic() - start < 0.5
+        handover_dialog.processingThread.wait()
+        qapp.processEvents()
+        assert answers == []

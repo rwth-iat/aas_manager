@@ -279,44 +279,23 @@ class StandardTable(QAbstractItemModel):
         if flags is not ...:
             kwargs["flags"] = flags
 
-        if role == OBJECT_ROLE and hits != 0:
-            res = []
-            for item in self.iterItems(start):
-                logging.debug("match for: %s", item.data(NAME_ROLE))
-                try:
-                    if (item.data(OBJECT_ROLE) is value) or (item.data(OBJECT_ROLE) == value):
-                        res.append(item)
-                except AttributeError:
-                    continue
-                if hits == len(res):
-                    break
-            return res
-        elif role == TYPE_ROLE and hits != 0:
-            res = []
-            for item in self.iterItems(start):
-                logging.debug("match for: %s", item.data(NAME_ROLE))
-                try:
-                    if issubclass(value, item.data(TYPE_ROLE)):
-                        res.append(item)
-                except AttributeError:
-                    continue
-                if hits == len(res):
-                    break
-            return res
-        elif role == Qt.ItemDataRole.DisplayRole and hits != 0:
-            res = []
-            for item in self.iterItems(start):
-                logging.debug("match for: %s", item.data(NAME_ROLE))
-                try:
-                    if value == item.data(Qt.ItemDataRole.DisplayRole):
-                        res.append(item)
-                except AttributeError:
-                    continue
-                if hits == len(res):
-                    break
-            return res
-        else:
+        tests = {
+            OBJECT_ROLE: lambda data: data is value or data == value,
+            TYPE_ROLE: lambda data: issubclass(value, data),
+            Qt.ItemDataRole.DisplayRole: lambda data: value == data,
+        }
+        if role not in tests or hits == 0:
             return super(StandardTable, self).match(start, role, value, **kwargs)
+        res = []
+        for item in self.iterItems(start):
+            try:
+                if tests[role](item.data(role)):
+                    res.append(item)
+            except AttributeError:
+                continue
+            if hits == len(res):
+                break
+        return res
 
     def addItem(self, obj: Union[Package, 'SubmodelElement', Iterable],
                 parent: QModelIndex = QModelIndex(), row: Optional[int] = None):
@@ -594,9 +573,6 @@ class StandardTable(QAbstractItemModel):
     def setChanged(self, topLeft: QModelIndex, bottomRight: QModelIndex = None):
         """Set the item and all parents as changed"""
         self._setChanged(True, topLeft, bottomRight)
-
-    def setUnchanged(self, topLeft: QModelIndex, bottomRight: QModelIndex = None):
-        self._setChanged(False, topLeft, bottomRight)
 
     def _setChanged(self, changed: bool, topLeft: QModelIndex, bottomRight: QModelIndex):
         bottomRight = topLeft if bottomRight is None else bottomRight

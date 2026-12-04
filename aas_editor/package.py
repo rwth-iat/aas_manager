@@ -103,9 +103,9 @@ class Package:
         self.recoveries: set[Path] = set()  # written or restored from
         if file:
             self._read(failsafe)
-        for obj in self.objStore:
-            if obj.id not in DEFAULT_COMPLETIONS[Key]["value"]:
-                DEFAULT_COMPLETIONS[Key]["value"].append(obj.id)
+        ids = DEFAULT_COMPLETIONS[Key]["value"]
+        known = set(ids)  # a list lookup per object is quadratic for big files
+        ids.extend(obj.id for obj in self.objStore if obj.id not in known)
         self._changed = False
         self.onChanged = None  # called when changed flips, e.g. to mark the tree row
 

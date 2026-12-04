@@ -181,6 +181,20 @@ def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
     assert loaded[1].toLocalFile().endswith("big.pdf")
 
 
+def test_big_media_cannot_read_other_local_files(qapp, monkeypatch) -> None:
+    """An HTML of an untrusted package, shown from a file, must not read the
+    user's files (Qt allows it for local pages by default)."""
+    from PyQt6.QtWebEngineCore import QWebEngineSettings
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+    from aas_editor.utils.util import showInWebView
+
+    view = QWebEngineView()
+    monkeypatch.setattr(view, "load", lambda url: None)
+    showInWebView(view, b"x" * 3_000_000, "text/html", "big.html")
+    assert not view.settings().testAttribute(
+        QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls)
+
 def test_temp_file_gets_extension_of_its_type(qapp) -> None:
     from aas_editor.utils.util import writeTempFile
 

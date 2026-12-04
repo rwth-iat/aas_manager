@@ -235,3 +235,37 @@ class TestUserError:
         assert not isUserError(self.message("/app/aas_editor/x.py", "KeyError"))
         assert not isUserError(self.message(
             "/venv/site-packages/basyx/aas/model/base.py", "AttributeError"))
+
+
+class TestCommitData:
+    """An edit in a cell marks the file changed only if it changed something."""
+
+    @pytest.fixture
+    def commit(self, detail, monkeypatch):
+        from PyQt6.QtWidgets import QMessageBox
+
+        from aas_editor.settings.app_settings import VALUE_COLUMN
+        from aas_editor.treeviews.base import TreeView
+
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+        view = TreeView()
+        view.setModel(detail)
+        index = attr(detail, "id_short").siblingAtColumn(VALUE_COLUMN)
+        view.setCurrentIndex(index)
+        view.openPersistentEditor(index)
+        editor = view.indexWidget(index)
+
+        def commit(text: str) -> None:
+            editor.setText(text)
+            view.commitData(editor)
+
+        return commit
+
+    def test_refused_value_leaves_file_unchanged(self, commit, detail) -> None:
+        commit("1 not an idShort")
+        assert not detail.package.changed
+
+    def test_accepted_value_marks_file_changed(self, commit, detail, submodel) -> None:
+        commit("renamed")
+        assert submodel.id_short == "renamed"
+        assert detail.package.changed

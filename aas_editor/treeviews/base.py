@@ -185,10 +185,6 @@ class HeaderView(QHeaderView):
         for i in range(1, self.count()):
             self.hideSection(i)
 
-    def hideSectionWithNames(self, names: typing.List[str]):
-        for name in names:
-            self.hideSectionWithName(name)
-
     def hideSectionWithName(self, name: str):
         for i in range(1, self.count()):
             if self.text(i) == name:
@@ -985,9 +981,12 @@ class TreeView(BasicTreeView):
         return result
 
     def commitData(self, editor: QWidget) -> None:
+        last = history.undoSteps[-1] if history.undoSteps else None
         super(TreeView, self).commitData(editor)
-        self.setWindowModified(True)
-        self.markPackChanged()
+        # A refused value records no step: the file is as it was
+        if history.undoSteps and history.undoSteps[-1] is not last:
+            self.setWindowModified(True)
+            self.markPackChanged()
 
     def itemDataChangeFailed(self, topLeft, bottomRight, roles):
         """Check dataChanged signal if data change failed and show Error dialog if failed"""
