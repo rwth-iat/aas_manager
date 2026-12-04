@@ -16,7 +16,7 @@ from collections.abc import MutableSequence
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Union, AbstractSet, List, Optional
 
-from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QItemSelection, QSize, \
+from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QSize, \
     QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
@@ -570,22 +570,17 @@ class StandardTable(QAbstractItemModel):
             item.obj = getattr(parentObj, item.objName)
         return newValue, oldValue
 
-    def setChanged(self, topLeft: QModelIndex, bottomRight: QModelIndex = None):
+    def setChanged(self, index: QModelIndex) -> None:
         """Set the item and all parents as changed"""
-        self._setChanged(True, topLeft, bottomRight)
-
-    def _setChanged(self, changed: bool, topLeft: QModelIndex, bottomRight: QModelIndex):
-        bottomRight = topLeft if bottomRight is None else bottomRight
-        if topLeft.isValid() and bottomRight.isValid():
-            selection = QItemSelection(topLeft, bottomRight)
-            for index in selection.indexes():
-                self.objByIndex(index).changed = changed
-                if index.parent().isValid():
-                    self.setChanged(index.parent())
-                else:
-                    packItem: QModelIndex = index.data(PACK_ITEM_ROLE)
-                    if packItem and packItem.isValid():
-                        packItem.model().dataChanged.emit(packItem, packItem)
+        if not index.isValid():
+            return
+        self.objByIndex(index).changed = True
+        if index.parent().isValid():
+            self.setChanged(index.parent())
+        else:
+            packItem: QModelIndex = index.data(PACK_ITEM_ROLE)
+            if packItem and packItem.isValid():
+                packItem.model().dataChanged.emit(packItem, packItem)
 
     def removeRows(self, row: int, count: int, parent: QModelIndex = ...) -> bool:
         parentItem = self.objByIndex(parent)
