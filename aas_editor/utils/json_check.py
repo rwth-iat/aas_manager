@@ -9,6 +9,7 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Check the JSON of one AAS object against the AAS 3.1 JSON schema, with
 problems located in the text; also the field at a text position and its help."""
+import bisect
 import difflib
 import functools
 import json
@@ -253,7 +254,14 @@ def _unknownFields(data: Any, path: JsonPath) -> Iterator[Tuple[JsonPath, str, s
 
 
 def _problem(text: str, path: JsonPath, message: str, span: Span) -> Problem:
-    return Problem(path, message, span[0], span[1], text.count("\n", 0, span[0]) + 1)
+    line = bisect.bisect_left(_newlines(text), span[0]) + 1
+    return Problem(path, message, span[0], span[1], line)
+
+
+@functools.lru_cache(maxsize=1)
+def _newlines(text: str) -> List[int]:
+    """Once per text: counting per problem is slow for many problems in big files"""
+    return [match.start() for match in re.finditer("\n", text)]
 
 
 def _leafErrors(error: ValidationError) -> Iterator[ValidationError]:
