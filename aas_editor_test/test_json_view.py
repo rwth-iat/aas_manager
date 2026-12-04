@@ -310,6 +310,18 @@ class TestSchemaCheck:
         assert any(item.startswith(f"Line {idShortLine}: idShort") for item in items)
         assert view.editor.markersAtLine(idShortLine - 1)
 
+    def test_problem_after_non_ascii_text_marked_at_its_bytes(self, view) -> None:
+        from PyQt6.QtCore import Qt
+
+        text = json.dumps(dict(self.PROPERTY, category="„Größe“", idShort="1bad"),
+                          indent=2, ensure_ascii=False)
+        view.editor.setText(text)
+        view.runCheck()
+        [item] = [view.problemList.item(i) for i in range(view.problemList.count())
+                  if "idShort" in view.problemList.item(i).text()]
+        position = item.data(Qt.ItemDataRole.UserRole)
+        assert text.encode()[position:].startswith(b'"1bad"')
+
     def test_clicking_problem_jumps_to_its_line(self, view) -> None:
         text = self.setText(view, dict(self.PROPERTY, idShort="1bad"))
         view.problemList.itemClicked.emit(view.problemList.item(0))
