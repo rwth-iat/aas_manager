@@ -14,7 +14,7 @@ from email.utils import parseaddr
 from importlib.metadata import metadata
 from pathlib import Path
 
-import toml
+import tomllib
 from PyQt6.QtCore import QSize, QSettings, QDir
 from PyQt6.QtGui import QFont, QIcon
 from PyQt6 import QtCore
@@ -37,7 +37,7 @@ SUBMODEL_TEMPLATES_FOLDER = _PACKAGE_DIR / "submodel_templates"
 def readProject(pyproject: Path) -> dict:
     """Project table of pyproject.toml, from package metadata when installed."""
     if pyproject.is_file():  # source checkout and PyInstaller bundle
-        return toml.load(pyproject)
+        return tomllib.loads(pyproject.read_text(encoding="utf-8"))
     meta = metadata("aas_editor")
     name, email = parseaddr(meta["Author-email"])
     urls = dict(url.split(", ", 1) for url in meta.get_all("Project-URL"))
@@ -76,7 +76,6 @@ DEFAULT_FONT.setPointSize(12)
 MAX_UNDOS = 50  # steps of all files and views together
 MAX_RECENT_FILES = 10
 MAX_SIGNS_TO_SHOW = 1000
-MAX_SIGNS_TO_SHOW_IN_TREE = 150
 
 # Custom roles
 PACKAGE_ROLE = 1010

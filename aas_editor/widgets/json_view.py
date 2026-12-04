@@ -123,10 +123,15 @@ class JsonView(QWidget):
         self._problems = self.checker(text) if text.strip() else []
         editor = self.editor
         self._clearMarks()
+        isAscii = text.isascii()  # then a character is a byte: no encode per problem
         for problem in self._problems:
-            start = len(text[:problem.start].encode())
-            length = max(1, len(text[problem.start:problem.end].encode()))
-            editor.SendScintilla(editor.SCI_INDICATORFILLRANGE, start, length)
+            if isAscii:
+                start, end = problem.start, problem.end
+            else:
+                start = len(text[:problem.start].encode())
+                end = start + len(text[problem.start:problem.end].encode())
+            editor.SendScintilla(editor.SCI_INDICATORFILLRANGE, start,
+                                 max(1, end - start))
             editor.markerAdd(problem.line - 1, self.PROBLEM_MARKER)
             item = QListWidgetItem(f"Line {problem.line}: {problem.message}")
             item.setData(Qt.ItemDataRole.UserRole, start)
@@ -407,7 +412,11 @@ class JsonView(QWidget):
         if not self._matches:
             return
         match = self._matches[self._current]
-        replacement = self._replacement(match)
+        try:
+            replacement = self._replacement(match)
+        except re.error:  # e.g. \p or a group the regex does not have
+            self.findCount.setText("Invalid replacement")
+            return
         self._select()
         self.editor.replaceSelectedText(replacement)
         after = match.start() + len(replacement)
@@ -422,11 +431,16 @@ class JsonView(QWidget):
             return
         text = self.editor.text()
         regex = self._regex()
+        try:
+            # Empty matches are not counted or shown: they are not replaced either
+            newText = regex.sub(lambda m: self._replacement(m) if m.group() else "",
+                                text)
+        except re.error:
+            self.findCount.setText("Invalid replacement")
+            return
         self.editor.beginUndoAction()
         self.editor.selectAll()
-        # Empty matches are not counted or shown: they are not replaced either
-        self.editor.replaceSelectedText(regex.sub(
-            lambda m: self._replacement(m) if m.group() else "", text))
+        self.editor.replaceSelectedText(newText)
         self.editor.endUndoAction()
 
     def showObject(self, obj: object) -> None:

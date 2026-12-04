@@ -100,6 +100,41 @@ def test_constrained_list_add_edit_delete(packModel, submodel) -> None:
     assert values() == ["urn:A", "urn:c"]
 
 
+def test_edit_of_equal_list_entry_changes_its_own_row(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+
+    submodel.semantic_id = ref("urn:sem")
+    submodel.supplemental_semantic_id.extend([ref("urn:a"), ref("urn:a")])
+    detail = DetailedInfoTable(find(packModel, submodel))
+    listIndex = attr(detail, "supplemental_semantic_id")
+    assert detail.setData(
+        detail.index(1, 0, listIndex), ref("urn:b"), Qt.ItemDataRole.EditRole
+    )
+    assert [r.key[0].value for r in submodel.supplemental_semantic_id] == [
+        "urn:a",
+        "urn:b",
+    ]
+
+
+def test_language_renamed_onto_existing_one_is_refused(packModel, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    submodel.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    description = attr(detail, "description")
+    [en] = [
+        detail.index(r, 0, description)
+        for r in range(detail.rowCount(description))
+        if detail.index(r, 0, description).data(OBJECT_ROLE).key == "en"
+    ]
+    assert not detail.setData(en, DictItem("de", "C"), Qt.ItemDataRole.EditRole)
+    assert "Key already exists: de" in detail.lastErrorMsg
+    assert dict(submodel.description) == {"en": "A", "de": "B"}
+    assert en.data(OBJECT_ROLE) == ("en", "A")
+
+
 def test_failed_replace_keeps_original(packModel, submodel) -> None:
     index = find(packModel, submodel.get_referable("p1"))
     duplicate = model.Property("p2", model.datatypes.String, value="dup")
@@ -191,6 +226,16 @@ class TestWholeRowSelection:
         assert len(done) == 1 and done[0].column() == 0
 
 
+def test_copy_of_rows_without_value_copies_only_text(detail) -> None:
+    from aas_editor.treeviews.base import TreeView
+
+    view = TreeView()
+    view.setModel(detail)
+    view.onMultipleItemsCopy([attr(detail, "category"), attr(detail, "administration")])
+    view.isPasteOk(attr(detail, "id_short"))  # an empty list raised IndexError
+    assert [] not in view.treeClipboard.objects
+
+
 def test_language_row_opens_in_dialog(packModel, submodel) -> None:
     from aas_editor.dialogs import EditObjDialog
     from aas_editor.models import DetailedInfoTable
@@ -235,3 +280,46 @@ class TestUserError:
         assert not isUserError(self.message("/app/aas_editor/x.py", "KeyError"))
         assert not isUserError(self.message(
             "/venv/site-packages/basyx/aas/model/base.py", "AttributeError"))
+
+
+class TestCommitData:
+    """An edit in a cell marks the file changed only if it changed something."""
+
+    @pytest.fixture
+    def commit(self, detail, monkeypatch):
+        from PyQt6.QtWidgets import QMessageBox
+
+        from aas_editor.settings.app_settings import VALUE_COLUMN
+        from aas_editor.treeviews.base import TreeView
+
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+        view = TreeView()
+        view.setModel(detail)
+        index = attr(detail, "id_short").siblingAtColumn(VALUE_COLUMN)
+        view.setCurrentIndex(index)
+        view.openPersistentEditor(index)
+        editor = view.indexWidget(index)
+
+        def commit(text: str) -> None:
+            editor.setText(text)
+            view.commitData(editor)
+
+        return commit
+
+    def test_refused_value_leaves_file_unchanged(self, commit, detail) -> None:
+        commit("1 not an idShort")
+        assert not detail.package.changed
+
+    def test_unchanged_value_leaves_file_unchanged(self, commit, detail,
+                                                   submodel) -> None:
+        from aas_editor.models.table_standard import history
+
+        steps = list(history.undoSteps)
+        commit(submodel.id_short)
+        assert not detail.package.changed
+        assert list(history.undoSteps) == steps
+
+    def test_accepted_value_marks_file_changed(self, commit, detail, submodel) -> None:
+        commit("renamed")
+        assert submodel.id_short == "renamed"
+        assert detail.package.changed

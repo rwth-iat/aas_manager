@@ -108,6 +108,74 @@ class TestClose:
         assert jsonView.isDirty() and len(asked) == 1
 
 
+    def test_save_is_default_when_quitting_with_changes(self, opened,
+                                                        monkeypatch) -> None:
+        opened.setWindowModified(True)
+        next(iter(opened.packTreeModel.openedPacks())).changed = True
+        asked = self.answering(monkeypatch, {
+            "Window Close": QMessageBox.StandardButton.Cancel})
+        assert not opened.close()
+        assert asked == [("Window Close", QMessageBox.StandardButton.Save)]
+
+    def editDetachedJson(self, opened) -> object:
+        from aas_editor.widgets import ItemPane
+
+        pane = ItemPane.openItemInNewWindow(firstItem(opened))
+        pane.viewTabs.setCurrentWidget(pane.jsonPage)
+        pane.jsonView.editor.setText(
+            pane.jsonView.editor.text().replace("{", "{ ", 1))
+        assert pane.jsonView.isDirty()
+        return pane
+
+    def test_detached_window_asks_about_unapplied_json(self, opened,
+                                                       monkeypatch) -> None:
+        pane = self.editDetachedJson(opened)
+        self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Cancel})
+        assert not pane.close()
+        assert pane.jsonView.isDirty()
+        asked = self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Discard})
+        assert pane.close()
+        assert len(asked) == 1
+
+    def test_quit_asks_once_about_detached_json(self, opened, monkeypatch) -> None:
+        self.editDetachedJson(opened)
+        asked = self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Discard})
+        assert opened.close()
+        assert len(asked) == 1
+
+    def test_failed_apply_on_quit_keeps_window(self, opened, monkeypatch) -> None:
+        jsonView = self.editJson(opened)
+        jsonView.editor.setText(f"{jsonView.editor.text()}}}")
+        self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Apply})
+        warned = []
+        monkeypatch.setattr(QMessageBox, "warning",
+                            lambda *a, **k: warned.append(a[1]))
+        assert not opened.close()
+        assert jsonView.isDirty() and warned == ["JSON changes not applied"]
+
+    def test_cancelled_quit_keeps_detached_windows(self, opened,
+                                                   monkeypatch) -> None:
+        pane = self.editDetachedJson(opened)
+        opened.setWindowModified(True)
+        next(iter(opened.packTreeModel.openedPacks())).changed = True
+        self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Discard,
+            "Window Close": QMessageBox.StandardButton.Cancel})
+        assert not opened.close()
+        assert pane.isVisible()
+
+    def test_detached_windows_close_with_main_window(self, opened) -> None:
+        from aas_editor.widgets import ItemPane
+
+        pane = ItemPane.openItemInNewWindow(firstItem(opened))
+        assert opened.close()
+        assert not pane.isVisible()
+
+
 def test_removed_object_drops_unapplied_json(opened, monkeypatch) -> None:
     from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
 
@@ -120,22 +188,6 @@ def test_removed_object_drops_unapplied_json(opened, monkeypatch) -> None:
     assert source.model().setData(source, NOT_GIVEN, CLEAR_ROW_ROLE)
     assert asked == []  # nothing left to apply it to
     assert not jsonView.isDirty()
-
-    def test_save_is_default_when_quitting_with_changes(self, opened,
-                                                        monkeypatch) -> None:
-        opened.setWindowModified(True)
-        next(iter(opened.packTreeModel.openedPacks())).changed = True
-        asked = self.answering(monkeypatch, {
-            "Window Close": QMessageBox.StandardButton.Cancel})
-        assert not opened.close()
-        assert asked == [("Window Close", QMessageBox.StandardButton.Save)]
-
-    def test_detached_windows_close_with_main_window(self, opened) -> None:
-        from aas_editor.widgets import ItemPane
-
-        pane = ItemPane.openItemInNewWindow(firstItem(opened))
-        assert opened.close()
-        assert not pane.isVisible()
 
 
 class TestItemPaneFollowsReplace:

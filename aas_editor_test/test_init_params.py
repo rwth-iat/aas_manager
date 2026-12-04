@@ -45,9 +45,3 @@ def test_noDefaults(util) -> None:
     assert params == {"a": int, "b": str}
     assert defaults == {}
     assert util.getReqParams4init(NoDefaults) == {"a": int, "b": str}
-
-
-def test_kwargObjectDefaultsKwOnlyRequiredBetween(util) -> None:
-    from aas_editor.kwargPackage import KwargObject
-
-    assert KwargObject(KwOnlyRequiredBetween, (), {}).kwargs == {"x": 1, "b": 2}

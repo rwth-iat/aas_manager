@@ -234,6 +234,16 @@ class TestFindReplace:
         self.find(view, "(")
         assert view.findCount.text() == "Invalid regex"
 
+    def test_invalid_replacement_shows_error(self, view) -> None:
+        original = view.editor.text()
+        view.regexBtn.setChecked(True)
+        self.find(view, "phone")
+        view.replaceLine.setText(r"C:\path")
+        view.replaceCurrent()
+        view.replaceAll()
+        assert view.findCount.text() == "Invalid replacement"
+        assert view.editor.text() == original
+
     def test_escape_closes(self, qapp, view) -> None:
         from PyQt6.QtCore import Qt
         from PyQt6.QtTest import QTest
@@ -299,6 +309,18 @@ class TestSchemaCheck:
         idShortLine = text[:text.index('"1bad"')].count("\n") + 1
         assert any(item.startswith(f"Line {idShortLine}: idShort") for item in items)
         assert view.editor.markersAtLine(idShortLine - 1)
+
+    def test_problem_after_non_ascii_text_marked_at_its_bytes(self, view) -> None:
+        from PyQt6.QtCore import Qt
+
+        text = json.dumps(dict(self.PROPERTY, category="„Größe“", idShort="1bad"),
+                          indent=2, ensure_ascii=False)
+        view.editor.setText(text)
+        view.runCheck()
+        [item] = [view.problemList.item(i) for i in range(view.problemList.count())
+                  if "idShort" in view.problemList.item(i).text()]
+        position = item.data(Qt.ItemDataRole.UserRole)
+        assert text.encode()[position:].startswith(b'"1bad"')
 
     def test_clicking_problem_jumps_to_its_line(self, view) -> None:
         text = self.setText(view, dict(self.PROPERTY, idShort="1bad"))

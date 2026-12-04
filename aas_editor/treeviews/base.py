@@ -185,10 +185,6 @@ class HeaderView(QHeaderView):
         for i in range(1, self.count()):
             self.hideSection(i)
 
-    def hideSectionWithNames(self, names: typing.List[str]):
-        for name in names:
-            self.hideSectionWithName(name)
-
     def hideSectionWithName(self, name: str):
         for i in range(1, self.count()):
             if self.text(i) == name:
@@ -789,9 +785,10 @@ class TreeView(BasicTreeView):
         data2copy = [i.data(COPY_ROLE) for i in top_same_level_indexes if i.data(COPY_ROLE) is not None]
         text2copy = "\n".join([i.data(Qt.ItemDataRole.DisplayRole) for i in indexes if i.isValid()])
         self.treeClipboard.clear()
-        self.treeClipboard.append(data2copy, objRepr=text2copy)
+        if data2copy:  # rows without a value: only their text is copied
+            self.treeClipboard.append(data2copy, objRepr=text2copy)
         clipboard = QApplication.clipboard()
-        clipboard.setText(self.treeClipboard.objStrings[-1], QClipboard.Mode.Clipboard)
+        clipboard.setText(text2copy, QClipboard.Mode.Clipboard)
 
     def getTopLevelSameLevelIndexes(self, indexes):
         # Remove invalid indexes just in case
@@ -985,9 +982,12 @@ class TreeView(BasicTreeView):
         return result
 
     def commitData(self, editor: QWidget) -> None:
+        last = history.undoSteps[-1] if history.undoSteps else None
         super(TreeView, self).commitData(editor)
-        self.setWindowModified(True)
-        self.markPackChanged()
+        # A refused value records no step: the file is as it was
+        if history.undoSteps and history.undoSteps[-1] is not last:
+            self.setWindowModified(True)
+            self.markPackChanged()
 
     def itemDataChangeFailed(self, topLeft, bottomRight, roles):
         """Check dataChanged signal if data change failed and show Error dialog if failed"""

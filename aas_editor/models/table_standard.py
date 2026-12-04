@@ -16,7 +16,7 @@ from collections.abc import MutableSequence
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Union, AbstractSet, List, Optional
 
-from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QItemSelection, QSize, \
+from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QSize, \
     QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
@@ -279,44 +279,23 @@ class StandardTable(QAbstractItemModel):
         if flags is not ...:
             kwargs["flags"] = flags
 
-        if role == OBJECT_ROLE and hits != 0:
-            res = []
-            for item in self.iterItems(start):
-                logging.debug("match for: %s", item.data(NAME_ROLE))
-                try:
-                    if (item.data(OBJECT_ROLE) is value) or (item.data(OBJECT_ROLE) == value):
-                        res.append(item)
-                except AttributeError:
-                    continue
-                if hits == len(res):
-                    break
-            return res
-        elif role == TYPE_ROLE and hits != 0:
-            res = []
-            for item in self.iterItems(start):
-                logging.debug("match for: %s", item.data(NAME_ROLE))
-                try:
-                    if issubclass(value, item.data(TYPE_ROLE)):
-                        res.append(item)
-                except AttributeError:
-                    continue
-                if hits == len(res):
-                    break
-            return res
-        elif role == Qt.ItemDataRole.DisplayRole and hits != 0:
-            res = []
-            for item in self.iterItems(start):
-                logging.debug("match for: %s", item.data(NAME_ROLE))
-                try:
-                    if value == item.data(Qt.ItemDataRole.DisplayRole):
-                        res.append(item)
-                except AttributeError:
-                    continue
-                if hits == len(res):
-                    break
-            return res
-        else:
+        tests = {
+            OBJECT_ROLE: lambda data: data is value or data == value,
+            TYPE_ROLE: lambda data: issubclass(value, data),
+            Qt.ItemDataRole.DisplayRole: lambda data: value == data,
+        }
+        if role not in tests or hits == 0:
             return super(StandardTable, self).match(start, role, value, **kwargs)
+        res = []
+        for item in self.iterItems(start):
+            try:
+                if tests[role](item.data(role)):
+                    res.append(item)
+            except AttributeError:
+                continue
+            if hits == len(res):
+                break
+        return res
 
     def addItem(self, obj: Union[Package, 'SubmodelElement', Iterable],
                 parent: QModelIndex = QModelIndex(), row: Optional[int] = None):
@@ -557,8 +536,8 @@ class StandardTable(QAbstractItemModel):
 
         if isinstance(parentObj, MutableSequence):
             oldValue = item.obj
-            objIndex = parentObj.index(item.obj)
-            parentObj[objIndex] = newValue
+            # The row, not index(): that finds the first of equal entries
+            parentObj[index.row()] = newValue
             item.obj = newValue
         elif isinstance(parentObj, AbstractSet):
             oldValue = item.obj
@@ -572,6 +551,9 @@ class StandardTable(QAbstractItemModel):
             item.obj = newValue
         elif isinstance(item.obj, DictItem):
             oldValue: DictItem = item.obj
+            if newValue.key != oldValue.key and newValue.key in parentObj:
+                # update() would overwrite the other entry's text
+                raise KeyError(f"Key already exists: {newValue.key}")
             item.obj = newValue
             if newValue.key != oldValue.key:
                 parentObj.pop(oldValue.key)
@@ -591,25 +573,17 @@ class StandardTable(QAbstractItemModel):
             item.obj = getattr(parentObj, item.objName)
         return newValue, oldValue
 
-    def setChanged(self, topLeft: QModelIndex, bottomRight: QModelIndex = None):
+    def setChanged(self, index: QModelIndex) -> None:
         """Set the item and all parents as changed"""
-        self._setChanged(True, topLeft, bottomRight)
-
-    def setUnchanged(self, topLeft: QModelIndex, bottomRight: QModelIndex = None):
-        self._setChanged(False, topLeft, bottomRight)
-
-    def _setChanged(self, changed: bool, topLeft: QModelIndex, bottomRight: QModelIndex):
-        bottomRight = topLeft if bottomRight is None else bottomRight
-        if topLeft.isValid() and bottomRight.isValid():
-            selection = QItemSelection(topLeft, bottomRight)
-            for index in selection.indexes():
-                self.objByIndex(index).changed = changed
-                if index.parent().isValid():
-                    self.setChanged(index.parent())
-                else:
-                    packItem: QModelIndex = index.data(PACK_ITEM_ROLE)
-                    if packItem and packItem.isValid():
-                        packItem.model().dataChanged.emit(packItem, packItem)
+        if not index.isValid():
+            return
+        self.objByIndex(index).changed = True
+        if index.parent().isValid():
+            self.setChanged(index.parent())
+        else:
+            packItem: QModelIndex = index.data(PACK_ITEM_ROLE)
+            if packItem and packItem.isValid():
+                packItem.model().dataChanged.emit(packItem, packItem)
 
     def removeRows(self, row: int, count: int, parent: QModelIndex = ...) -> bool:
         parentItem = self.objByIndex(parent)

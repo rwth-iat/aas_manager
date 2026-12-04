@@ -275,7 +275,8 @@ class StandardItem(QObject):
     @property
     def isUrlMedia(self) -> bool:
         value = self.obj.value
-        return isinstance(value, str) and value.startswith(("http", "www."))
+        return isinstance(value, str) \
+            and value.startswith(("http://", "https://", "www."))
 
     def children(self) -> tuple:
         return self._cachedChildren()[0]
