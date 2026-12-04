@@ -785,9 +785,10 @@ class TreeView(BasicTreeView):
         data2copy = [i.data(COPY_ROLE) for i in top_same_level_indexes if i.data(COPY_ROLE) is not None]
         text2copy = "\n".join([i.data(Qt.ItemDataRole.DisplayRole) for i in indexes if i.isValid()])
         self.treeClipboard.clear()
-        self.treeClipboard.append(data2copy, objRepr=text2copy)
+        if data2copy:  # rows without a value: only their text is copied
+            self.treeClipboard.append(data2copy, objRepr=text2copy)
         clipboard = QApplication.clipboard()
-        clipboard.setText(self.treeClipboard.objStrings[-1], QClipboard.Mode.Clipboard)
+        clipboard.setText(text2copy, QClipboard.Mode.Clipboard)
 
     def getTopLevelSameLevelIndexes(self, indexes):
         # Remove invalid indexes just in case

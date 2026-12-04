@@ -191,6 +191,16 @@ class TestWholeRowSelection:
         assert len(done) == 1 and done[0].column() == 0
 
 
+def test_copy_of_rows_without_value_copies_only_text(detail) -> None:
+    from aas_editor.treeviews.base import TreeView
+
+    view = TreeView()
+    view.setModel(detail)
+    view.onMultipleItemsCopy([attr(detail, "category"), attr(detail, "administration")])
+    view.isPasteOk(attr(detail, "id_short"))  # an empty list raised IndexError
+    assert [] not in view.treeClipboard.objects
+
+
 def test_language_row_opens_in_dialog(packModel, submodel) -> None:
     from aas_editor.dialogs import EditObjDialog
     from aas_editor.models import DetailedInfoTable
