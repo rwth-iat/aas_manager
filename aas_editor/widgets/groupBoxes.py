@@ -22,7 +22,7 @@ import aas_editor.widgets.buttons
 from aas_editor.additional.classes import DictItem, typedDictItem
 from aas_editor.widgets.widgetUtil import InputWidgetUtil
 from aas_editor.settings import DEFAULT_COMPLETIONS, DEFAULTS, OBJECT_ROLE
-from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init, getDefaultVal, delAASParent, inheritors
+from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init, getDefaultVal, delAASParent
 
 from aas_editor.utils.util_classes import ClassesInfo, PreObject
 from aas_editor.utils.util_type import isOptional, issubtype, getTypeName, typeHintToType, isoftype, isIterable, isIterableType, getArgs
@@ -426,8 +426,7 @@ class TypeOptionObjGroupBox(GroupBox):
         kwargs["objVal"] = self.objVal
         kwargs["paramsToHide"] = {}
         kwargs["paramsToAttrs"] = {}
-        includeInheritedTyps = False if inheritors(objType) else False
-        newWidget = InputWidgetUtil.getInputWidget(objType, includeInheritedTyps=includeInheritedTyps, **kwargs)
+        newWidget = InputWidgetUtil.getInputWidget(objType, includeInheritedTyps=False, **kwargs)
         self.layout().replaceWidget(self.widget, newWidget)
         self.widget.close()
         newWidget.showMinimized()
@@ -444,12 +443,6 @@ class TypeOptionObjGroupBox(GroupBox):
     def getObj2add(self):
         """Return resulting obj due to user input data"""
         return self.widget.getObj2add()
-
-    def setVal(self, val):
-        valType = val.objType if isoftype(val, PreObject) else type(val)
-        if valType in self.objTypes:
-            self.objVal = val
-            self.typeComboBox.setCurrentIndex(self.typeComboBox.findData(type(self.objVal)))
 
 
 class ModelReferenceGroupBox(ObjGroupBox):
