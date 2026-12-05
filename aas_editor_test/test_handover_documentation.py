@@ -81,6 +81,33 @@ class TestProcessPdf:
         dialog.cleanup_thread()
         assert dialog.chooseButton.isEnabled()
 
+    @pytest.mark.parametrize("urls, expected", [
+        (["https://example.com/manual.pdf"], []),  # a link from a browser
+        (["file:///tmp/notes.txt"], []),
+        (["file:///tmp/a.pdf", "file:///tmp/b.pdf"], ["/tmp/a.pdf"]),
+    ])
+    def test_drop_takes_one_local_pdf(self, handover_dialog, urls, expected) -> None:
+        from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl
+        from PyQt6.QtGui import QDragEnterEvent, QDropEvent
+
+        view = handover_dialog.html_renderer
+        dropped = []
+        view.fileDropped.disconnect()
+        view.fileDropped.connect(dropped.append)
+        mime = QMimeData()
+        mime.setUrls([QUrl(url) for url in urls])
+        enter = QDragEnterEvent(QPointF(1, 1).toPoint(), Qt.DropAction.CopyAction, mime,
+                                Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier)
+        enter.ignore()
+        view.dragEnterEvent(enter)
+        view.dropEvent(QDropEvent(QPointF(1, 1), Qt.DropAction.CopyAction, mime,
+                                  Qt.MouseButton.LeftButton,
+                                  Qt.KeyboardModifier.NoModifier))
+
+        assert enter.isAccepted() == bool(expected)
+        assert dropped == expected
+
     def test_error_text_is_escaped(self, handover_dialog, monkeypatch) -> None:
         dialog = handover_dialog
         pages = []

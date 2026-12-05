@@ -9,7 +9,7 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
 from PyQt6.QtWebEngineWidgets import QWebEngineView
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import QMimeData, pyqtSignal
 from PyQt6.QtGui import QDropEvent, QDragEnterEvent
 
 
@@ -29,14 +29,20 @@ class DropFileQWebEngineView(QWebEngineView):
         """)
 
     def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls:
+        if _localPdf(event.mimeData()):
             event.accept()
 
     def dragMoveEvent(self, event):
-        if event.mimeData().hasUrls:
+        if _localPdf(event.mimeData()):
             event.accept()
 
     def dropEvent(self, e: QDropEvent) -> None:
-        for url in e.mimeData().urls():
-            file = str(url.toLocalFile())
+        file = _localPdf(e.mimeData())
+        if file:
             self.fileDropped.emit(file)
+
+
+def _localPdf(mime: QMimeData) -> str:
+    """The first local PDF of a drag, or "" (links and other files are refused)."""
+    return next((url.toLocalFile() for url in mime.urls()
+                 if url.isLocalFile() and url.toLocalFile().lower().endswith(".pdf")), "")
