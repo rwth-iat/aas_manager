@@ -526,8 +526,7 @@ class StandardTable(QAbstractItemModel):
             raise ValueError(f"Unknown role: {role}")
         return False
 
-    def editItem(self, index: QModelIndex, value):
-        newValue = None if str(value) == "None" else value
+    def editItem(self, index: QModelIndex, newValue):
         item = self.objByIndex(index)
 
         parentObj = item.parentObj

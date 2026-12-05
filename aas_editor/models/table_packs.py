@@ -113,7 +113,6 @@ class PacksTable(StandardTable):
         self.objByIndex(parent).children()
 
     def editItem(self, index: QModelIndex, value):
-        value = None if str(value) == "None" else value
         if index.data(COLUMN_NAME_ROLE) not in DEFAULT_COLUMNS_IN_PACKS_TABLE:
             parentObj = index.data(OBJECT_ROLE)
             objName = index.data(COLUMN_NAME_ROLE)

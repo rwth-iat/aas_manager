@@ -135,6 +135,26 @@ def test_language_renamed_onto_existing_one_is_refused(packModel, submodel) -> N
     assert en.data(OBJECT_ROLE) == ("en", "A")
 
 
+def test_typed_none_text_is_kept_in_item_pane(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+
+    p0 = next(iter(submodel.submodel_element))
+    detail = DetailedInfoTable(find(packModel, p0))
+    value = attr(detail, "value").siblingAtColumn(VALUE_COLUMN)
+    assert detail.setData(value, "None", Qt.ItemDataRole.EditRole)
+    assert p0.value == "None"
+
+
+def test_typed_none_text_is_kept_in_file_tree(packModel, submodel) -> None:
+    p0 = next(iter(submodel.submodel_element))
+    column = packModel._columns.index("value")
+    assert packModel.setData(
+        find(packModel, p0).siblingAtColumn(column), "None", Qt.ItemDataRole.EditRole
+    )
+    assert p0.value == "None"
+
+
 def test_failed_replace_keeps_original(packModel, submodel) -> None:
     index = find(packModel, submodel.get_referable("p1"))
     duplicate = model.Property("p2", model.datatypes.String, value="dup")
