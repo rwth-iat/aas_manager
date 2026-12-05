@@ -8,7 +8,7 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
-from typing import Any, Iterable, Optional, Union
+from typing import Any, Iterable, Optional, Set, Union
 
 from PyQt6.QtCore import QModelIndex, Qt
 from PyQt6.QtGui import QFont
@@ -44,17 +44,9 @@ class PacksTable(StandardTable):
     itemTyp = PackTreeViewItem
     currFont = QFont(DEFAULT_FONT)
 
-    def openedPacks(self):
-        packs = set()
-        for i in range(self.rowCount()):
-            item = self.index(row=i)
-            pack: Package = item.data(PACKAGE_ROLE)
-            if pack:
-                try:
-                    packs.add(pack)
-                except AttributeError:
-                    continue
-        return packs
+    def openedPacks(self) -> Set[Package]:
+        packs = (self.index(row=i).data(PACKAGE_ROLE) for i in range(self.rowCount()))
+        return {pack for pack in packs if pack}
 
     def openedFiles(self):
         files = set([pack.file for pack in self.openedPacks()])
