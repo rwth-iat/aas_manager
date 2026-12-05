@@ -129,6 +129,33 @@ class TestJson2Document:
         with pytest.raises(json.JSONDecodeError):
             json2document('{"document": {,}}', "x.pdf")
 
+    def test_fields_left_empty_as_prompted_are_accepted(self, qapp: object) -> None:
+        # The prompt asks for empty entries when nothing is found: the schema
+        # must not push the LLM to invent them
+        from jsonschema import validate
+
+        from aas_editor.tools.handover_doc_llm.config import RESPONSE_SCHEMA
+        from aas_editor.tools.handover_doc_llm.documentation_generator import (
+            documents2handover_documentation,
+            json2document,
+        )
+
+        answer = {"document": {
+            "documentId": {"documentDomainId": "", "documentIdentifier": ""},
+            "documentClassification": {"classId": "03-02"},
+            "documentVersion": {
+                "title": {"en": "Manual"}, "subTitle": {},
+                "description": {"en": "How to operate"}, "keyWords": {"en": "manual"},
+                "version": "", "language": ["en"], "statusSetDate": "",
+                "statusValue": "Released", "organizationShortName": "",
+                "organizationOfficialName": "",
+            },
+        }}
+        validate(instance=answer, schema=json.loads(RESPONSE_SCHEMA))
+        document = json2document(json.dumps(answer), "x.pdf")
+        json.dumps(documents2handover_documentation([document], id_="urn:x"),
+                   cls=AASToJsonEncoder)
+
 
 def _encrypted_pdf(path: Path) -> Path:
     from pypdf import PdfWriter
