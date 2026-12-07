@@ -70,6 +70,8 @@ class _DroppedCollector(logging.Handler):
         message = record.getMessage()
         if message.startswith("Expected a "):
             return  # follows the error of the same object
+        if message.startswith("Skipping supplementary file "):
+            return  # the File element stays; saving names the missing file
         match = self.XML.match(message)
         if match:
             self.dropped.append(DroppedObject(match["type"], None, int(match["line"]),
