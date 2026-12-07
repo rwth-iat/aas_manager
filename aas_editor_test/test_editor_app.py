@@ -288,6 +288,20 @@ def test_opening_items_does_not_pile_up_header_menus(opened, qapp) -> None:
     assert headerChildren() == before
 
 
+def test_toolbar_new_file_uses_default_type(window, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QFileDialog
+    from aas_editor.settings.app_settings import AppSettings
+
+    asked = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *args, **kwargs: (asked.append(args[2]), ("", ""))[1])
+    monkeypatch.setattr(AppSettings.DEFAULT_NEW_FILETYPE, "value", lambda: "xml")
+    [newFile] = [action for label, action in window.toolBar._buttons
+                 if label == "New File"]
+    newFile.trigger()
+    assert asked and asked[0].endswith(".xml")
+
+
 def test_check_without_files_says_so(window, qapp) -> None:
     window.problemsPanel.check()
     end = time.monotonic() + 10

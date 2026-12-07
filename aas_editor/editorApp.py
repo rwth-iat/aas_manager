@@ -449,7 +449,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.toolBar.addButton(view.saveAllAct, "Save All")
         self.toolBar.addButton(view.saveAct, "Save")
         self.toolBar.addButton(view.openPackAct, "Open")
-        self.toolBar.addButton(view.newPackActs[0], "New File")
+        self.toolBar.addButton(view.newPackAct, "New File")
         self.toolBar.addSeparator()
         self.toolBar.addButton(view.collapseAllAct, "Collapse All")
         self.toolBar.addButton(view.expandAllAct, "Expand All")

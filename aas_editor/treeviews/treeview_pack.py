@@ -229,6 +229,9 @@ class PackTreeView(TreeView):
                                  triggered=partial(self.newPackWithDialog, filetype=filetype),
                                  enabled=True)
             self.newPackActs.append(newPackAct)
+        self.newPackAct = QAction(NEW_PACK_ICON, "New AAS file", self,
+                                  statusTip="Create new AAS file of the default type",
+                                  triggered=lambda: self.newPackWithDialog())
 
         self.openPackAct = QAction(OPEN_ICON, "&Open AAS file", self,
                                    shortcut=SC_OPEN,
