@@ -56,10 +56,17 @@ def pane(qapp, pack):  # noqa: F811
 
     tree = newPackTreeView()
     tree.add_pack_to_tree(pack)
+    from aas_editor.models.table_standard import history
+
     pane = ItemPane()
     pane.keep = tree
     pane.show()
-    return pane
+    yield pane
+    # A pane left with unapplied JSON asks about it (modal: hangs offscreen) on
+    # an undo of a later test, as long as it hears the shared undo history
+    history.replayed.disconnect(pane._onReplayed)
+    pane.jsonView.revert()
+    pane.close()
 
 
 def indexOf(pane, objects):
