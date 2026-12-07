@@ -241,3 +241,15 @@ def test_dialog_adds_and_delete_removes_languages(
     view.onOneItemDelClear(view.model().index(1, 0, description.siblingAtColumn(0)))
     assert not failed
     assert dict(phone.description) == {"en": "Phone", "fr": "Téléphone"}
+
+
+def test_selected_row_takes_its_selected_grandchild(qapp, pack) -> None:  # noqa: F811
+    """Delete of Phone, then its grandparent Contact: Contact goes, with Phone."""
+    from aas_editor_test.test_performance import newPackTreeView
+
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    o = objectsOf(pack)
+    contact = tree.indexOfObjects((pack, o["submodel"]))
+    phone = tree.indexOfObjects((pack, o["submodel"], o["info"], o["phone"]))
+    assert tree.getTopLevelSameLevelIndexes([phone, contact]) == [contact]

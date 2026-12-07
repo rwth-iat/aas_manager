@@ -795,11 +795,20 @@ class TreeView(BasicTreeView):
         # Remove invalid indexes just in case
         valid_indexes = [idx for idx in indexes if idx.isValid()]
 
-        # Remove indexes whose parent is also in the list
-        top_level_candidates = []
-        for idx in valid_indexes:
-            if idx.parent() not in valid_indexes:
-                top_level_candidates.append(idx)
+        # Remove indexes with a parent, grandparent... also in the list
+        selected = {QPersistentModelIndex(idx) for idx in valid_indexes}
+
+        def hasSelectedAncestor(idx: QModelIndex) -> bool:
+            idx = idx.parent()
+            while idx.isValid():
+                if QPersistentModelIndex(idx) in selected:
+                    return True
+                idx = idx.parent()
+            return False
+
+        top_level_candidates = [
+            idx for idx in valid_indexes if not hasSelectedAncestor(idx)
+        ]
 
         if len(valid_indexes) <= 1:
             return valid_indexes
