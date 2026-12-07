@@ -46,6 +46,7 @@ from aas_editor.delegates import EditDelegate
 from aas_editor.models import StandardTable
 from aas_editor.models.table_standard import history
 from aas_editor.settings import (
+    DICT_TYPES,
     TOOLBARS_HEIGHT,
     COPY_ICON,
     SC_COPY,
@@ -966,9 +967,10 @@ class TreeView(BasicTreeView):
         if role == Qt.ItemDataRole.EditRole:
             result = self.model().setData(index, value, Qt.ItemDataRole.EditRole)
         elif role == ADD_ITEM_ROLE:
-            if isinstance(value, dict):
-                for key, value in value.items():
-                    result = self.model().setData(index, DictItem(key, value), ADD_ITEM_ROLE)
+            if isinstance(value, DICT_TYPES):  # a language string set too
+                # Each entry is added on its own: done if any was (the rest show errors)
+                result = any([self.model().setData(index, DictItem(k, v), ADD_ITEM_ROLE)
+                              for k, v in value.items()])
             elif isSimpleIterable(value):
                 for i in value:
                     result = self.model().setData(index, i, ADD_ITEM_ROLE)

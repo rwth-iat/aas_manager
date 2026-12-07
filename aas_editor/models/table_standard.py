@@ -12,7 +12,7 @@ import copy
 import logging
 import traceback
 from collections import namedtuple, deque
-from collections.abc import MutableSequence
+from collections.abc import MutableMapping, MutableSequence
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Union, AbstractSet, List, Optional
 
@@ -28,7 +28,7 @@ from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_C
     DATA_CHANGE_FAILED_ROLE, IS_LINK_ROLE, TYPE_COLUMN, \
     TYPE_CHECK_ROLE, TYPE_ROLE, UNDO_ROLE, REDO_ROLE, MAX_UNDOS, UPDATE_ROLE, TYPE_HINT_COLUMN, COLUMN_NAME_ROLE, \
     LINKED_ITEM_ROLE, COPY_ROLE
-from aas_editor.settings import NOT_GIVEN
+from aas_editor.settings import DICT_TYPES, NOT_GIVEN
 from aas_editor.settings.colors import LINK_BLUE, CHANGED_BLUE, NEW_GREEN
 from aas_editor.utils.util import actualizeAASParents
 
@@ -163,7 +163,8 @@ history = History()
 
 
 def insertAt(
-    container: Union[MutableSequence, dict, AbstractSet], obj: Any, row: Optional[int]
+    container: Union[MutableSequence, MutableMapping, AbstractSet], obj: Any,
+    row: Optional[int]
 ) -> None:
     """Add obj to the container so that iterating it yields obj at row."""
     if isinstance(container, MutableSequence):
@@ -171,7 +172,9 @@ def insertAt(
         return
     # Sets and dicts keep insertion order: re-add the items after row
     tail = [] if row is None else list(container)[row:]
-    if isinstance(container, dict):
+    if isinstance(container, DICT_TYPES):
+        if obj.key in container:  # the add would overwrite that entry's text
+            raise KeyError(f"Key already exists: {obj.key}")
         tailItems = [(key, container.pop(key)) for key in tail]
         container[obj.key] = obj.value
         container.update(tailItems)
@@ -319,7 +322,7 @@ class StandardTable(QAbstractItemModel):
                                parent: QModelIndex, row: Optional[int] = None):
         # Not parent.data(): Qt hands out a copy of a list or dict
         parentObj = self.objByIndex(parent).obj
-        if isinstance(parentObj, (AbstractSet, MutableSequence, dict)):
+        if isinstance(parentObj, (AbstractSet, MutableSequence, *DICT_TYPES)):
             insertAt(parentObj, obj, row)
         else:
             raise AttributeError(
@@ -617,7 +620,7 @@ class StandardTable(QAbstractItemModel):
 
         for currRow in range(row+count-1, row-1, -1):
             child = parentItem.children()[currRow]
-            if isinstance(parentObj, (MutableSequence, dict, AbstractSet,
+            if isinstance(parentObj, (MutableSequence, *DICT_TYPES, AbstractSet,
                                       DictSupplementaryFileContainer)):
                 if isinstance(parentObj, DictSupplementaryFileContainer):
                     # A copy outside the package: undo adds the file again
@@ -627,7 +630,7 @@ class StandardTable(QAbstractItemModel):
                     parentObj.delete_file(child.obj.name)
                 elif isinstance(parentObj, MutableSequence):
                     oldValue = parentObj.pop(currRow)
-                elif isinstance(parentObj, dict):
+                elif isinstance(parentObj, DICT_TYPES):
                     oldValue: DictItem = child.data(OBJECT_ROLE)
                     parentObj.pop(oldValue.key)
                 elif isinstance(parentObj, AbstractSet):

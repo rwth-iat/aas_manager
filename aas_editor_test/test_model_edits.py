@@ -135,6 +135,51 @@ def test_language_renamed_onto_existing_one_is_refused(packModel, submodel) -> N
     assert en.data(OBJECT_ROLE) == ("en", "A")
 
 
+def test_language_rows_add_delete_and_undo(packModel, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import (
+        ADD_ITEM_ROLE,
+        CLEAR_ROW_ROLE,
+        NOT_GIVEN,
+    )
+
+    texts = model.MultiLanguageTextType({"en": "ACME", "de": "ACME GmbH"})
+    mlp = model.MultiLanguageProperty("Manufacturer", value=texts)
+    submodel.submodel_element.add(mlp)
+    detail = DetailedInfoTable(find(packModel, mlp))
+    value = attr(detail, "value")
+    assert detail.setData(value, DictItem("fr", "ACME SA"), ADD_ITEM_ROLE), (
+        detail.lastErrorMsg
+    )
+    assert dict(mlp.value) == {"en": "ACME", "de": "ACME GmbH", "fr": "ACME SA"}
+    assert detail.setData(detail.index(1, 0, value), NOT_GIVEN, CLEAR_ROW_ROLE), (
+        detail.lastErrorMsg
+    )
+    assert dict(mlp.value) == {"en": "ACME", "fr": "ACME SA"}
+    assert history.undo()
+    assert list(mlp.value.items()) == [
+        ("en", "ACME"), ("de", "ACME GmbH"), ("fr", "ACME SA")
+    ]
+    assert history.undo()
+    assert dict(mlp.value) == {"en": "ACME", "de": "ACME GmbH"}
+
+
+def test_language_added_twice_is_refused(packModel, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+
+    submodel.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    description = attr(detail, "description")
+    assert not detail.setData(description, DictItem("de", "C"), ADD_ITEM_ROLE)
+    assert "Key already exists: de" in detail.lastErrorMsg
+    assert dict(submodel.description) == {"en": "A", "de": "B"}
+    assert detail.rowCount(description) == 2
+
+
 def test_typed_none_text_is_kept_in_item_pane(packModel, submodel) -> None:
     from aas_editor.models import DetailedInfoTable
     from aas_editor.settings.app_settings import VALUE_COLUMN
