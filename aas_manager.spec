@@ -1,4 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
+import tomllib
+from pathlib import Path
 
 
 a = Analysis(['main.py'],
@@ -34,7 +37,7 @@ exe = EXE(pyz,
           target_arch=None,
           codesign_identity=None,
           entitlements_file=None,
-          icon='aas_editor\\icons\\logo.ico' )
+          icon='aas_editor/icons/logo.ico' )
 coll = COLLECT(exe,
                a.binaries,
                a.zipfiles,
@@ -43,3 +46,13 @@ coll = COLLECT(exe,
                upx=True,
                upx_exclude=[],
                name='AAS_Manager')
+
+if sys.platform == "darwin":
+    # A real .app opens on double-click instead of a Terminal window.
+    app = BUNDLE(coll,
+                 name="AAS Manager.app",
+                 icon="aas_editor/icons/logo.png",
+                 bundle_identifier="de.rwth-aachen.iat.aas-manager",
+                 version=tomllib.loads(
+                     Path("pyproject.toml").read_text())["project"]["version"],
+                 info_plist={"NSHighResolutionCapable": True})
