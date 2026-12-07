@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 import sys
-
-import toml
+import tomllib
+from pathlib import Path
 
 
 block_cipher = None
@@ -65,5 +65,6 @@ if sys.platform == "darwin":
                  name="AAS Manager.app",
                  icon="aas_editor/icons/logo.png",
                  bundle_identifier="de.rwth-aachen.iat.aas-manager",
-                 version=toml.load("pyproject.toml")["project"]["version"],
+                 version=tomllib.loads(
+                     Path("pyproject.toml").read_text())["project"]["version"],
                  info_plist={"NSHighResolutionCapable": True})
