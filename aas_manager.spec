@@ -15,7 +15,8 @@ a = Analysis(['main.py'],
              hookspath=[],
              hooksconfig={},
              runtime_hooks=[],
-             excludes=[],
+             # langchain-google-vertexai requires pyarrow (105 MB) for paths we never use
+             excludes=["pyarrow"],
              noarchive=False)
 pyz = PYZ(a.pure, a.zipped_data)
 
