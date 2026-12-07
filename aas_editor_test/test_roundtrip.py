@@ -26,28 +26,13 @@ SAMPLES = [
 FORMATS = ["json", "xml", "aasx"]
 
 
-def sortUnordered(data):
-    """basyx keeps value lists in a set: their order changes on every save."""
-    if isinstance(data, dict):
-        for key, value in data.items():
-            sortUnordered(value)
-            if key == "valueReferencePairs":
-                value.sort(key=lambda pair: json.dumps(pair, sort_keys=True))
-    elif isinstance(data, list):
-        for value in data:
-            sortUnordered(value)
-
-
 def canonical(pack, withFiles: bool = True) -> dict:
     """Package content as comparable data: AAS JSON plus supplementary files."""
     from basyx.aas.adapter.json import write_aas_json_file
 
     buffer = io.StringIO()
     write_aas_json_file(buffer, pack.objStore, sort_keys=True)
-    content = json.loads(buffer.getvalue())
-    for objects in content.values():
-        objects.sort(key=lambda obj: obj.get("id", ""))
-    sortUnordered(content)
+    content = json.loads(buffer.getvalue())  # basyx writes sets and ids sorted
     if not withFiles:  # JSON and XML files cannot hold supplementary files
         return {"aas": content}
     files = {}
