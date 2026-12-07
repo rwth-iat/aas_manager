@@ -122,12 +122,13 @@ wheels = [
 
 [[package]]
 name = "basyx-python-sdk"
-version = "2.2.1.dev7+g412a53ffb"
-source = { git = "https://github.com/rwth-iat/basyx-python-sdk?subdirectory=sdk&rev=aas_manager%2Fdevelop#412a53ffb2ee3eb761b4fd4d046a86b6ff06a111" }
+version = "2.2.1.dev34+g5ce0c4ae2"
+source = { git = "https://github.com/rwth-iat/basyx-python-sdk?subdirectory=sdk&rev=aas_manager%2Fdevelop#5ce0c4ae20a762c7083e3f794c604347eb481064" }
 dependencies = [
     { name = "lxml" },
     { name = "pyecma376-2" },
     { name = "python-dateutil" },
+    { name = "urllib3" },
 ]
 
 [[package]]
