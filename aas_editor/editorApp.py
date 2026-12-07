@@ -680,7 +680,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             packTreeViewHeader.showSectionWithNames(DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, only=True)
             # Room for names of nested items, else indentation hides them
             self.mainTreeView.setColumnWidth(0, 2 * ATTR_COLUMN_WIDTH)
-        packTreeViewHeader.initMenu()
         tabTreeViewHeaderState = AppSettings.TABTREEVIEW_HEADER_STATE.value()
         if tabTreeViewHeaderState:
             self.itemPane.attrsTreeView.header().restoreState(tabTreeViewHeaderState)

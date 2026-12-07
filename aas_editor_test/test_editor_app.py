@@ -243,6 +243,51 @@ def test_menus_show_current_theme_and_orientation(window) -> None:
     window.setOrientation(Qt.Orientation.Vertical)
 
 
+def test_menu_bar_columns_is_the_header_menu(window) -> None:
+    # A copy taken at startup missed later rebuilds of the menu
+    header = window.mainTreeView.header()
+    assert header.menu in [act.menu() for act in window.menubar.actions()]
+
+
+def test_columns_menu_actions_show_their_columns(window) -> None:
+    header = window.mainTreeView.header()
+
+    def shown() -> list:
+        return [header.text(i) for i in range(header.count())
+                if not header.isSectionHidden(i)]
+
+    actions = {act.text(): act for act in header.menu.actions()}
+    actions["Hide all columns"].trigger()
+    assert len(shown()) == 1
+    actions["Show all columns"].trigger()
+    assert len(shown()) == header.count()
+    byType = actions["Show Columns for Attributes of Type"].menu().actions()[0]
+    byType.trigger()
+    assert 1 < len(shown()) < header.count()
+
+
+def test_opening_items_does_not_pile_up_header_menus(opened, qapp) -> None:
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    from PyQt6.QtGui import QAction
+    from PyQt6.QtWidgets import QMenu
+
+    pane = opened.itemPane
+
+    def headerChildren() -> tuple:
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        header = pane.attrsTreeView.header()
+        return len(header.findChildren(QMenu)), len(header.findChildren(QAction))
+
+    pack = opened.mainTreeView.model().index(0, 0)
+    pane.openItem(firstItem(opened))
+    pane.openItem(pack)
+    before = headerChildren()
+    for _ in range(20):
+        pane.openItem(firstItem(opened))
+        pane.openItem(pack)
+    assert headerChildren() == before
+
+
 def test_check_without_files_says_so(window, qapp) -> None:
     window.problemsPanel.check()
     end = time.monotonic() + 10

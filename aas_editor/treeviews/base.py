@@ -123,10 +123,11 @@ class HeaderView(QHeaderView):
         self.currSortSection = self.sortIndicatorSection()
         self.currOrder = self.sortIndicatorOrder()
 
-        self.sectionActions = {}
         self.initShowSectionActs()
 
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        # One menu, refilled on each model: the menu bar shows this same object
+        self.menu = QMenu("Columns", self)
         self.initMenu()
         self.customContextMenuRequested.connect(self.openMenu)
         self.sectionClicked.connect(self.onSectionClicked)
@@ -134,8 +135,15 @@ class HeaderView(QHeaderView):
     def openMenu(self, point: QPoint):
         self.menu.exec(self.viewport().mapToGlobal(point))
 
+    def clearMenu(self) -> None:
+        """Empty the menu; its sub-menus and the actions it owns are deleted."""
+        self.menu.clear()
+        for subMenu in self.menu.findChildren(
+                QMenu, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            subMenu.deleteLater()
+
     def initMenu(self) -> None:
-        self.menu = QMenu(self)
+        self.clearMenu()
         for i in self.actions():
             self.menu.addAction(i)
 
@@ -150,6 +158,7 @@ class HeaderView(QHeaderView):
     def updateShowSectionActs(self):
         for action in self.actions():
             self.removeAction(action)
+            action.deleteLater()
         self.initShowSectionActs()
 
     def initShowSectionActs(self):
@@ -165,7 +174,6 @@ class HeaderView(QHeaderView):
             act.setChecked(sectionShown)
             act.toggled.connect(self.onToggleShowSection)
             self.addAction(act)
-            self.sectionActions[section] = act
 
     def showAllSections(self):
         """Show all section except first"""

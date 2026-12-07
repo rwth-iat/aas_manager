@@ -78,65 +78,38 @@ READ_POOL.setStackSize(16 * 1024 * 1024)
 
 class PackHeaderView(HeaderView):
     def initMenu(self) -> None:
-        self.menu = QMenu("Columns", self)
-
-        showBasicColumnsAct = QAction("Show Basic Columns", self,
-                                      triggered=lambda: self.showSectionWithNames(DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, only=True))
-        self.menu.addAction(showBasicColumnsAct)
+        # Actions owned by the menu (addAction with a text): clearing deletes them
+        self.clearMenu()
+        self.menu.addAction("Show Basic Columns", lambda: self.showSectionWithNames(
+            DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, only=True))
 
         allColumnsMenu = self.menu.addMenu("Select Columns")
         for i in self.actions():
             allColumnsMenu.addAction(i)
 
         showColumns4typeMenu = self.menu.addMenu("Show Columns for Attributes of Type")
-        for cls in REFERABLE_INHERITORS_ATTRS:
+        for cls, sectionNames in REFERABLE_INHERITORS_ATTRS.items():
             clsname = util_type.getTypeName(cls)
-            sectionNames = REFERABLE_INHERITORS_ATTRS[cls]
-            showColumnsAct = QAction(f"{clsname}", self,
-                                     toolTip=f"Show attributes of Type: {clsname}",
-                                     statusTip=f"Show attributes of Type: {clsname}",
-                                     triggered=lambda: self.onShowListOfSectionsAct())
-            showColumnsAct.setData(sectionNames)
-            showColumns4typeMenu.addAction(showColumnsAct)
+            showColumnsAct = showColumns4typeMenu.addAction(
+                clsname, partial(self.showSectionWithNames, sectionNames, only=True))
+            showColumnsAct.setStatusTip(f"Show attributes of Type: {clsname}")
 
         self.menu.addSeparator()
-
-        showAllColAct = QAction("Show all columns", self,
-                                toolTip="Show all columns",
-                                statusTip="Show all columns",
-                                triggered=lambda: self.showAllSections())
-        self.menu.addAction(showAllColAct)
-
-        hideAllColAct = QAction("Hide all columns", self,
-                                toolTip="Hide all columns",
-                                statusTip="Hide all columns",
-                                triggered=lambda: self.hideAllSections())
-        self.menu.addAction(hideAllColAct)
-
-        resizeEqualAct = QAction("Resize columns equally", self,
-                                 toolTip="Resize columns equally",
-                                 statusTip="Resize columns equally",
-                                 triggered=lambda: self.resizeSectionsEqual())
-        self.menu.addAction(resizeEqualAct)
+        self.menu.addAction("Show all columns", self.showAllSections)
+        self.menu.addAction("Hide all columns", self.hideAllSections)
+        self.menu.addAction("Resize columns equally", self.resizeSectionsEqual)
 
     def resizeSectionsEqual(self):
         self.resizeSections(HeaderView.ResizeMode.Stretch)
         self.resizeSections(HeaderView.ResizeMode.Interactive)
 
-    def onShowListOfSectionsAct(self):
-        action: QAction = self.sender()
-        sectionNames = action.data()
-        self.showSectionWithNames(sectionNames, only=True)
-
     def openMenu(self, point: QPoint):
         chosenSection = self.logicalIndexAt(point)
-        hideChosenSection = QAction(f"Hide column", self,
-                                    toolTip=f"Hide column",
-                                    statusTip=f"Hide column",
-                                    triggered=lambda: self.hideSection(chosenSection))
-        self.menu.addAction(hideChosenSection)
+        hideChosenSection = self.menu.addAction(
+            "Hide column", lambda: self.hideSection(chosenSection))
         self.menu.exec(self.viewport().mapToGlobal(point))
         self.menu.removeAction(hideChosenSection)
+        hideChosenSection.deleteLater()
 
 
 def readTemplateSubmodels(smFile: Path) -> typing.List[Submodel]:
@@ -256,7 +229,6 @@ class PackTreeView(TreeView):
                                  triggered=partial(self.newPackWithDialog, filetype=filetype),
                                  enabled=True)
             self.newPackActs.append(newPackAct)
-
 
         self.openPackAct = QAction(OPEN_ICON, "&Open AAS file", self,
                                    shortcut=SC_OPEN,
