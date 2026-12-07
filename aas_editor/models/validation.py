@@ -47,8 +47,10 @@ def validate(packs: Iterable, cancelled: Callable[[], bool] = lambda: False) \
                     return []
                 text = json.dumps(identifiable, cls=AASToJsonEncoder,
                                   ensure_ascii=False)
-                for problem in check(text):
-                    objects, rest = objectsAlong(identifiable, problem.path)
+                problems = check(text)
+                data = json.loads(text) if problems else None
+                for problem in problems:
+                    objects, rest = objectsAlong(identifiable, data, problem.path)
                     key = tuple(id(o) for o in (pack, *objects))
                     entry = found.setdefault(key, ObjectProblems((pack, *objects)))
                     entry.problems.append((rest, _relative(problem.message,
@@ -56,16 +58,17 @@ def validate(packs: Iterable, cancelled: Callable[[], bool] = lambda: False) \
     return list(found.values())
 
 
-def objectsAlong(identifiable: model.Identifiable,
+def objectsAlong(identifiable: model.Identifiable, data: dict,
                  path: JsonPath) -> Tuple[Tuple[object, ...], JsonPath]:
     """Tree objects a JSON path runs through, and the rest of the path inside
     the last one: ("submodelElements", 0, "value", 1, "idShort") gives
-    (submodel, collection, element) and ("idShort",). Children are matched by
-    their place in the list, which the JSON writer keeps."""
+    (submodel, collection, element) and ("idShort",). data is the JSON of
+    identifiable. Children of a list are matched by their place; children of
+    a set by their idShort, as the JSON writer may sort sets."""
     objects = [identifiable]
-    current, i = identifiable, 0
+    current, node, i = identifiable, data, 0
     while i + 1 < len(path) and isinstance(path[i + 1], int):
-        name = path[i]
+        name, place = path[i], path[i + 1]
         if name in CHILD_FIELDS:
             children = getattr(current, CHILD_FIELDS[name], None)
         elif name == "value" and isinstance(current, (model.SubmodelElementCollection,
@@ -73,14 +76,21 @@ def objectsAlong(identifiable: model.Identifiable,
             children = current.value
         else:
             break
-        children = list(children or ())
-        if path[i + 1] >= len(children):
+        node = node[name][place]
+        if name in OPERATION_VARIABLES:
+            node = node.get("value", {})  # JSON wraps operation variables
+        if isinstance(current, model.SubmodelElementList):
+            children = list(children)
+            child = children[place] if place < len(children) else None
+        else:
+            child = children.get("id_short", node.get("idShort")) if children else None
+        if child is None:
             break
-        current = children[path[i + 1]]
+        current = child
         objects.append(current)
         i += 2
         if name in OPERATION_VARIABLES and i < len(path) and path[i] == "value":
-            i += 1  # JSON wraps operation variables: {"value": element}
+            i += 1
     return tuple(objects), path[i:]
 
 
