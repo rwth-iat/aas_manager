@@ -7,14 +7,6 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-#
-#  This program is made available under the terms of the GNU General Public License as published by
-#  the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-#
-#  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-#  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-#
-#  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
 from pathlib import Path
 from typing import Optional, List, Any
@@ -54,6 +46,7 @@ from aas_editor.delegates import EditDelegate
 from aas_editor.models import StandardTable
 from aas_editor.models.table_standard import history
 from aas_editor.settings import (
+    DICT_TYPES,
     TOOLBARS_HEIGHT,
     COPY_ICON,
     SC_COPY,
@@ -131,10 +124,11 @@ class HeaderView(QHeaderView):
         self.currSortSection = self.sortIndicatorSection()
         self.currOrder = self.sortIndicatorOrder()
 
-        self.sectionActions = {}
         self.initShowSectionActs()
 
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        # One menu, refilled on each model: the menu bar shows this same object
+        self.menu = QMenu("Columns", self)
         self.initMenu()
         self.customContextMenuRequested.connect(self.openMenu)
         self.sectionClicked.connect(self.onSectionClicked)
@@ -142,8 +136,15 @@ class HeaderView(QHeaderView):
     def openMenu(self, point: QPoint):
         self.menu.exec(self.viewport().mapToGlobal(point))
 
+    def clearMenu(self) -> None:
+        """Empty the menu; its sub-menus and the actions it owns are deleted."""
+        self.menu.clear()
+        for subMenu in self.menu.findChildren(
+                QMenu, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            subMenu.deleteLater()
+
     def initMenu(self) -> None:
-        self.menu = QMenu(self)
+        self.clearMenu()
         for i in self.actions():
             self.menu.addAction(i)
 
@@ -158,6 +159,7 @@ class HeaderView(QHeaderView):
     def updateShowSectionActs(self):
         for action in self.actions():
             self.removeAction(action)
+            action.deleteLater()
         self.initShowSectionActs()
 
     def initShowSectionActs(self):
@@ -173,7 +175,6 @@ class HeaderView(QHeaderView):
             act.setChecked(sectionShown)
             act.toggled.connect(self.onToggleShowSection)
             self.addAction(act)
-            self.sectionActions[section] = act
 
     def showAllSections(self):
         """Show all section except first"""
@@ -184,10 +185,6 @@ class HeaderView(QHeaderView):
         """Hide all section except first"""
         for i in range(1, self.count()):
             self.hideSection(i)
-
-    def hideSectionWithNames(self, names: typing.List[str]):
-        for name in names:
-            self.hideSectionWithName(name)
 
     def hideSectionWithName(self, name: str):
         for i in range(1, self.count()):
@@ -789,19 +786,29 @@ class TreeView(BasicTreeView):
         data2copy = [i.data(COPY_ROLE) for i in top_same_level_indexes if i.data(COPY_ROLE) is not None]
         text2copy = "\n".join([i.data(Qt.ItemDataRole.DisplayRole) for i in indexes if i.isValid()])
         self.treeClipboard.clear()
-        self.treeClipboard.append(data2copy, objRepr=text2copy)
+        if data2copy:  # rows without a value: only their text is copied
+            self.treeClipboard.append(data2copy, objRepr=text2copy)
         clipboard = QApplication.clipboard()
-        clipboard.setText(self.treeClipboard.objStrings[-1], QClipboard.Mode.Clipboard)
+        clipboard.setText(text2copy, QClipboard.Mode.Clipboard)
 
     def getTopLevelSameLevelIndexes(self, indexes):
         # Remove invalid indexes just in case
         valid_indexes = [idx for idx in indexes if idx.isValid()]
 
-        # Remove indexes whose parent is also in the list
-        top_level_candidates = []
-        for idx in valid_indexes:
-            if idx.parent() not in valid_indexes:
-                top_level_candidates.append(idx)
+        # Remove indexes with a parent, grandparent... also in the list
+        selected = {QPersistentModelIndex(idx) for idx in valid_indexes}
+
+        def hasSelectedAncestor(idx: QModelIndex) -> bool:
+            idx = idx.parent()
+            while idx.isValid():
+                if QPersistentModelIndex(idx) in selected:
+                    return True
+                idx = idx.parent()
+            return False
+
+        top_level_candidates = [
+            idx for idx in valid_indexes if not hasSelectedAncestor(idx)
+        ]
 
         if len(valid_indexes) <= 1:
             return valid_indexes
@@ -969,9 +976,10 @@ class TreeView(BasicTreeView):
         if role == Qt.ItemDataRole.EditRole:
             result = self.model().setData(index, value, Qt.ItemDataRole.EditRole)
         elif role == ADD_ITEM_ROLE:
-            if isinstance(value, dict):
-                for key, value in value.items():
-                    result = self.model().setData(index, DictItem(key, value), ADD_ITEM_ROLE)
+            if isinstance(value, DICT_TYPES):  # a language string set too
+                # Each entry is added on its own: done if any was (the rest show errors)
+                result = any([self.model().setData(index, DictItem(k, v), ADD_ITEM_ROLE)
+                              for k, v in value.items()])
             elif isSimpleIterable(value):
                 for i in value:
                     result = self.model().setData(index, i, ADD_ITEM_ROLE)
@@ -985,9 +993,12 @@ class TreeView(BasicTreeView):
         return result
 
     def commitData(self, editor: QWidget) -> None:
+        last = history.undoSteps[-1] if history.undoSteps else None
         super(TreeView, self).commitData(editor)
-        self.setWindowModified(True)
-        self.markPackChanged()
+        # A refused value records no step: the file is as it was
+        if history.undoSteps and history.undoSteps[-1] is not last:
+            self.setWindowModified(True)
+            self.markPackChanged()
 
     def itemDataChangeFailed(self, topLeft, bottomRight, roles):
         """Check dataChanged signal if data change failed and show Error dialog if failed"""

@@ -9,6 +9,7 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Check the JSON of one AAS object against the AAS 3.1 JSON schema, with
 problems located in the text; also the field at a text position and its help."""
+import bisect
 import difflib
 import functools
 import json
@@ -68,7 +69,7 @@ class Completion:
 def locate(text: str) -> Located:
     """Parse JSON and remember where each key and value is.
 
-    :raise json.JSONDecodeError for invalid JSON
+    :raise json.JSONDecodeError for invalid JSON, also NaN and Infinity
     """
     located = Located(json.loads(text))
     _value(text, WHITESPACE.match(text, 0).end(), (), located)
@@ -88,7 +89,10 @@ def _value(text: str, pos: int, path: JsonPath, located: Located) -> int:
     elif char in "tfn":
         end = pos + (4 if char in "tn" else 5)
     else:
-        end = NUMBER.match(text, pos).end()
+        number = NUMBER.match(text, pos)
+        if number is None:  # NaN, Infinity: Python reads them, JSON has none
+            raise json.JSONDecodeError("Expecting value", text, pos)
+        end = number.end()
     located.values[path] = (pos, end)
     return end
 
@@ -250,7 +254,14 @@ def _unknownFields(data: Any, path: JsonPath) -> Iterator[Tuple[JsonPath, str, s
 
 
 def _problem(text: str, path: JsonPath, message: str, span: Span) -> Problem:
-    return Problem(path, message, span[0], span[1], text.count("\n", 0, span[0]) + 1)
+    line = bisect.bisect_left(_newlines(text), span[0]) + 1
+    return Problem(path, message, span[0], span[1], line)
+
+
+@functools.lru_cache(maxsize=1)
+def _newlines(text: str) -> List[int]:
+    """Once per text: counting per problem is slow for many problems in big files"""
+    return [match.start() for match in re.finditer("\n", text)]
 
 
 def _leafErrors(error: ValidationError) -> Iterator[ValidationError]:

@@ -81,6 +81,33 @@ class TestProcessPdf:
         dialog.cleanup_thread()
         assert dialog.chooseButton.isEnabled()
 
+    @pytest.mark.parametrize("urls, expected", [
+        (["https://example.com/manual.pdf"], []),  # a link from a browser
+        (["file:///tmp/notes.txt"], []),
+        (["file:///tmp/a.pdf", "file:///tmp/b.pdf"], ["/tmp/a.pdf"]),
+    ])
+    def test_drop_takes_one_local_pdf(self, handover_dialog, urls, expected) -> None:
+        from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl
+        from PyQt6.QtGui import QDragEnterEvent, QDropEvent
+
+        view = handover_dialog.html_renderer
+        dropped = []
+        view.fileDropped.disconnect()
+        view.fileDropped.connect(dropped.append)
+        mime = QMimeData()
+        mime.setUrls([QUrl(url) for url in urls])
+        enter = QDragEnterEvent(QPointF(1, 1).toPoint(), Qt.DropAction.CopyAction, mime,
+                                Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier)
+        enter.ignore()
+        view.dragEnterEvent(enter)
+        view.dropEvent(QDropEvent(QPointF(1, 1), Qt.DropAction.CopyAction, mime,
+                                  Qt.MouseButton.LeftButton,
+                                  Qt.KeyboardModifier.NoModifier))
+
+        assert enter.isAccepted() == bool(expected)
+        assert dropped == expected
+
     def test_error_text_is_escaped(self, handover_dialog, monkeypatch) -> None:
         dialog = handover_dialog
         pages = []
@@ -128,6 +155,33 @@ class TestJson2Document:
 
         with pytest.raises(json.JSONDecodeError):
             json2document('{"document": {,}}', "x.pdf")
+
+    def test_fields_left_empty_as_prompted_are_accepted(self, qapp: object) -> None:
+        # The prompt asks for empty entries when nothing is found: the schema
+        # must not push the LLM to invent them
+        from jsonschema import validate
+
+        from aas_editor.tools.handover_doc_llm.config import RESPONSE_SCHEMA
+        from aas_editor.tools.handover_doc_llm.documentation_generator import (
+            documents2handover_documentation,
+            json2document,
+        )
+
+        answer = {"document": {
+            "documentId": {"documentDomainId": "", "documentIdentifier": ""},
+            "documentClassification": {"classId": "03-02"},
+            "documentVersion": {
+                "title": {"en": "Manual"}, "subTitle": {},
+                "description": {"en": "How to operate"}, "keyWords": {"en": "manual"},
+                "version": "", "language": ["en"], "statusSetDate": "",
+                "statusValue": "Released", "organizationShortName": "",
+                "organizationOfficialName": "",
+            },
+        }}
+        validate(instance=answer, schema=json.loads(RESPONSE_SCHEMA))
+        document = json2document(json.dumps(answer), "x.pdf")
+        json.dumps(documents2handover_documentation([document], id_="urn:x"),
+                   cls=AASToJsonEncoder)
 
 
 def _encrypted_pdf(path: Path) -> Path:
@@ -214,3 +268,37 @@ def test_same_pdf_name_from_two_folders_stays_apart(handover_dialog) -> None:
     second.setToolTip("/b/manual.pdf")
     dialog.documentList.addItem(second)
     assert dialog.pdfFiles() == {"manual.pdf": "/a/manual.pdf", name: "/b/manual.pdf"}
+
+
+class TestCloseWhileProcessing:
+    """The LLM call cannot be stopped: closing must not wait for it, and its
+    late answer must not open a dialog."""
+
+    @pytest.fixture
+    def answers(self, handover_dialog, monkeypatch):
+        import time
+
+        from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+        def slowRun(thread) -> None:
+            time.sleep(1)
+            thread.show_answer_dialog.emit("{}")
+
+        answers = []
+        monkeypatch.setattr(tool.PdfProcessingThread, "run", slowRun)
+        monkeypatch.setattr(tool.HandoverDocumentationToolDialog,
+                            "show_answer_dialog",
+                            lambda self, answer: answers.append(answer))
+        handover_dialog.processPdf("a.pdf")
+        return answers
+
+    @pytest.mark.parametrize("close", ["close", "reject"])
+    def test_close_does_not_wait(self, qapp, handover_dialog, answers, close) -> None:
+        import time
+
+        start = time.monotonic()
+        getattr(handover_dialog, close)()
+        assert time.monotonic() - start < 0.5
+        handover_dialog.processingThread.wait()
+        qapp.processEvents()
+        assert answers == []

@@ -14,7 +14,7 @@ from email.utils import parseaddr
 from importlib.metadata import metadata
 from pathlib import Path
 
-import toml
+import tomllib
 from PyQt6.QtCore import QSize, QSettings, QDir
 from PyQt6.QtGui import QFont, QIcon
 from PyQt6 import QtCore
@@ -37,7 +37,7 @@ SUBMODEL_TEMPLATES_FOLDER = _PACKAGE_DIR / "submodel_templates"
 def readProject(pyproject: Path) -> dict:
     """Project table of pyproject.toml, from package metadata when installed."""
     if pyproject.is_file():  # source checkout and PyInstaller bundle
-        return toml.load(pyproject)
+        return tomllib.loads(pyproject.read_text(encoding="utf-8"))
     meta = metadata("aas_editor")
     name, email = parseaddr(meta["Author-email"])
     urls = dict(url.split(", ", 1) for url in meta.get_all("Project-URL"))
@@ -76,7 +76,6 @@ DEFAULT_FONT.setPointSize(12)
 MAX_UNDOS = 50  # steps of all files and views together
 MAX_RECENT_FILES = 10
 MAX_SIGNS_TO_SHOW = 1000
-MAX_SIGNS_TO_SHOW_IN_TREE = 150
 
 # Custom roles
 PACKAGE_ROLE = 1010
@@ -118,9 +117,28 @@ TYPE_COLUMN = 2
 TYPE_HINT_COLUMN = 3
 
 # Files
+def dropPickles(file: Path) -> None:
+    """Delete settings stored as Python pickles (older versions kept the open
+    files so). Qt converts all settings when it loads the file, and a pickle
+    this Python cannot load (3.13 names pathlib._local, unknown to 3.12)
+    aborts the app."""
+    if file.is_file():
+        lines = file.read_bytes().splitlines(keepends=True)
+        kept = [line for line in lines if b"PyQt_PyObject" not in line]
+        if len(kept) < len(lines):
+            try:
+                file.write_bytes(b"".join(kept))
+            except OSError:
+                pass  # read-only: Qt still reads it, only another Python's pickle aborts
+
+
+# Qt loads the file when a QSettings on it is built: take its path from a
+# sibling, so the pickles are gone before
+SETTINGS_FILE = Path(QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
+                               IAT, "path").fileName()).with_name(f"{APPLICATION_NAME}.ini")
+dropPickles(SETTINGS_FILE)
 # Per-user location: app updates and read-only install folders must not lose settings or recovery data
 SETTINGS = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, IAT, APPLICATION_NAME)
-SETTINGS_FILE = Path(SETTINGS.fileName())
 RECOVERY_DIR = SETTINGS_FILE.with_suffix("") / "recovery"
 LOG_FILE = SETTINGS_FILE.with_suffix("") / "log.log"
 # Plugins: .py files that register views, loaded at start
@@ -130,7 +148,6 @@ PLUGINS_DIR = SETTINGS_FILE.with_suffix("") / "plugins"
 RECOVERY_INTERVAL_MS = 300_000
 THEMES_FOLDER = _register_search_path(_PACKAGE_DIR / "themes")
 ICONS_FOLDER = _register_search_path(_PACKAGE_DIR / "icons")
-CUSTOM_COLUMN_LISTS_FILE = _PACKAGE_DIR / "custom_column_lists.json"
 
 # Themes
 APP_LOGO = QIcon(str(ICONS_FOLDER / 'logo.svg'))
@@ -167,11 +184,10 @@ class AppSettings:
     ORIENTATION = Setting("orientation", QtCore.Qt.Orientation.Horizontal, int)
     LEFT_ZONE_SIZE = Setting('leftZoneSize', QSize(300, 624))
     RIGHT_ZONE_SIZE = Setting('rightZoneSize', QSize(300, 624))
-    AAS_FILES_TO_OPEN_ON_START = Setting('openedAasFiles', set())
+    AAS_FILES_TO_OPEN_ON_START = Setting('openedAasFiles', [], list)
     FONTSIZE_FILES_VIEW = Setting('fontSizeFilesView', DEFAULT_FONT.pointSize(), int)
     FONTSIZE_DETAILED_VIEW = Setting('fontSizeDetailedView', DEFAULT_FONT.pointSize(), int)
     PACKTREEVIEW_HEADER_STATE = Setting('packTreeViewHeaderState', None)
-    PACKTREEVIEW_HEADER_CUSTOM_COLUMN_LISTS_FILE = CUSTOM_COLUMN_LISTS_FILE
     TABTREEVIEW_HEADER_STATE = Setting('tabTreeViewHeaderState', None)
 
     DEFAULT_NEW_FILETYPE = Setting(

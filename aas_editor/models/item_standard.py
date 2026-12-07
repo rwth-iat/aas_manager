@@ -7,14 +7,6 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-#
-#  This program is made available under the terms of the GNU General Public License as published by
-#  the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-#
-#  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-#  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-#
-#  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
 import io
 import logging
@@ -275,7 +267,8 @@ class StandardItem(QObject):
     @property
     def isUrlMedia(self) -> bool:
         value = self.obj.value
-        return isinstance(value, str) and value.startswith(("http", "www."))
+        return isinstance(value, str) \
+            and value.startswith(("http://", "https://", "www."))
 
     def children(self) -> tuple:
         return self._cachedChildren()[0]

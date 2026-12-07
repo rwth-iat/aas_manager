@@ -70,6 +70,8 @@ class _DroppedCollector(logging.Handler):
         message = record.getMessage()
         if message.startswith("Expected a "):
             return  # follows the error of the same object
+        if message.startswith("Skipping supplementary file "):
+            return  # the File element stays; saving names the missing file
         match = self.XML.match(message)
         if match:
             self.dropped.append(DroppedObject(match["type"], None, int(match["line"]),
@@ -103,9 +105,9 @@ class Package:
         self.recoveries: set[Path] = set()  # written or restored from
         if file:
             self._read(failsafe)
-        for obj in self.objStore:
-            if obj.id not in DEFAULT_COMPLETIONS[Key]["value"]:
-                DEFAULT_COMPLETIONS[Key]["value"].append(obj.id)
+        ids = DEFAULT_COMPLETIONS[Key]["value"]
+        known = set(ids)  # a list lookup per object is quadratic for big files
+        ids.extend(obj.id for obj in self.objStore if obj.id not in known)
         self._changed = False
         self.onChanged = None  # called when changed flips, e.g. to mark the tree row
 
@@ -447,17 +449,9 @@ class StoredFile:
         if not isinstance(new_name, str) or new_name.strip() == "":
             raise TypeError("new name must be a non-empty string")
 
-        if self.savedInStore():
-            new_stored_name = self._fileStore.rename_file(self.name, new_name)
-            self._name = new_stored_name
-        else:
-            if self._filePath is None:
-                raise ValueError("No local file path available to rename")
-            new_path = self._filePath.parent.joinpath(new_name)
-            if new_path.exists():
-                raise FileExistsError(f"Target file already exists: {new_path}")
-            self._filePath.rename(new_path)
-            self._filePath = new_path
+        if not self.savedInStore():  # never rename the user's own file on disk
+            raise ValueError("Only files in a package can be renamed")
+        self._name = self._fileStore.rename_file(self.name, new_name)
 
     @property
     def mime_type(self) -> str:

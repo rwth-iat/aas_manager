@@ -52,9 +52,9 @@ class EditDialog(QDialog):
         self.buttonBox = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | 
                                           QDialogButtonBox.StandardButton.Cancel, self)
         self.buttonCancel = self.buttonBox.button(QDialogButtonBox.StandardButton.Cancel)
-        self.buttonCancel.released.connect(self.reject)
+        self.buttonCancel.clicked.connect(self.reject)
         self.buttonOk = self.buttonBox.button(QDialogButtonBox.StandardButton.Ok)
-        self.buttonOk.released.connect(self.accept)
+        self.buttonOk.clicked.connect(self.accept)
         self.buttonOk.setDisabled(True)
         self.buttonOk.setDefault(True)
         self.buttonOk.setAutoDefault(True)
@@ -90,9 +90,6 @@ class EditDialog(QDialog):
 
     def layout(self) -> 'QLayout':
         return self.verticalLayoutScroll
-
-    def getObj2add(self):
-        pass
 
     def closeEvent(self, event):
         self.savePositionAndSize(self)
@@ -146,9 +143,6 @@ class EditObjDialog(EditDialog):
         self.layout().addWidget(self.inputWidget)
         QTimer.singleShot(0, self.adjustSize)
 
-    def getInputWidget(self):
-        pass
-
     def updateOkButton(self) -> None:
         """OK only while no field breaks its schema rule."""
         from aas_editor.widgets.editWidgets import StandardInputWidget
@@ -161,10 +155,6 @@ class EditObjDialog(EditDialog):
     @checkIfAccepted
     def getObj2add(self):
         return self.inputWidget.getObj2add()
-
-    @checkIfAccepted
-    def getPreObj(self):
-        return self.inputWidget.getPreObj()
 
 
 class EditObjJsonDialog(EditDialog):
@@ -180,9 +170,6 @@ class EditObjJsonDialog(EditDialog):
         self.inputWidget.setText(objVal)
         self.layout().addWidget(self.inputWidget)
         QTimer.singleShot(0, self.adjustSize)
-
-    def getInputWidget(self):
-        pass
 
     @checkIfAccepted
     def getObj2add(self):

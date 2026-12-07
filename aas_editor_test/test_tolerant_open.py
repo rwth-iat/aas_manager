@@ -155,3 +155,24 @@ class TestOpenAndSave:
         asked = self.answer(monkeypatch, QMessageBox.StandardButton.Cancel)
         assert not view.savePack(pack, str(link))
         assert asked
+
+
+def test_missing_embedded_file_is_not_a_dropped_object(qapp, tmp_path) -> None:
+    """The File element stays; saving names the file, nothing would be lost."""
+    from basyx.aas import model
+    from basyx.aas.adapter.aasx import AASXWriter, DictSupplementaryFileContainer
+
+    from aas_editor.package import Package
+
+    submodel = model.Submodel("urn:sm", id_short="SM", submodel_element=[
+        model.File("Manual", "application/pdf", "/aasx/files/manual.pdf")])
+    file = tmp_path / "missing.aasx"
+    with AASXWriter(file.as_posix()) as writer:  # skips the missing file
+        writer.write_all_aas_objects("/aasx/data.json",
+                                     model.DictIdentifiableStore([submodel]),
+                                     DictSupplementaryFileContainer(), True)
+    pack = Package(file, failsafe=True)
+    assert pack.dropped == []
+    assert pack.missingSupplementaryFiles() == ["/aasx/files/manual.pdf"]
+    with pytest.raises(ValueError, match="/aasx/files/manual.pdf"):
+        pack.write()

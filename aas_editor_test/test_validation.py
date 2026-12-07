@@ -16,18 +16,53 @@ def emptyValueListSpec():
     return model.EmbeddedDataSpecification(ref, content)
 
 
+def jsonOf(obj) -> dict:
+    import json
+
+    from basyx.aas.adapter.json import AASToJsonEncoder
+
+    return json.loads(json.dumps(obj, cls=AASToJsonEncoder))
+
+
 class TestObjectsAlong:
     def test_nested_element_by_id_short(self, pack) -> None:  # noqa: F811
         from aas_editor.models.validation import objectsAlong
 
         o = objectsOf(pack)
-        path = ("submodelElements", 0, "value", 0, "idShort")
-        assert objectsAlong(o["submodel"], path) == \
+        data = jsonOf(o["submodel"])
+        names = [e["idShort"] for e in data["submodelElements"]]
+        info, email = names.index("Info"), names.index("Email")
+        path = ("submodelElements", info, "value", 0, "idShort")
+        assert objectsAlong(o["submodel"], data, path) == \
             ((o["submodel"], o["info"], o["phone"]), ("idShort",))
-        assert objectsAlong(o["submodel"], ("submodelElements", 1)) == \
+        assert objectsAlong(o["submodel"], data, ("submodelElements", email)) == \
             ((o["submodel"], o["email"]), ())
-        assert objectsAlong(o["submodel"], ("idShort",)) == \
+        assert objectsAlong(o["submodel"], data, ("idShort",)) == \
             ((o["submodel"],), ("idShort",))
+
+    def test_set_children_by_id_short_not_by_set_order(self, qapp) -> None:
+        """The JSON writer may sort a set: its place there is not the set's."""
+        from basyx.aas import model
+
+        from aas_editor.models.validation import objectsAlong
+
+        b, a = (model.Property(n, model.datatypes.String) for n in "ba")
+        submodel = model.Submodel("urn:sm", submodel_element=[b, a])
+        data = {"submodelElements": [{"idShort": "a"}, {"idShort": "b"}]}
+        assert objectsAlong(submodel, data, ("submodelElements", 0, "value")) == \
+            ((submodel, a), ("value",))
+
+    def test_operation_variables_unwrapped(self, qapp) -> None:
+        from basyx.aas import model
+
+        from aas_editor.models.validation import objectsAlong
+
+        variable = model.Property("in", model.datatypes.String)
+        operation = model.Operation("op", input_variable=[variable])
+        submodel = model.Submodel("urn:sm", submodel_element=[operation])
+        path = ("submodelElements", 0, "inputVariables", 0, "value", "valueType")
+        assert objectsAlong(submodel, jsonOf(submodel), path) == \
+            ((submodel, operation, variable), ("valueType",))
 
     def test_list_items_without_id_short_by_index(self, qapp) -> None:
         from basyx.aas import model
@@ -40,7 +75,7 @@ class TestObjectsAlong:
             value=items)
         submodel = model.Submodel("urn:sm", submodel_element=[values])
         path = ("submodelElements", 0, "value", 1, "value")
-        assert objectsAlong(submodel, path) == \
+        assert objectsAlong(submodel, jsonOf(submodel), path) == \
             ((submodel, values, items[1]), ("value",))
 
 

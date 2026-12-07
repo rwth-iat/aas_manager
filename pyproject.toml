@@ -12,7 +12,6 @@ dependencies = [
     "pytz>=2023.3",
     "PyQt6-WebEngine",
     "PyQt6-QScintilla",
-    "toml>=0.10.2",
     "certifi",
 
     # Handover Documentation Tool
@@ -58,6 +57,8 @@ build = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["aas_editor_test"]
+# A test hanging this long prints every thread's stack: the rare full-suite hang
+faulthandler_timeout = 300
 
 [tool.setuptools.packages.find]
 include = ["aas_editor", "aas_editor.*"]
@@ -65,7 +66,7 @@ exclude = ["aas_editor.icons*", "aas_editor.themes*", "aas_editor.schemas*",
            "aas_editor.submodel_templates*", "aas_editor.import_feature*"]
 
 [tool.setuptools.package-data]
-aas_editor = ["*.json", "*.ui", "icons/**/*", "themes/**/*", "schemas/*",
+aas_editor = ["icons/**/*", "themes/**/*", "schemas/*",
               "submodel_templates/**/*"]
 
 

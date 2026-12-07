@@ -165,8 +165,6 @@ class BytesEdit(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self)
-        self.setLayout(layout)
 
     def getPreObj(self):
         text = self.plainTextEdit.toPlainText()
@@ -209,8 +207,6 @@ class WidgetWithTZinfo(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self)
-        self.setLayout(layout)
 
     def initTZinfoEdit(self):
         self.tzinfoEdit = SpecialInputWidget(datetime.tzinfo)
@@ -228,8 +224,6 @@ class DurationEdit(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self)
-        self.setLayout(layout)
 
     def initLineEdits(self):
         self.yearsEdit = QLineEdit(self)

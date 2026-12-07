@@ -104,15 +104,18 @@ class EditDelegate(ColorDelegate):
 
     def setModelData(self, editor: QWidget, model: QtCore.QAbstractItemModel,
                      index: QtCore.QModelIndex) -> None:
-        if isoftype(index.data(Qt.ItemDataRole.EditRole), (Enum, DictItem)):
-            obj = editor.currentData()
-            model.setData(index, obj, Qt.ItemDataRole.EditRole)
-        elif isoftype(index.data(Qt.ItemDataRole.EditRole), int) \
-                and not isinstance(index.data(Qt.ItemDataRole.EditRole), bool):
-            if editor.text().strip("+-"):  # empty: keep the value
-                model.setData(index, int(editor.text()), Qt.ItemDataRole.EditRole)
-        else:
-            super().setModelData(editor, model, index)
+        current = index.data(Qt.ItemDataRole.EditRole)
+        if isoftype(current, (Enum, DictItem)):
+            value = editor.currentData()
+        elif isoftype(current, int) and not isinstance(current, bool):
+            if not editor.text().strip("+-"):  # empty: keep the value
+                return
+            value = int(editor.text())
+        else:  # what Qt's delegate writes: the editor's user property
+            value = editor.property(editor.metaObject().userProperty().name())
+        if type(value) is type(current) and value == current:
+            return  # left without a change: no undo step, the file stays unchanged
+        model.setData(index, value, Qt.ItemDataRole.EditRole)
 
     def updateEditorGeometry(self, editor: QWidget, option: 'QStyleOptionViewItem',
                              index: QtCore.QModelIndex) -> None:

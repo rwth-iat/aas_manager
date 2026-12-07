@@ -24,6 +24,16 @@ class TestPackageLoad:
         pkg = Package(json_file)
         assert pkg.file == json_file.absolute()
 
+    def test_ids_offered_as_completions_once(self, qapp: object, json_file: Path) -> None:
+        from basyx.aas.model import Key
+
+        from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
+
+        ids = DEFAULT_COMPLETIONS[Key]["value"]
+        pkg = Package(json_file)
+        Package(json_file)
+        assert all(ids.count(obj.id) == 1 for obj in pkg.objStore)
+
     def test_empty_package(self, qapp: object) -> None:
         pkg = Package()
         assert pkg.numOfShells == 0
@@ -337,6 +347,14 @@ class TestStoredFile:
         sf = StoredFile(filePath=str(dummy))
         with pytest.raises(TypeError):
             sf.name = ""
+
+    def test_name_setter_leaves_local_file_alone(self, tmp_path: Path) -> None:
+        dummy = tmp_path / "image.png"
+        dummy.write_bytes(b"\x89PNG")
+        sf = StoredFile(filePath=str(dummy))
+        with pytest.raises(ValueError):
+            sf.name = "renamed.png"
+        assert dummy.exists() and not (tmp_path / "renamed.png").exists()
 
     def test_setfilestore_rejects_wrong_type(self) -> None:
         with pytest.raises(TypeError):
