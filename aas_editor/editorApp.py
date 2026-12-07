@@ -667,9 +667,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         """Open the file in the background."""
         self.mainTreeView.openPack(filePath)
 
-    def filesToOpenOnStart(self) -> set[Path]:
-        # Files still being read on quit belong to the session too
-        return self.packTreeModel.openedFiles() | self.mainTreeView.loadingFiles()
+    def filesToOpenOnStart(self) -> list[str]:
+        # Files still being read on quit belong to the session too. Text, not Path:
+        # Qt would store a pickle, which another Python version may not read.
+        files = self.packTreeModel.openedFiles() | self.mainTreeView.loadingFiles()
+        return sorted(file.as_posix() for file in files)
 
     def applyLastSessionTreeStates(self):
         packTreeViewHeader: HeaderView = self.mainTreeView.header()

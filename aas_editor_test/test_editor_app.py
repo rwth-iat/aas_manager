@@ -20,7 +20,7 @@ def window(qapp: object):
     from aas_editor.editorApp import EditorApp
     from aas_editor.settings.app_settings import AppSettings
 
-    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())  # no files of other tests
+    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue([])  # no files of other tests
     win = EditorApp()
     yield win
     win.close()
@@ -222,6 +222,17 @@ def test_orientation_is_restored(qapp) -> None:
             second.close()
     finally:
         first.close()
+
+
+def test_file_list_is_saved_as_text(opened) -> None:
+    from aas_editor.settings.app_settings import SETTINGS, AppSettings
+
+    opened.writeSettings()
+    SETTINGS.sync()
+    stored = Path(SETTINGS.fileName()).read_text()
+    assert "PyQt_PyObject" not in stored
+    assert [Path(f).name for f in AppSettings.AAS_FILES_TO_OPEN_ON_START.value()] \
+        == ["file.json"]
 
 
 def test_title_names_current_file(opened) -> None:

@@ -117,9 +117,25 @@ TYPE_COLUMN = 2
 TYPE_HINT_COLUMN = 3
 
 # Files
+def dropPickles(file: Path) -> None:
+    """Delete settings stored as Python pickles (older versions kept the open
+    files so). Qt converts all settings when it loads the file, and a pickle
+    this Python cannot load (3.13 names pathlib._local, unknown to 3.12)
+    aborts the app."""
+    if file.is_file():
+        lines = file.read_bytes().splitlines(keepends=True)
+        kept = [line for line in lines if b"PyQt_PyObject" not in line]
+        if len(kept) < len(lines):
+            file.write_bytes(b"".join(kept))
+
+
+# Qt loads the file when a QSettings on it is built: take its path from a
+# sibling, so the pickles are gone before
+SETTINGS_FILE = Path(QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
+                               IAT, "path").fileName()).with_name(f"{APPLICATION_NAME}.ini")
+dropPickles(SETTINGS_FILE)
 # Per-user location: app updates and read-only install folders must not lose settings or recovery data
 SETTINGS = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, IAT, APPLICATION_NAME)
-SETTINGS_FILE = Path(SETTINGS.fileName())
 RECOVERY_DIR = SETTINGS_FILE.with_suffix("") / "recovery"
 LOG_FILE = SETTINGS_FILE.with_suffix("") / "log.log"
 # Plugins: .py files that register views, loaded at start
@@ -165,7 +181,7 @@ class AppSettings:
     ORIENTATION = Setting("orientation", QtCore.Qt.Orientation.Horizontal, int)
     LEFT_ZONE_SIZE = Setting('leftZoneSize', QSize(300, 624))
     RIGHT_ZONE_SIZE = Setting('rightZoneSize', QSize(300, 624))
-    AAS_FILES_TO_OPEN_ON_START = Setting('openedAasFiles', set())
+    AAS_FILES_TO_OPEN_ON_START = Setting('openedAasFiles', [], list)
     FONTSIZE_FILES_VIEW = Setting('fontSizeFilesView', DEFAULT_FONT.pointSize(), int)
     FONTSIZE_DETAILED_VIEW = Setting('fontSizeDetailedView', DEFAULT_FONT.pointSize(), int)
     PACKTREEVIEW_HEADER_STATE = Setting('packTreeViewHeaderState', None)

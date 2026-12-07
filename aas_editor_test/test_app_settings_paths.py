@@ -1,5 +1,7 @@
 # QtWebEngineWidgets must be imported before the QApplication exists (qapp)
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
+from pathlib import Path
+
 import pytest
 
 
@@ -37,9 +39,32 @@ class TestAppSettingsPaths:
         assert project["license"]["text"] == app_settings.LICENSE
         assert project["description"]
 
+    def test_settings_file_is_the_one_qt_uses(self, app_settings):
+        assert app_settings.SETTINGS_FILE == Path(app_settings.SETTINGS.fileName())
+
     def test_log_file_next_to_settings(self, app_settings):
         settingsDir = app_settings.SETTINGS_FILE.with_suffix("")
         assert app_settings.LOG_FILE.parent == settingsDir
+
+
+def test_pickled_settings_are_dropped_before_qt_reads_them(qapp, tmp_path) -> None:
+    """A Path set pickled by Python 3.13 (pathlib._local): Python 3.12 aborts
+    on the first read of any setting."""
+    from PyQt6.QtCore import QSettings
+
+    from aas_editor.settings.app_settings import dropPickles
+
+    ini = tmp_path / "AAS Manager.ini"
+    ini.write_bytes(
+        b"[General]\n"
+        b"openedAasFiles=@Variant(\\0\\0\\0\\x7f\\0\\0\\0\\xePyQt_PyObject\\0\\0\\0"
+        b"\\x1\\x64\\x80\\x4\\x95Y\\x1\\0\\0\\0\\0\\0\\0\\x8f\\x94(\\x8c\\xepathlib._local"
+        b"\\x94\\x8c\\tPosixPath\\x94\\x93\\x94)\n"
+        b"theme=dark\n")
+    dropPickles(ini)
+    settings = QSettings(str(ini), QSettings.Format.IniFormat)
+    assert settings.allKeys() == ["theme"]
+    assert settings.value("theme") == "dark"
 
 
 def test_settings_dialog_accepts_unknown_stored_value(qapp) -> None:

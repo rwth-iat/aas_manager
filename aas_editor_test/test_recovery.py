@@ -234,7 +234,7 @@ class TestStartup:
         crashedFile = tmp_path / "crashed.json"
         shutil.copy(json_file, crashedFile)
         Package(crashedFile).write_recovery(recDir)
-        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue({crashedFile})
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue([crashedFile.as_posix()])
         asked = []
         monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[1])
                             or QMessageBox.StandardButton.Yes)
@@ -244,7 +244,7 @@ class TestStartup:
                             lambda *a, **k: QMessageBox.StandardButton.Discard)
         for win in windows:
             win.close()
-        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue([])
 
     def test_file_argument_still_offers_restore(
         self, crashed, json_file, tmp_path
@@ -350,7 +350,7 @@ def test_recovery_of_unlisted_file_is_offered(
     other = tmp_path / "other.json"
     shutil.copy(json_file, other)
     Package(other).write_recovery(recDir)
-    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
+    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue([])
     asked = []
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2])
                         or QMessageBox.StandardButton.Yes)
@@ -362,7 +362,7 @@ def test_recovery_of_unlisted_file_is_offered(
         monkeypatch.setattr(QMessageBox, "question",
                             lambda *a, **k: QMessageBox.StandardButton.Discard)
         win.close()
-        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())
+        AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue([])
 
 
 def test_live_writers(qapp, tmp_path: Path) -> None:
