@@ -126,7 +126,10 @@ def dropPickles(file: Path) -> None:
         lines = file.read_bytes().splitlines(keepends=True)
         kept = [line for line in lines if b"PyQt_PyObject" not in line]
         if len(kept) < len(lines):
-            file.write_bytes(b"".join(kept))
+            try:
+                file.write_bytes(b"".join(kept))
+            except OSError:
+                pass  # read-only: Qt still reads it, only another Python's pickle aborts
 
 
 # Qt loads the file when a QSettings on it is built: take its path from a

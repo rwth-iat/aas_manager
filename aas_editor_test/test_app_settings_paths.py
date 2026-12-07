@@ -67,6 +67,21 @@ def test_pickled_settings_are_dropped_before_qt_reads_them(qapp, tmp_path) -> No
     assert settings.value("theme") == "dark"
 
 
+def test_read_only_settings_file_with_pickle_does_not_stop_start(qapp, tmp_path) -> None:
+    """E.g. owned by root after one sudo start: Qt still reads it."""
+    from aas_editor.settings.app_settings import dropPickles
+
+    ini = tmp_path / "AAS Manager.ini"
+    text = b"[General]\nopenedAasFiles=@Variant(\\0\\0\\0\\x7f\\0\\0\\0\\xePyQt_PyObject)\n"
+    ini.write_bytes(text)
+    ini.chmod(0o444)
+    try:
+        dropPickles(ini)  # no error
+        assert ini.read_bytes() == text
+    finally:
+        ini.chmod(0o644)
+
+
 def test_settings_dialog_accepts_unknown_stored_value(qapp) -> None:
     from aas_editor.settings.app_settings import AppSettings
     from aas_editor.widgets.settingWidgets import SettingsDialog
