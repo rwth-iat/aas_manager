@@ -64,7 +64,7 @@ exclude = ["aas_editor.icons*", "aas_editor.themes*", "aas_editor.schemas*",
            "aas_editor.submodel_templates*", "aas_editor.import_feature*"]
 
 [tool.setuptools.package-data]
-aas_editor = ["*.json", "*.ui", "icons/**/*", "themes/**/*", "schemas/*",
+aas_editor = ["*.ui", "icons/**/*", "themes/**/*", "schemas/*",
               "submodel_templates/**/*"]
 
 

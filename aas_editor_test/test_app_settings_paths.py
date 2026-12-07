@@ -21,9 +21,6 @@ class TestAppSettingsPaths:
     def test_icons_folder_exists(self, app_settings):
         assert app_settings.ICONS_FOLDER.is_dir()
 
-    def test_custom_column_lists_file_exists(self, app_settings):
-        assert app_settings.CUSTOM_COLUMN_LISTS_FILE.is_file()
-
     def test_submodel_templates_folder_exists(self, app_settings):
         assert app_settings.SUBMODEL_TEMPLATES_FOLDER.is_dir()
 

@@ -7,7 +7,6 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-import json
 import logging
 import uuid
 import webbrowser
@@ -681,9 +680,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             packTreeViewHeader.showSectionWithNames(DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, only=True)
             # Room for names of nested items, else indentation hides them
             self.mainTreeView.setColumnWidth(0, 2 * ATTR_COLUMN_WIDTH)
-        with open(AppSettings.PACKTREEVIEW_HEADER_CUSTOM_COLUMN_LISTS_FILE) as json_file:
-            customLists = json.load(json_file)
-            packTreeViewHeader.setCustomLists(customLists)
         packTreeViewHeader.initMenu()
         tabTreeViewHeaderState = AppSettings.TABTREEVIEW_HEADER_STATE.value()
         if tabTreeViewHeaderState:

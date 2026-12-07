@@ -129,7 +129,6 @@ PLUGINS_DIR = SETTINGS_FILE.with_suffix("") / "plugins"
 RECOVERY_INTERVAL_MS = 300_000
 THEMES_FOLDER = _register_search_path(_PACKAGE_DIR / "themes")
 ICONS_FOLDER = _register_search_path(_PACKAGE_DIR / "icons")
-CUSTOM_COLUMN_LISTS_FILE = _PACKAGE_DIR / "custom_column_lists.json"
 
 # Themes
 APP_LOGO = QIcon(str(ICONS_FOLDER / 'logo.svg'))
@@ -170,7 +169,6 @@ class AppSettings:
     FONTSIZE_FILES_VIEW = Setting('fontSizeFilesView', DEFAULT_FONT.pointSize(), int)
     FONTSIZE_DETAILED_VIEW = Setting('fontSizeDetailedView', DEFAULT_FONT.pointSize(), int)
     PACKTREEVIEW_HEADER_STATE = Setting('packTreeViewHeaderState', None)
-    PACKTREEVIEW_HEADER_CUSTOM_COLUMN_LISTS_FILE = CUSTOM_COLUMN_LISTS_FILE
     TABTREEVIEW_HEADER_STATE = Setting('tabTreeViewHeaderState', None)
 
     DEFAULT_NEW_FILETYPE = Setting(

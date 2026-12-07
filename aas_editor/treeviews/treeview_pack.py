@@ -28,7 +28,7 @@ from PyQt6.QtCore import (
     pyqtSignal,
 )
 from PyQt6.QtGui import QDropEvent, QDragEnterEvent, QKeyEvent, QClipboard, QAction
-from PyQt6.QtWidgets import QMessageBox, QFileDialog, QMenu, QWidget, QApplication, \
+from PyQt6.QtWidgets import QMessageBox, QFileDialog, QMenu, QApplication, \
     QInputDialog, QProgressDialog
 from basyx.aas.adapter.aasx import AASXReader, DictSupplementaryFileContainer
 from basyx.aas.adapter.json import read_aas_json_file, AASToJsonEncoder
@@ -77,14 +77,6 @@ READ_POOL.setStackSize(16 * 1024 * 1024)
 
 
 class PackHeaderView(HeaderView):
-    def __init__(self, orientation, parent: Optional[QWidget] = ...) -> None:
-        self.customLists = {}
-        super(PackHeaderView, self).__init__(orientation, parent)
-
-    def setCustomLists(self, value: typing.Dict["str", typing.List[str]]):
-        self.customLists = value
-        self.initMenu()
-
     def initMenu(self) -> None:
         self.menu = QMenu("Columns", self)
 
@@ -106,19 +98,6 @@ class PackHeaderView(HeaderView):
                                      triggered=lambda: self.onShowListOfSectionsAct())
             showColumnsAct.setData(sectionNames)
             showColumns4typeMenu.addAction(showColumnsAct)
-
-        showColumnsFromListMenu = self.menu.addMenu("Show Columns From Custom List")
-        menuTip = "To manage custom lists, edit custom_column_lists.json"
-        showColumnsFromListMenu.setToolTip(menuTip)
-        showColumnsFromListMenu.setStatusTip(menuTip)
-        for listname in self.customLists:
-            sectionNames = self.customLists[listname]
-            showColumnsAct = QAction(f"{listname}", self,
-                                     toolTip=f"Show custom list {listname}: {sectionNames}. {menuTip}",
-                                     statusTip=f"Show custom list {listname}: {sectionNames}. {menuTip}",
-                                     triggered=lambda: self.onShowListOfSectionsAct())
-            showColumnsAct.setData(sectionNames)
-            showColumnsFromListMenu.addAction(showColumnsAct)
 
         self.menu.addSeparator()
 

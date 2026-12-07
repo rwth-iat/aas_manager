@@ -9,7 +9,6 @@ a = Analysis(['main.py'],
              datas=[
                 ('LICENSE', '.'),
                 ('pyproject.toml', '.'),
-                ('aas_editor/custom_column_lists.json', 'aas_editor'),
                 ('aas_editor/icons', 'aas_editor/icons'),
                 ('aas_editor/schemas', 'aas_editor/schemas'),
                 ('aas_editor/themes/grey', 'aas_editor/themes/grey'),
