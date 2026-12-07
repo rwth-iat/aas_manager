@@ -10,6 +10,7 @@
 """Handover Documentation (IDTA 02004 v2, VDI 2770 v1): documents with preview."""
 import html
 import io
+from pathlib import PurePosixPath
 from typing import List, Optional, Tuple
 
 from basyx.aas import model
@@ -33,6 +34,14 @@ SEMANTIC_IDS = {
 OTHER_VERSION = "0173-1#01-AHF578#"
 COLUMNS = ["Title", "Class", "Version", "Status", "Languages"]
 PREVIEWABLE = ("application/pdf", "image/")
+# The system runs programs (.bat, .exe, .js...) it is asked to open: documents only
+OPENABLE = {
+    ".pdf", ".txt", ".csv", ".rtf", ".xml", ".json",
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".webp",
+    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp",
+    ".step", ".stp", ".iges", ".igs", ".stl", ".dxf", ".dwg",
+    ".mp3", ".mp4",
+}
 
 
 @registerView
@@ -105,7 +114,8 @@ class DocumentationView(ItemView):
         version = row.data(0, Qt.ItemDataRole.UserRole)
         files = _digitalFiles(version)
         inPackage = [f for f in files if self._inPackage(f.value)]
-        if inPackage:
+        openable = bool(inPackage) and _isDocument(inPackage[0].value)
+        if openable:
             self._openable = inPackage[0].value
             self.openBtn.setEnabled(True)
         shown = next((f for f in inPackage if _previewable(f.content_type)), None) \
@@ -118,9 +128,12 @@ class DocumentationView(ItemView):
             )
             self.previewStack.setCurrentWidget(self.web)
             self.preview = ("content", shown.value)
-        elif inPackage:
+        elif openable:
             self._showMessage(f"No preview for {inPackage[0].content_type}: "
                               f"open it with Open", inPackage[0].value)
+        elif inPackage:
+            self._showMessage(f"Not opened from here, it could be a program: "
+                              f"{inPackage[0].value}", inPackage[0].value)
         elif any(_isUrl(f.value) for f in files):
             url = next(f.value for f in files if _isUrl(f.value))
             # Not loaded on its own: opening a document must not go online unasked
@@ -202,6 +215,10 @@ def _startingWith(container: object, prefix: str) -> List:
     return [e for e in elements(container)
             if (getattr(e, "id_short", None) or "").lower().startswith(prefix)
             and (getattr(e, "id_short", "") or "").lower() != f"{prefix}s"]
+
+
+def _isDocument(name: str) -> bool:
+    return PurePosixPath(name).suffix.lower() in OPENABLE
 
 
 def _isUrl(value: str) -> bool:

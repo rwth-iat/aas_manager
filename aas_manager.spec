@@ -4,36 +4,24 @@ import tomllib
 from pathlib import Path
 
 
-block_cipher = None
-
-
 a = Analysis(['main.py'],
              binaries=[],
              datas=[
                 ('LICENSE', '.'),
                 ('pyproject.toml', '.'),
-                ('aas_editor/custom_column_lists.json', 'aas_editor'),
                 ('aas_editor/icons', 'aas_editor/icons'),
                 ('aas_editor/schemas', 'aas_editor/schemas'),
-                ('aas_editor/themes/grey', 'aas_editor/themes/grey'),
-                ('aas_editor/themes/dark', 'aas_editor/themes/dark'),
-                ('aas_editor/themes/dark.qss', 'aas_editor/themes'),
-                ('aas_editor/themes/light', 'aas_editor/themes/light'),
-                ('aas_editor/themes/light.qss', 'aas_editor/themes'),
-                ('aas_editor/themes/grey.qss', 'aas_editor/themes'),
+                ('aas_editor/themes', 'aas_editor/themes'),
                 ('aas_editor/submodel_templates', 'aas_editor/submodel_templates'),
              ],
              hiddenimports=[],
              hookspath=[],
              hooksconfig={},
              runtime_hooks=[],
-             excludes=[],
-             win_no_prefer_redirects=False,
-             win_private_assemblies=False,
-             cipher=block_cipher,
+             # langchain-google-vertexai requires pyarrow (105 MB) for paths we never use
+             excludes=["pyarrow"],
              noarchive=False)
-pyz = PYZ(a.pure, a.zipped_data,
-             cipher=block_cipher)
+pyz = PYZ(a.pure, a.zipped_data)
 
 exe = EXE(pyz,
           a.scripts,

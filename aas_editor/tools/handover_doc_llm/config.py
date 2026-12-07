@@ -154,8 +154,8 @@ RESPONSE_SCHEMA = r"""
           "required": ["documentDomainId", "documentIdentifier"],
           "additionalProperties": false,
           "properties": {
-            "documentDomainId": { "type": "string", "minLength": 1 },
-            "documentIdentifier": { "type": "string", "minLength": 1 }
+            "documentDomainId": { "type": "string" },
+            "documentIdentifier": { "type": "string" }
           }
         },
         "documentClassification": {
@@ -182,7 +182,7 @@ RESPONSE_SCHEMA = r"""
             "subTitle": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
             "description": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } },
             "keyWords": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
-            "version": { "type": "string", "minLength": 1 },
+            "version": { "type": "string" },
             "language": {
               "type": "array",
               "items": { "type": "string", "minLength": 2, "maxLength": 3, "pattern": "^[a-z]{2,3}$" },
@@ -190,10 +190,10 @@ RESPONSE_SCHEMA = r"""
               "maxItems": 10,
               "uniqueItems": true
             },
-            "statusSetDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+            "statusSetDate": { "type": "string", "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2})?$" },
             "statusValue": { "type": "string", "enum": ["InReview", "Released"] },
-            "organizationShortName": { "type": "string", "minLength": 1 },
-            "organizationOfficialName": { "type": "string", "minLength": 1 }
+            "organizationShortName": { "type": "string" },
+            "organizationOfficialName": { "type": "string" }
           }
         }
       }

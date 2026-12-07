@@ -96,6 +96,29 @@ def test_file_without_preview_can_be_opened(example, monkeypatch) -> None:
     assert hashlib.sha256(file.read_bytes()).digest() == expected
 
 
+def test_program_in_package_is_not_opened(qapp) -> None:
+    import io
+
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    pack = Package()
+    name = pack.fileStore.add_file(
+        "/aasx/files/manual.bat", io.BytesIO(b"calc"), "application/octet-stream")
+    version = model.SubmodelElementCollection("DocumentVersion01", value=[
+        mlp("Title", "Manual"),
+        model.File("DigitalFile", "application/octet-stream", value=name)])
+    document = model.SubmodelElementCollection("Document01", value=[version])
+    submodel = model.Submodel("urn:doc1", id_short="Documentation",
+                              semantic_id=semanticId(V1), submodel_element=[document])
+    pack.add(submodel)
+    view = openView(pack, submodel)
+    select(view, 0)
+    assert not view.openBtn.isEnabled()
+    assert "could be a program" in view.message.text()
+
+
 def test_web_file_is_a_link_not_loaded(example) -> None:
     view = openView(*example)
     select(view, 4)
@@ -180,6 +203,20 @@ def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
     assert loaded[0] == "content"
     assert loaded[1].toLocalFile().endswith("big.pdf")
 
+
+def test_big_media_cannot_read_other_local_files(qapp, monkeypatch) -> None:
+    """An HTML of an untrusted package, shown from a file, must not read the
+    user's files (Qt allows it for local pages by default)."""
+    from PyQt6.QtWebEngineCore import QWebEngineSettings
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+    from aas_editor.utils.util import showInWebView
+
+    view = QWebEngineView()
+    monkeypatch.setattr(view, "load", lambda url: None)
+    showInWebView(view, b"x" * 3_000_000, "text/html", "big.html")
+    assert not view.settings().testAttribute(
+        QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls)
 
 def test_temp_file_gets_extension_of_its_type(qapp) -> None:
     from aas_editor.utils.util import writeTempFile

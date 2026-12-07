@@ -56,10 +56,17 @@ def pane(qapp, pack):  # noqa: F811
 
     tree = newPackTreeView()
     tree.add_pack_to_tree(pack)
+    from aas_editor.models.table_standard import history
+
     pane = ItemPane()
     pane.keep = tree
     pane.show()
-    return pane
+    yield pane
+    # A pane left with unapplied JSON asks about it (modal: hangs offscreen) on
+    # an undo of a later test, as long as it hears the shared undo history
+    history.replayed.disconnect(pane._onReplayed)
+    pane.jsonView.revert()
+    pane.close()
 
 
 def indexOf(pane, objects):
@@ -168,3 +175,20 @@ def test_rebuilt_row_stays_shown(pane, pack) -> None:  # noqa: F811
     assert pane.packItem.isValid()
     assert pane.packItem.data(OBJECT_ROLE) is o["phone"]
     assert pane.pathBar.segments
+
+
+@pytest.mark.parametrize("value, url", [
+    ("www.example.com/a.pdf", "http://www.example.com/a.pdf"),
+    ("https://example.com/a.pdf", "https://example.com/a.pdf"),
+    ("http_manual.pdf", None),  # a file name, not a web address
+])
+def test_web_address_of_file_is_loaded(pane, pack, monkeypatch, value, url) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    o = objectsOf(pack)
+    file = model.File("Manual", "application/pdf", value=value)
+    o["submodel"].submodel_element.add(file)
+    loaded = []
+    monkeypatch.setattr(pane.mediaWidget, "load", lambda u: loaded.append(u.toString()))
+    pane.openItem(indexOf(pane, (pack, o["submodel"], file)))
+    assert loaded == ([url] if url else [])

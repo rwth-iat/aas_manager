@@ -208,3 +208,48 @@ def test_undo_that_changes_nothing_tells_the_user(
     tree.undoAct.trigger()
     assert len(warnings) == 1
     assert not history.undoSteps and not history.redoSteps
+
+
+def test_dialog_adds_and_delete_removes_languages(
+        pane, pack, monkeypatch) -> None:  # noqa: F811
+    """"Add description element" hands over a whole set of language strings."""
+    from basyx.aas import model
+
+    from aas_editor.settings.app_settings import (
+        ADD_ITEM_ROLE, DATA_CHANGE_FAILED_ROLE, NAME_ROLE, VALUE_COLUMN)
+
+    phone = objectsOf(pack)["phone"]
+    phone.description = model.MultiLanguageTextType({"en": "Phone"})
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    failed = []  # the error box is modal: it would block offscreen
+    monkeypatch.setattr(view, "itemDataChangeFailed", lambda topLeft, _, roles: (
+        DATA_CHANGE_FAILED_ROLE in roles
+        and failed.append(topLeft.data(DATA_CHANGE_FAILED_ROLE))))
+    rows = (
+        view.model().index(row, VALUE_COLUMN) for row in range(view.model().rowCount())
+    )
+    description = next(i for i in rows if i.data(NAME_ROLE) == "description")
+    added = model.MultiLanguageTextType({"de": "Telefon", "fr": "Téléphone"})
+    assert view._setItemData(description, added, ADD_ITEM_ROLE)
+    assert not failed
+    assert dict(phone.description) == {
+        "en": "Phone", "de": "Telefon", "fr": "Téléphone"}
+    view.undoAct.trigger()
+    assert dict(phone.description) == {"en": "Phone"}
+    view.redoAct.trigger()
+    view.onOneItemDelClear(view.model().index(1, 0, description.siblingAtColumn(0)))
+    assert not failed
+    assert dict(phone.description) == {"en": "Phone", "fr": "Téléphone"}
+
+
+def test_selected_row_takes_its_selected_grandchild(qapp, pack) -> None:  # noqa: F811
+    """Delete of Phone, then its grandparent Contact: Contact goes, with Phone."""
+    from aas_editor_test.test_performance import newPackTreeView
+
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    o = objectsOf(pack)
+    contact = tree.indexOfObjects((pack, o["submodel"]))
+    phone = tree.indexOfObjects((pack, o["submodel"], o["info"], o["phone"]))
+    assert tree.getTopLevelSameLevelIndexes([phone, contact]) == [contact]

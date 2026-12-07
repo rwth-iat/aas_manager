@@ -7,14 +7,6 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-#
-#  This program is made available under the terms of the GNU General Public License as published by
-#  the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-#
-#  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-#  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-#
-#  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
 from pathlib import Path
 from typing import List, Optional
@@ -23,7 +15,7 @@ from PyQt6.QtWebEngineCore import QWebEngineSettings, QWebEngineProfile
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtCore import pyqtSignal, QModelIndex, QPersistentModelIndex, QUrl, \
     QStandardPaths, Qt, QAbstractItemModel, QAbstractProxyModel, QObject
-from PyQt6.QtGui import QAction, QShortcut, QIcon, QResizeEvent
+from PyQt6.QtGui import QAction, QCloseEvent, QShortcut, QIcon, QResizeEvent
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QTabWidget, QHBoxLayout, QFrame, \
     QSplitter, QPushButton, QMessageBox, QToolButton, QFileDialog, QLabel, QLayout, \
     QSizePolicy, QComboBox, QStackedWidget
@@ -376,11 +368,23 @@ class ItemPane(QWidget):
         if answer == QMessageBox.StandardButton.Cancel:
             return False
         if answer == QMessageBox.StandardButton.Apply and not self.jsonView.apply():
+            if quitting:  # the window stays: the text can still be fixed
+                QMessageBox.warning(self, "JSON changes not applied",
+                                    self.jsonView.errorLabel.text())
+                return False
             QMessageBox.warning(self, "JSON changes dropped",
                                 self.jsonView.errorLabel.text())
         if not quitting:
             self.jsonView.revert()
         return True
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """A detached window: its unapplied JSON would go with it."""
+        if not self._resolveUnappliedJson(quitting=True):
+            event.ignore()
+            return
+        self.jsonView.revert()  # applied or dropped: nothing left to ask about
+        super().closeEvent(event)
 
     def _applyJson(self, obj: object) -> None:
         index = QModelIndex(self.packItem)
@@ -495,7 +499,8 @@ class ItemPane(QWidget):
             try:
                 mediaContent: "MediaContent" = self.packItem.data(MEDIA_CONTENT_ROLE)
                 if self.packItem.data(IS_URL_MEDIA_ROLE):
-                    self.mediaWidget.load(QUrl(mediaContent.value))
+                    # fromUserInput: www.… gets its http://
+                    self.mediaWidget.load(QUrl.fromUserInput(mediaContent.value))
                 else:
                     showInWebView(
                         self.mediaWidget,

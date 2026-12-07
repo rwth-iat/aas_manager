@@ -7,7 +7,6 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-import json
 import logging
 import uuid
 import webbrowser
@@ -450,7 +449,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.toolBar.addButton(view.saveAllAct, "Save All")
         self.toolBar.addButton(view.saveAct, "Save")
         self.toolBar.addButton(view.openPackAct, "Open")
-        self.toolBar.addButton(view.newPackActs[0], "New File")
+        self.toolBar.addButton(view.newPackAct, "New File")
         self.toolBar.addSeparator()
         self.toolBar.addButton(view.collapseAllAct, "Collapse All")
         self.toolBar.addButton(view.expandAllAct, "Expand All")
@@ -518,11 +517,12 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                 act.setChecked(act.text() == theme)
 
     def closeEvent(self, a0: QCloseEvent) -> None:
-        panes = [self.itemPane, *ItemPane.openedWindows]
-        for pane in panes:
-            if pane.isRepairing() and not pane.repairView.closeRepair():
-                return a0.ignore()
-            if not pane._resolveUnappliedJson(quitting=True):
+        pane = self.itemPane
+        if pane.isRepairing() and not pane.repairView.closeRepair():
+            return a0.ignore()
+        # Applying JSON changes a file: ask before the save question
+        for itemPane in [pane, *ItemPane.openedWindows]:
+            if not itemPane._resolveUnappliedJson(quitting=True):
                 return a0.ignore()
         # Edits made in a detached tab window set the flag on that window, not on this one,
         # so rebuild it from the packages before deciding whether to ask for saving
@@ -550,8 +550,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             else:
                 return a0.ignore()
         a0.accept()
-        for pane in ItemPane.openedWindows[:]:
-            pane.close()
+        for detached in ItemPane.openedWindows[:]:
+            detached.jsonView.revert()  # answered above: closing must not ask again
+            detached.close()
         self._recoveryLock.unlock()
         self._writerLock.unlock()
         self.writeSettings()
@@ -666,9 +667,11 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         """Open the file in the background."""
         self.mainTreeView.openPack(filePath)
 
-    def filesToOpenOnStart(self) -> set[Path]:
-        # Files still being read on quit belong to the session too
-        return self.packTreeModel.openedFiles() | self.mainTreeView.loadingFiles()
+    def filesToOpenOnStart(self) -> list[str]:
+        # Files still being read on quit belong to the session too. Text, not Path:
+        # Qt would store a pickle, which another Python version may not read.
+        files = self.packTreeModel.openedFiles() | self.mainTreeView.loadingFiles()
+        return sorted(file.as_posix() for file in files)
 
     def applyLastSessionTreeStates(self):
         packTreeViewHeader: HeaderView = self.mainTreeView.header()
@@ -679,10 +682,6 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             packTreeViewHeader.showSectionWithNames(DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, only=True)
             # Room for names of nested items, else indentation hides them
             self.mainTreeView.setColumnWidth(0, 2 * ATTR_COLUMN_WIDTH)
-        with open(AppSettings.PACKTREEVIEW_HEADER_CUSTOM_COLUMN_LISTS_FILE) as json_file:
-            customLists = json.load(json_file)
-            packTreeViewHeader.setCustomLists(customLists)
-        packTreeViewHeader.initMenu()
         tabTreeViewHeaderState = AppSettings.TABTREEVIEW_HEADER_STATE.value()
         if tabTreeViewHeaderState:
             self.itemPane.attrsTreeView.header().restoreState(tabTreeViewHeaderState)

@@ -7,14 +7,6 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-#
-#  This program is made available under the terms of the GNU General Public License as published by
-#  the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-#
-#  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-#  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-#
-#  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
 import functools
 import hashlib
@@ -348,13 +340,6 @@ def _parseAttrDoc(attr: str, doc: str) -> str:
     return ""
 
 
-def richText(text: str):
-    if text:
-        return f"<html><head/><body><p>{text}</p></body></html>"
-    else:
-        return ""
-
-
 def inheritors(klass) -> set:
     """Return all inheritors of the class"""
     subclasses = set()
@@ -499,4 +484,9 @@ def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
     if len(data) < MAX_WEB_CONTENT:
         view.setContent(QByteArray(data), contentType)
     else:
+        from PyQt6.QtWebEngineCore import QWebEngineSettings
+
+        # Content of an untrusted package: as a file it may read other local files
+        view.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
         view.load(QUrl.fromLocalFile(str(writeTempFile(name, data, contentType))))

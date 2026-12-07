@@ -93,6 +93,13 @@ class TestCheck:
         assert problem.line == 3
         assert problem.message.startswith("Invalid JSON")
 
+    @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+    def test_python_only_constant_is_invalid_json(self, constant: str) -> None:
+        source, problems = check(f'{{\n  "idShort": "x",\n  "value": {constant}\n}}')
+        [problem] = problems
+        assert problem.line == 3
+        assert problem.message.startswith("Invalid JSON")
+
     def test_unknown_model_type(self) -> None:
         source, problems = check(dict(PROPERTY, modelType="Proprety"))
         [problem] = problems

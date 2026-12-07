@@ -20,7 +20,7 @@ def window(qapp: object):
     from aas_editor.editorApp import EditorApp
     from aas_editor.settings.app_settings import AppSettings
 
-    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue(set())  # no files of other tests
+    AppSettings.AAS_FILES_TO_OPEN_ON_START.setValue([])  # no files of other tests
     win = EditorApp()
     yield win
     win.close()
@@ -108,6 +108,74 @@ class TestClose:
         assert jsonView.isDirty() and len(asked) == 1
 
 
+    def test_save_is_default_when_quitting_with_changes(self, opened,
+                                                        monkeypatch) -> None:
+        opened.setWindowModified(True)
+        next(iter(opened.packTreeModel.openedPacks())).changed = True
+        asked = self.answering(monkeypatch, {
+            "Window Close": QMessageBox.StandardButton.Cancel})
+        assert not opened.close()
+        assert asked == [("Window Close", QMessageBox.StandardButton.Save)]
+
+    def editDetachedJson(self, opened) -> object:
+        from aas_editor.widgets import ItemPane
+
+        pane = ItemPane.openItemInNewWindow(firstItem(opened))
+        pane.viewTabs.setCurrentWidget(pane.jsonPage)
+        pane.jsonView.editor.setText(
+            pane.jsonView.editor.text().replace("{", "{ ", 1))
+        assert pane.jsonView.isDirty()
+        return pane
+
+    def test_detached_window_asks_about_unapplied_json(self, opened,
+                                                       monkeypatch) -> None:
+        pane = self.editDetachedJson(opened)
+        self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Cancel})
+        assert not pane.close()
+        assert pane.jsonView.isDirty()
+        asked = self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Discard})
+        assert pane.close()
+        assert len(asked) == 1
+
+    def test_quit_asks_once_about_detached_json(self, opened, monkeypatch) -> None:
+        self.editDetachedJson(opened)
+        asked = self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Discard})
+        assert opened.close()
+        assert len(asked) == 1
+
+    def test_failed_apply_on_quit_keeps_window(self, opened, monkeypatch) -> None:
+        jsonView = self.editJson(opened)
+        jsonView.editor.setText(f"{jsonView.editor.text()}}}")
+        self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Apply})
+        warned = []
+        monkeypatch.setattr(QMessageBox, "warning",
+                            lambda *a, **k: warned.append(a[1]))
+        assert not opened.close()
+        assert jsonView.isDirty() and warned == ["JSON changes not applied"]
+
+    def test_cancelled_quit_keeps_detached_windows(self, opened,
+                                                   monkeypatch) -> None:
+        pane = self.editDetachedJson(opened)
+        opened.setWindowModified(True)
+        next(iter(opened.packTreeModel.openedPacks())).changed = True
+        self.answering(monkeypatch, {
+            "Unapplied JSON changes": QMessageBox.StandardButton.Discard,
+            "Window Close": QMessageBox.StandardButton.Cancel})
+        assert not opened.close()
+        assert pane.isVisible()
+
+    def test_detached_windows_close_with_main_window(self, opened) -> None:
+        from aas_editor.widgets import ItemPane
+
+        pane = ItemPane.openItemInNewWindow(firstItem(opened))
+        assert opened.close()
+        assert not pane.isVisible()
+
+
 def test_removed_object_drops_unapplied_json(opened, monkeypatch) -> None:
     from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
 
@@ -120,22 +188,6 @@ def test_removed_object_drops_unapplied_json(opened, monkeypatch) -> None:
     assert source.model().setData(source, NOT_GIVEN, CLEAR_ROW_ROLE)
     assert asked == []  # nothing left to apply it to
     assert not jsonView.isDirty()
-
-    def test_save_is_default_when_quitting_with_changes(self, opened,
-                                                        monkeypatch) -> None:
-        opened.setWindowModified(True)
-        next(iter(opened.packTreeModel.openedPacks())).changed = True
-        asked = self.answering(monkeypatch, {
-            "Window Close": QMessageBox.StandardButton.Cancel})
-        assert not opened.close()
-        assert asked == [("Window Close", QMessageBox.StandardButton.Save)]
-
-    def test_detached_windows_close_with_main_window(self, opened) -> None:
-        from aas_editor.widgets import ItemPane
-
-        pane = ItemPane.openItemInNewWindow(firstItem(opened))
-        assert opened.close()
-        assert not pane.isVisible()
 
 
 class TestItemPaneFollowsReplace:
@@ -172,6 +224,17 @@ def test_orientation_is_restored(qapp) -> None:
         first.close()
 
 
+def test_file_list_is_saved_as_text(opened) -> None:
+    from aas_editor.settings.app_settings import SETTINGS, AppSettings
+
+    opened.writeSettings()
+    SETTINGS.sync()
+    stored = Path(SETTINGS.fileName()).read_text()
+    assert "PyQt_PyObject" not in stored
+    assert [Path(f).name for f in AppSettings.AAS_FILES_TO_OPEN_ON_START.value()] \
+        == ["file.json"]
+
+
 def test_title_names_current_file(opened) -> None:
     opened.mainTreeView.setCurrentIndex(firstItem(opened))
     assert opened.windowTitle().startswith("file.json")
@@ -189,6 +252,65 @@ def test_menus_show_current_theme_and_orientation(window) -> None:
     assert [a.text() for a in window.themeActs if a.isChecked()] == ["light"]
     window.toggleTheme("grey")
     window.setOrientation(Qt.Orientation.Vertical)
+
+
+def test_menu_bar_columns_is_the_header_menu(window) -> None:
+    # A copy taken at startup missed later rebuilds of the menu
+    header = window.mainTreeView.header()
+    assert header.menu in [act.menu() for act in window.menubar.actions()]
+
+
+def test_columns_menu_actions_show_their_columns(window) -> None:
+    header = window.mainTreeView.header()
+
+    def shown() -> list:
+        return [header.text(i) for i in range(header.count())
+                if not header.isSectionHidden(i)]
+
+    actions = {act.text(): act for act in header.menu.actions()}
+    actions["Hide all columns"].trigger()
+    assert len(shown()) == 1
+    actions["Show all columns"].trigger()
+    assert len(shown()) == header.count()
+    byType = actions["Show Columns for Attributes of Type"].menu().actions()[0]
+    byType.trigger()
+    assert 1 < len(shown()) < header.count()
+
+
+def test_opening_items_does_not_pile_up_header_menus(opened, qapp) -> None:
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    from PyQt6.QtGui import QAction
+    from PyQt6.QtWidgets import QMenu
+
+    pane = opened.itemPane
+
+    def headerChildren() -> tuple:
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        header = pane.attrsTreeView.header()
+        return len(header.findChildren(QMenu)), len(header.findChildren(QAction))
+
+    pack = opened.mainTreeView.model().index(0, 0)
+    pane.openItem(firstItem(opened))
+    pane.openItem(pack)
+    before = headerChildren()
+    for _ in range(20):
+        pane.openItem(firstItem(opened))
+        pane.openItem(pack)
+    assert headerChildren() == before
+
+
+def test_toolbar_new_file_uses_default_type(window, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QFileDialog
+    from aas_editor.settings.app_settings import AppSettings
+
+    asked = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *args, **kwargs: (asked.append(args[2]), ("", ""))[1])
+    monkeypatch.setattr(AppSettings.DEFAULT_NEW_FILETYPE, "value", lambda: "xml")
+    [newFile] = [action for label, action in window.toolBar._buttons
+                 if label == "New File"]
+    newFile.trigger()
+    assert asked and asked[0].endswith(".xml")
 
 
 def test_check_without_files_says_so(window, qapp) -> None:

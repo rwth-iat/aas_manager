@@ -185,23 +185,8 @@ class ClassesInfo:
         return unitedinfo
 
     @staticmethod
-    def findInfoOnlyForClass(cls) -> Dict:
-        info = dict()
-        if cls in s.CLASSES_INFO:
-            try:
-                info.update(s.CLASSES_INFO[cls])
-            except KeyError:
-                pass
-        return info
-
-    @staticmethod
     def hiddenAttrs(cls) -> Tuple[str]:
         val = ClassesInfo.findSpecificInfoForClass(cls, HIDDEN_ATTRS)
-        return val if val else tuple()
-
-    @staticmethod
-    def iterAttrs(cls) -> Tuple[str]:
-        val = ClassesInfo.findSpecificInfoForClass(cls, ITERABLE_ATTRS)
         return val if val else tuple()
 
     @staticmethod

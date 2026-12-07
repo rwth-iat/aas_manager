@@ -21,7 +21,7 @@ from pypdf import PdfReader
 from PyQt6.QtWidgets import QDialog, QPushButton, QVBoxLayout, QFileDialog, QLineEdit, QComboBox, \
     QHBoxLayout, QLabel, QMessageBox, QListWidgetItem, QListWidget, QGroupBox, QFormLayout, QWidget, QCheckBox
 from PyQt6.QtCore import pyqtSignal, QThread, QUrl
-from PyQt6.QtGui import QIntValidator, QDesktopServices
+from PyQt6.QtGui import QCloseEvent, QIntValidator, QDesktopServices
 from basyx.aas.adapter.json import AASToJsonEncoder, AASFromJsonDecoder
 
 from basyx.aas.model import Submodel
@@ -74,7 +74,6 @@ def select_pages(docs: List[Document], pages_front: str, pages_end: str) -> List
 
 
 class PdfProcessingThread(QThread):
-    processing_complete = pyqtSignal(str)
     processing_error = pyqtSignal(str)
     show_answer_dialog = pyqtSignal(str)
 
@@ -327,7 +326,6 @@ class HandoverDocumentationToolDialog(QDialog):
             QMessageBox.information(self, "Processing", "A PDF is still being processed. Please wait until it is done.")
             return
         self.current_file = file
-        self.current_filename = os.path.basename(self.current_file)
         self.html_renderer.setHtml("""
             <div style='text-align: center; padding: 50px; font-size: 18px;'>
                 <div style='margin-bottom: 20px;'>Processing PDF...</div>
@@ -394,10 +392,18 @@ class HandoverDocumentationToolDialog(QDialog):
             self.apiKeyLineEdit.setEchoMode(QLineEdit.EchoMode.Password)
             self.apiKeyLineEdit.setToolTip("API Key for LLM service")
 
-    def closeEvent(self, event):
-        if self.processingThread and self.processingThread.isRunning():
-            self.processingThread.quit()
-            self.processingThread.wait()
+    def _dropAnswer(self) -> None:
+        """Closed while extracting: the LLM call can be neither stopped nor waited
+        for (the app would hang); its late answer must open nothing."""
+        if self.processingThread:
+            self.processingThread.blockSignals(True)
+
+    def reject(self) -> None:
+        self._dropAnswer()
+        super().reject()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._dropAnswer()
         super().closeEvent(event)
 
     def _update_document_list_height(self):
