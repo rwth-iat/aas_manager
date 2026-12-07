@@ -57,6 +57,8 @@ build = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["aas_editor_test"]
+# A test hanging this long prints every thread's stack: the rare full-suite hang
+faulthandler_timeout = 300
 
 [tool.setuptools.packages.find]
 include = ["aas_editor", "aas_editor.*"]
