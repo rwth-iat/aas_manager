@@ -10,6 +10,7 @@
 
 import copy
 import functools
+import gc
 import hashlib
 import mimetypes
 import tempfile
@@ -366,6 +367,9 @@ def toggleStylesheet(path: str) -> None:
     app = QApplication.instance()
     if app is None:
         raise RuntimeError("No Qt Application found.")
+    # Qt restyles a list of all widgets: closed windows Python would delete
+    # meanwhile crash it
+    gc.collect()
     if path:
         file = QFile(path)
         file.open(QIODevice.OpenModeFlag.ReadOnly | QIODevice.OpenModeFlag.Text)

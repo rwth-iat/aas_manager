@@ -197,3 +197,33 @@ def test_fields_of_edit_dialogs_use_the_width(qapp) -> None:
 
     assert GroupBox(str).layout().fieldGrowthPolicy() \
         == QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+
+
+def test_theme_change_survives_closed_windows() -> None:
+    """Python deletes a closed window some time later: not while Qt goes through
+    all widgets to restyle them. In its own process, as it used to crash."""
+    from aas_editor_test.test_open_async import runInSubprocess
+
+    result = runInSubprocess(
+        "import gc\n"
+        "from PyQt6.QtWidgets import QLabel, QWidget\n"
+        "from aas_editor.utils.util import toggleStylesheet\n"
+        "gc.disable()  # it runs when this test says so\n"
+        f"theme = {str(THEMES / 'grey.qss')!r}\n"
+        "toggleStylesheet(theme)\n"
+        "class Collecting(QWidget):\n"
+        "    def changeEvent(self, event):\n"
+        "        gc.collect()\n"
+        "windows = [Collecting() for _ in range(20)]\n"
+        "for window in windows:\n"
+        "    window.show()\n"
+        "for _ in range(300):\n"
+        "    closed = QWidget()\n"
+        "    closed.label = QLabel('x', closed)\n"
+        "    closed.itself = closed\n"
+        "    closed.show()\n"
+        "    closed.close()\n"
+        "del closed\n"
+        "toggleStylesheet(theme.replace('grey', 'dark'))\n"
+        "print('OK')\n")
+    assert "OK" in result.stdout, (result.returncode, result.stderr[-2000:])
