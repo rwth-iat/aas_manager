@@ -460,7 +460,8 @@ class JsonView(QWidget):
     def showText(self, text: str) -> None:
         """Show text as unchanged: edits after it make the view dirty."""
         self._shownText = self.baseText = text
-        self.editor.setText(text)
+        if text != self.editor.text():  # else keep the cursor and scroll position
+            self.editor.setText(text)
         self.errorLabel.clear()
         self._updateButtons()
 

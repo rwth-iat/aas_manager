@@ -151,6 +151,14 @@ def test_json_shows_element_added_elsewhere(pane, pack) -> None:  # noqa: F811
     assert "Fax" in [e.id_short for e in elements]
 
 
+def test_apply_keeps_the_cursor(pane, pack) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: d.update(value="+49 000"))
+    view.editor.setCursorPosition(3, 5)
+    assert view.apply()
+    assert view.editor.getCursorPosition() == (3, 5)
+
+
 @pytest.mark.parametrize("answer, value", [("Yes", "+49 000"), ("No", "detail")])
 def test_apply_over_edits_made_elsewhere_asks(pane, pack, monkeypatch,  # noqa: F811
                                               answer, value) -> None:
