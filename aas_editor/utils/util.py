@@ -120,6 +120,8 @@ def removeHiddenAttrs(attrs: List[str], cls) -> List[str]:
 
 
 def simplifyInfo(obj, attrName: str = "") -> str:
+    if isinstance(obj, bytes):  # a big blob: its text would be built at every paint
+        obj = obj[:settings.MAX_SIGNS_TO_SHOW + 1]
     res = str(obj)
     try:
         if isinstance(obj, settings.ATTR_INFOS_TO_SIMPLIFY):

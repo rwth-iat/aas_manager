@@ -422,3 +422,13 @@ def test_copy_of_an_element_does_not_copy_its_file(qapp, monkeypatch) -> None:
     assert copied is not collection and copied.parent is None
     [child] = copied.value
     assert child.parent is copied
+
+
+def test_text_of_a_blob_is_limited_before_it_is_built(qapp) -> None:
+    from aas_editor.settings import MAX_SIGNS_TO_SHOW
+    from aas_editor.utils.util import getLimitStr, simplifyInfo
+
+    data = b"\x89PNG" * 200_000
+    assert len(simplifyInfo(data)) < 10 * MAX_SIGNS_TO_SHOW
+    assert getLimitStr(simplifyInfo(data)) == getLimitStr(str(data))
+    assert simplifyInfo(b"short") == "b'short'"
