@@ -434,7 +434,12 @@ class Package:
         if pack.file.suffix.lower() == ".aasx":
             if pack.file.exists():
                 # Its files, metadata and thumbnail; tolerant: it may be the broken file
-                original = cls(pack.file, failsafe=True)
+                try:
+                    original = cls(pack.file, failsafe=True)
+                except Exception:  # not readable at all: the objects still are
+                    logging.warning(f"Original AASX unreadable, supplementary files "
+                                    f"not recovered: {pack.file}", exc_info=True)
+                    return pack
                 pack.fileStore = original.fileStore
                 pack.coreProperties, pack.thumbnail = (
                     original.coreProperties,
