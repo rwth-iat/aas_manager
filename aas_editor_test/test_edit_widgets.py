@@ -267,3 +267,8 @@ def test_datetime_in_the_hour_local_time_skips(berlin, widgets) -> None:
     )
     edit.widget.dateTimeEdit.stepBy(1)
     assert edit.getObj2add() == value.replace(minute=31)
+
+
+def test_long_text_is_not_cut(widgets) -> None:
+    text = "x" * 40_000  # QLineEdit's own limit is 32767
+    assert widgets.StandardInputWidget(str, objVal=text).getObj2add() == text
