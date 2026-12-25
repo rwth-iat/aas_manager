@@ -791,7 +791,8 @@ class TreeView(BasicTreeView):
     def onMultipleItemsCopy(self, indexes: List[QModelIndex]):
         # Get top level indexes
         top_same_level_indexes = self.getTopLevelSameLevelIndexes(indexes)
-        data2copy = [i.data(COPY_ROLE) for i in top_same_level_indexes if i.data(COPY_ROLE) is not None]
+        copies = [i.data(COPY_ROLE) for i in top_same_level_indexes]
+        data2copy = [obj for obj in copies if obj is not None]
         text2copy = "\n".join([i.data(Qt.ItemDataRole.DisplayRole) for i in indexes if i.isValid()])
         self.treeClipboard.clear()
         if data2copy:  # rows without a value: only their text is copied

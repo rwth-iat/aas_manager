@@ -8,6 +8,7 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
+import copy
 import functools
 import hashlib
 import mimetypes
@@ -291,8 +292,12 @@ def _actualizeParents(aasObj, parent=None):
             for element in namespaceset:
                 _actualizeParents(element, aasObj)
 
-def actualizeAASParents(aasObj):  # TODO change if aas changes
+def copyWithoutParent(aasObj: Any) -> Any:
+    """Copy an object with what is in it; its parent would bring the whole file."""
+    parent = getattr(aasObj, "parent", None)
+    aasObj = copy.deepcopy(aasObj, {} if parent is None else {id(parent): None})
     _actualizeParents(aasObj)
+    return aasObj
 
 def delAASParent(aasObj):  # TODO change if aas changes
     if hasattr(aasObj, "parent"):

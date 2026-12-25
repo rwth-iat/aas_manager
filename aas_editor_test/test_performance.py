@@ -393,3 +393,32 @@ class TestIsIterableCache:
         assert not util_type.isIterable("text")
 
         assert calls.count(Probe) <= 1
+
+
+def test_copy_of_an_element_does_not_copy_its_file(qapp, monkeypatch) -> None:
+    """Its parent leads to all other elements: 1.5 s each in a big submodel."""
+    from basyx.aas import model
+    from PyQt6.QtCore import QModelIndex
+
+    from aas_editor.models import PacksTable, PackTreeViewItem
+    from aas_editor.package import Package
+    from aas_editor.settings.app_settings import (
+        ADD_ITEM_ROLE, COPY_ROLE, DEFAULT_COLUMNS_IN_PACKS_TABLE, OBJECT_ROLE)
+
+    other = model.Property("Other", model.datatypes.String)
+    collection = model.SubmodelElementCollection(
+        "Coll", [model.Property("P", model.datatypes.String)])
+    pack = Package()
+    pack.add(model.Submodel("urn:sm", [other, collection]))
+    table = PacksTable(list(DEFAULT_COLUMNS_IN_PACKS_TABLE),
+                       PackTreeViewItem(None, None))
+    table.setData(QModelIndex(), pack, ADD_ITEM_ROLE)
+    copies = []
+    monkeypatch.setattr(model.Submodel, "__reduce_ex__", lambda *a: copies.append(a),
+                        raising=False)
+    [index] = table.match(QModelIndex(), OBJECT_ROLE, collection, hits=1)
+    copied = index.data(COPY_ROLE)
+    assert not copies
+    assert copied is not collection and copied.parent is None
+    [child] = copied.value
+    assert child.parent is copied

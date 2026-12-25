@@ -8,7 +8,6 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
-import copy
 import logging
 import traceback
 from collections import namedtuple, deque
@@ -31,7 +30,7 @@ from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_C
     LINKED_ITEM_ROLE, COPY_ROLE
 from aas_editor.settings import DICT_TYPES, NOT_GIVEN
 from aas_editor.settings.colors import LINK_BLUE, CHANGED_BLUE, NEW_GREEN
-from aas_editor.utils.util import actualizeAASParents
+from aas_editor.utils.util import copyWithoutParent
 
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.additional.classes import DictItem
@@ -490,17 +489,11 @@ class StandardTable(QAbstractItemModel):
         if role == COPY_ROLE:
             try:
                 if index.column() in (ATTRIBUTE_COLUMN, VALUE_COLUMN):
-                    objToCopy = index.data(OBJECT_ROLE)
-                    objToCopy = copy.deepcopy(objToCopy) #FIXME
-                    actualizeAASParents(objToCopy)  # TODO check if there is a better solution to del aas parents
-                    return objToCopy
+                    return copyWithoutParent(index.data(OBJECT_ROLE))
                 elif index.column() in (TYPE_COLUMN, TYPE_HINT_COLUMN):
                     return index.data(Qt.ItemDataRole.DisplayRole)
                 else:
-                    objToCopy = index.data(Qt.ItemDataRole.EditRole)
-                    objToCopy = copy.deepcopy(objToCopy)
-                    actualizeAASParents(objToCopy)  # TODO check if there is a better solution to del aas parents
-                    return objToCopy
+                    return copyWithoutParent(index.data(Qt.ItemDataRole.EditRole))
             except Exception as e:
                 tb = traceback.format_exc()
                 self.lastErrorMsg = f"Error occurred copying {index.data(NAME_ROLE)}: {e}\n\n{tb}"
