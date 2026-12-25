@@ -392,6 +392,11 @@ class HandoverDocumentationToolDialog(QDialog):
             self.apiKeyLineEdit.setPlaceholderText("Enter API Key here")
             self.apiKeyLineEdit.setEchoMode(QLineEdit.EchoMode.Password)
             self.apiKeyLineEdit.setToolTip("API Key for LLM service")
+        # ChatVertexAI knows no key, only the Google Cloud login
+        self.apiKeyLineEdit.setEnabled(provider != "Google Vertex")
+        if provider == "Google Vertex":
+            self.apiKeyLineEdit.setPlaceholderText(
+                "Not used: run 'gcloud auth application-default login'")
 
     def _dropAnswer(self) -> None:
         """Closed while extracting: the LLM call can be neither stopped nor waited

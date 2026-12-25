@@ -282,6 +282,16 @@ def test_pasted_api_key_is_stripped(handover_dialog, monkeypatch) -> None:
     handover_dialog.cleanup_thread()
 
 
+def test_vertex_takes_no_api_key(handover_dialog) -> None:
+    # ChatVertexAI ignores one: it signs in with the Google Cloud login
+    providers = handover_dialog.providerLineEdit
+    providers.setCurrentText("Google Vertex")
+    assert not handover_dialog.apiKeyLineEdit.isEnabled()
+    assert "gcloud" in handover_dialog.apiKeyLineEdit.placeholderText()
+    providers.setCurrentText("OpenAI")
+    assert handover_dialog.apiKeyLineEdit.isEnabled()
+
+
 class TestCloseWhileProcessing:
     """The LLM call cannot be stopped: closing must not wait for it, and its
     late answer must not open a dialog."""
