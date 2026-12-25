@@ -8,10 +8,9 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import copy
-import json
 
 from PyQt6.QtGui import QGuiApplication
-from basyx.aas.adapter.json import AASFromJsonDecoder
+from basyx.aas.model import Referable
 
 from typing import Optional
 
@@ -26,7 +25,7 @@ from aas_editor.utils.util import actualizeAASParents
 from aas_editor.utils.util_type import getTypeName, isoftype
 from aas_editor.utils.util_classes import PreObject
 from aas_editor import widgets
-from aas_editor.widgets.jsonEditor import JSONEditor
+from aas_editor.widgets.jsonEditor import JSONEditor, aasFromJson
 from aas_editor.widgets.widgetUtil import InputWidgetUtil
 
 def checkIfAccepted(func):
@@ -173,7 +172,10 @@ class EditObjJsonDialog(EditDialog):
 
     @checkIfAccepted
     def getObj2add(self):
-        obj = json.loads(self.inputWidget.text(), cls=AASFromJsonDecoder)
+        obj = aasFromJson(self.inputWidget.text())
+        for item in obj if isinstance(obj, list) else [obj]:
+            if not isinstance(item, Referable):
+                raise ValueError("Not a valid AAS object: 'modelType' is missing")
         return obj
 
 

@@ -7,9 +7,25 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import json
+
 from PyQt6.Qsci import QsciLexer, QsciLexerJSON, QsciLexerXML, QsciScintilla
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QWidget
+from basyx.aas.adapter.json import StrictAASFromJsonDecoder
+
+
+def aasFromJson(text: str) -> object:
+    """Strict: the tolerant decoder leaves out the children it cannot read.
+
+    :raise ValueError with a message for the user"""
+    try:
+        return json.loads(text, cls=StrictAASFromJsonDecoder)
+    except json.JSONDecodeError:
+        raise
+    except (KeyError, TypeError, ValueError) as e:  # missing or wrong fields
+        reason = str(e.args[0]).split(" >>> ")[0]  # after it comes the whole object
+        raise ValueError(f"Not a valid AAS object: {reason}") from e
 
 
 class JSONEditor(QsciScintilla):

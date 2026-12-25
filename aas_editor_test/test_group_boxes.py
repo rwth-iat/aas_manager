@@ -2,6 +2,8 @@
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import sys
 
+import pytest
+
 
 def test_resize_after_dialog_closed_raises_nothing(qapp, monkeypatch) -> None:
     from PyQt6.QtCore import QSize
@@ -22,3 +24,37 @@ def test_resize_after_dialog_closed_raises_nothing(qapp, monkeypatch) -> None:
     for _ in range(5):
         qapp.processEvents()
     assert errors == []
+
+
+class TestJsonDialog:
+    COLLECTION = """{"modelType": "SubmodelElementCollection", "idShort": "c",
+        "value": [
+            {"modelType": "Property", "idShort": "a", "valueType": "xs:int"},
+            {"modelType": "%s", "idShort": "b", "valueType": "%s"}]}"""
+
+    def accepted(self, text: str) -> object:
+        from aas_editor.dialogs import EditObjJsonDialog
+
+        dialog = EditObjJsonDialog(None, objVal=text)
+        dialog.accept()
+        return dialog.getObj2add()
+
+    def test_valid_object(self, qapp) -> None:
+        obj = self.accepted(self.COLLECTION % ("Property", "xs:int"))
+        assert {child.id_short for child in obj.value} == {"a", "b"}
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            COLLECTION % ("Propertyx", "xs:int"),  # the child was left out silently
+            COLLECTION % ("Property", "xs:foo"),
+            "{}",
+            '{"idShort": "a"}',
+            "5",
+            "{",
+        ],
+    )
+    def test_wrong_json_is_refused(self, qapp, text) -> None:
+        with pytest.raises(ValueError) as error:
+            self.accepted(text)
+        assert len(str(error.value)) < 200
