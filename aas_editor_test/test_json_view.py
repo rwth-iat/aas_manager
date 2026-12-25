@@ -585,16 +585,6 @@ def test_error_shows_markup_in_values_as_text(qapp) -> None:
     assert view.errorLabel.textFormat() == Qt.TextFormat.PlainText
 
 
-def test_line_numbers_of_long_text_fit(qapp) -> None:
-    from aas_editor.widgets.json_view import JsonView
-
-    view = JsonView()
-    view.showText("short")
-    width = view.editor.marginWidth(0)
-    view.showText("\n" * 100_000)  # 6 digits instead of 4
-    assert view.editor.marginWidth(0) > width * 1.3
-
-
 def test_go_to_field_path(qapp) -> None:
     from aas_editor.widgets.json_view import JsonView
 
@@ -616,3 +606,21 @@ def test_item_pane_shows_json_at_field(pane, pack) -> None:  # noqa: F811
     editor = pane.jsonView.editor
     position = editor.SendScintilla(editor.SCI_GETCURRENTPOS)
     assert editor.text().encode()[position:].startswith(b'"value"')
+
+
+def test_apply_refuses_child_that_cannot_be_read(qapp) -> None:
+    """The tolerant decoder would leave the child out."""
+    from basyx.aas import model
+
+    from aas_editor.widgets.json_view import JsonView
+
+    view = JsonView()
+    view.showObject(model.SubmodelElementCollection(
+        "c", [model.Property("a", model.datatypes.Int)]))
+    applied = []
+    view.applyRequested.connect(applied.append)
+    view.editor.setText(view.editor.text().replace("xs:int", "xs:foo"))
+    assert not view.apply()
+    assert applied == []
+    assert "xs:foo" in view.errorLabel.text()
+    assert len(view.errorLabel.text()) < 200

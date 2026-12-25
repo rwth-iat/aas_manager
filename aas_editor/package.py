@@ -29,15 +29,29 @@ from pyecma376_2.package_model import normalize_part_name
 
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter, \
     RELATIONSHIP_TYPE_AAS_SUPL
-from basyx.aas.adapter.json import write_aas_json_file, read_aas_json_file_into
+from basyx.aas.adapter.json import AASToJsonEncoder, write_aas_json_file, \
+    read_aas_json_file_into
 from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into
 from basyx.aas.util import traversal
 from basyx.aas.model import AssetAdministrationShell, Submodel, ConceptDescription, \
-    Identifiable, SetIdentifiableStore, Key, ModelReference, File
+    Identifiable, SetIdentifiableStore, Key, ModelReference, File, ValueReferencePair
 
 from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
 from aas_editor.settings.app_settings import AppSettings
 from aas_editor.utils.recovery import delete_recovery_file
+
+_basyxPairToJson = AASToJsonEncoder._value_reference_pair_to_json.__func__
+
+
+def _pairToJson(cls: type, pair: ValueReferencePair) -> dict:
+    """basyx writes "valueId": null for a pair without one and cannot read it back."""
+    data = _basyxPairToJson(cls, pair)
+    if data["valueId"] is None:
+        del data["valueId"]
+    return data
+
+
+AASToJsonEncoder._value_reference_pair_to_json = classmethod(_pairToJson)
 
 
 @dataclass

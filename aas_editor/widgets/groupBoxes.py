@@ -161,23 +161,14 @@ class ObjGroupBox(GroupBox):
         return title
 
     def getPreObj(self):
-        kwargs = {}
+        # Optional but without a default in the constructor: not created is None
+        kwargs = {param: None for param in self.reqParamsDict
+                  if param not in self.defaultParams}
         for param, widget in self.paramWidgets.items():
             kwargs[param] = widget.getPreObj()
         for param, value in self.paramsToHide.items():
             value = delAASParent(value)
             kwargs[param] = value
-        try:
-            return PreObject(self.objTypeHint, (), kwargs)
-        except TypeError:
-            positional_arg_defaults = ClassesInfo.positionalArgDefaults(self.objTypeHint)
-            for arg in positional_arg_defaults:
-                kwargs[arg] = positional_arg_defaults[arg]
-            for arg in ClassesInfo.defaultParamsToHide(object):
-                try:
-                    kwargs.pop(arg)
-                except KeyError:
-                    continue
         return PreObject(self.objTypeHint, (), kwargs)
 
     def getObj2add(self):
@@ -273,7 +264,7 @@ class IterableGroupBox(GroupBox):
         self.kwargs = kwargs.copy() if kwargs else {}
         plusButton = QPushButton(f"Add Item", self,
                                  toolTip="Add item",
-                                 clicked=self._addInputWidget)
+                                 clicked=lambda: self._addInputWidget())
         self.layout().addRow(plusButton)
         self.inputWidgets = []
         self.setVal(self.objVal)
@@ -309,11 +300,11 @@ class IterableGroupBox(GroupBox):
         widget.setFlat(True)
         widget.toggled.connect(lambda: self.delInputWidget(widget))
         self.inputWidgets.append(widget)
-        self.layout().insertRow(self.layout().count()-1, widget)
+        self.layout().insertRow(self.layout().rowCount() - 1, widget)
         self.adjustSize()
 
     def delInputWidget(self, widget: QWidget):
-        self.layout().removeWidget(widget)
+        self.layout().takeRow(widget)  # removeWidget would leave an empty row
         widget.close()
         self.inputWidgets.remove(widget)
         for i, widget in enumerate(self.inputWidgets):
@@ -328,6 +319,11 @@ class IterableGroupBox(GroupBox):
         for widget in self.inputWidgets:
             listObj.append(widget.getPreObj())
         typ = typeHintToType(self.objTypeHint)
+        if typ is dict:  # it would keep only the last value of a key
+            keys = [item.init().key for item in listObj]
+            for key in keys:
+                if keys.count(key) > 1:
+                    raise ValueError(f"Key is given more than once: '{key}'")
         return PreObject(typ, (listObj,), {})
 
     def getObj2add(self):
@@ -412,7 +408,7 @@ class TypeOptionObjGroupBox(GroupBox):
         for typ in self.objTypes:
             self.typeComboBox.addItem(getTypeName(typ), typ)
             self.typeComboBox.model().sort(0, Qt.SortOrder.AscendingOrder)
-        if self.objVal:
+        if self.objVal is not None:  # 0, False and "" are values too
             objValType = self.objVal.objType if isoftype(self.objVal, PreObject) else type(self.objVal)
             self.typeComboBox.setCurrentIndex(self.typeComboBox.findData(objValType))
         elif defType is not None and defType in self.objTypes:
@@ -438,6 +434,7 @@ class TypeOptionObjGroupBox(GroupBox):
         if isinstance(self.widget, (ObjGroupBox, IterableGroupBox)) and not self.widget.inputWidgets:
             self.widget.hide()
         self.adjustSize()
+        updateOkButton(self)
 
     def getPreObj(self):
         return self.widget.getPreObj()

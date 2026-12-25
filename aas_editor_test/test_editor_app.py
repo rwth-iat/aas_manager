@@ -1,3 +1,4 @@
+import gc
 import shutil
 import time
 from pathlib import Path
@@ -13,6 +14,13 @@ def waitLoaded(qapp, win) -> None:
     while win.mainTreeView.loadingFiles() and time.monotonic() < end:
         qapp.processEvents()
         time.sleep(0.005)
+
+
+@pytest.fixture(autouse=True)
+def noOldWindows() -> None:
+    """Closed windows are garbage in cycles. Collected while Qt lays out their
+    trees (a new style sheet does that to all widgets) they crash the process."""
+    gc.collect()
 
 
 @pytest.fixture

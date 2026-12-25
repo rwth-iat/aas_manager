@@ -41,7 +41,7 @@ class InputWidgetUtil:
         optional = True if isOptional(objTypeHint) else False
         objTypeHint = cls.handleTypeHint(objTypeHint, parent)
 
-        if objVal and not isValOk4Typehint(objVal, objTypeHint):
+        if objVal is not None and not isValOk4Typehint(objVal, objTypeHint):
             logging.debug(
                 "Given object type does not match to real object type: "
                 f"{objTypeHint} {objVal}"

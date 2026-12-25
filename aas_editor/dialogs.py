@@ -7,10 +7,9 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-import json
 
 from PyQt6.QtGui import QGuiApplication
-from basyx.aas.adapter.json import AASFromJsonDecoder
+from basyx.aas.model import Referable, SubmodelElementList
 
 from typing import Optional
 
@@ -25,7 +24,7 @@ from aas_editor.utils.util import copyWithoutParent
 from aas_editor.utils.util_type import getTypeName, isoftype
 from aas_editor.utils.util_classes import PreObject
 from aas_editor import widgets
-from aas_editor.widgets.jsonEditor import JSONEditor
+from aas_editor.widgets.jsonEditor import JSONEditor, aasFromJson
 from aas_editor.widgets.widgetUtil import InputWidgetUtil
 
 def checkIfAccepted(func):
@@ -127,6 +126,9 @@ class EditObjDialog(EditDialog):
 
         if not isoftype(objVal, PreObject):
             objVal = copyWithoutParent(objVal)
+        if isinstance(objVal, Referable) and (objVal.id_short or "").startswith(
+                SubmodelElementList.GENERATED_ID_SHORT_PREFIX):
+            objVal.id_short = None  # basyx names list items itself, anew when added
 
         kwargs = {
             **kwargs,
@@ -171,7 +173,10 @@ class EditObjJsonDialog(EditDialog):
 
     @checkIfAccepted
     def getObj2add(self):
-        obj = json.loads(self.inputWidget.text(), cls=AASFromJsonDecoder)
+        obj = aasFromJson(self.inputWidget.text())
+        for item in obj if isinstance(obj, list) else [obj]:
+            if not isinstance(item, Referable):
+                raise ValueError("Not a valid AAS object: 'modelType' is missing")
         return obj
 
 

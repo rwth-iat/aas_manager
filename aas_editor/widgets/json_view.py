@@ -14,7 +14,7 @@ import re
 import sys
 from typing import Callable, List, Optional
 
-from basyx.aas.adapter.json import AASFromJsonDecoder, AASToJsonEncoder
+from basyx.aas.adapter.json import AASToJsonEncoder
 from PyQt6.Qsci import QsciLexer, QsciScintilla
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QKeyEvent, QKeySequence, QShortcut
@@ -28,7 +28,7 @@ from aas_editor.utils.json_check import Completion, Fix, Located, Problem, check
 from aas_editor.utils.util import plainTip
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets.editWidgets import LineEdit
-from aas_editor.widgets.jsonEditor import JSONEditor
+from aas_editor.widgets.jsonEditor import JSONEditor, aasFromJson
 
 LIVE_CHECK_LIMIT = 1_000_000  # characters; larger objects take seconds to check
 # Control+Space; on macOS Qt's "Ctrl" is Cmd, and Cmd+Space opens Spotlight
@@ -466,8 +466,6 @@ class JsonView(QWidget):
         self._shownText = self.baseText = text
         if text != self.editor.text():  # else keep the cursor and scroll position
             self.editor.setText(text)
-            digits = max(4, len(str(self.editor.lines())))
-            self.editor.setMarginWidth(0, "0" * digits)
         self.errorLabel.clear()
         self._updateButtons()
 
@@ -498,13 +496,10 @@ class JsonView(QWidget):
         """:raise ValueError with a message for the user"""
         text = self.editor.text()
         try:
-            obj = json.loads(text, cls=AASFromJsonDecoder)
+            obj = aasFromJson(text)
         except json.JSONDecodeError as e:
             self.editor.setCursorPosition(e.lineno - 1, e.colno - 1)
             raise ValueError(f"Invalid JSON, line {e.lineno}: {e.msg}") from e
-        except (KeyError, TypeError, ValueError, RecursionError,
-                NotImplementedError) as e:  # basyx: missing or wrong fields, year 10000
-            raise ValueError(f"Not a valid AAS object: {e}") from e
         if type(obj) is not type(self.obj):
             raise ValueError(f"The object must stay a {getTypeName(type(self.obj))}, "
                              f"not '{getTypeName(type(obj))}'")

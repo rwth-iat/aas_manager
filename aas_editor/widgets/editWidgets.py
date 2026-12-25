@@ -18,15 +18,15 @@ from typing import Optional, Type, TypeVar
 import dateutil
 import pytz
 from PyQt6 import QtGui
-from PyQt6.QtCore import pyqtSignal, Qt, QTimer
+from PyQt6.QtCore import pyqtSignal, QDate, QDateTime, QTime, QTimeZone, Qt, QTimer
 from PyQt6.QtCore import QRegularExpression
 from PyQt6.QtGui import QMouseEvent, QRegularExpressionValidator
 from PyQt6.QtWidgets import QLineEdit, QComboBox, QWidget, QCompleter, QHBoxLayout, QPlainTextEdit, QPushButton, \
     QFileDialog, QVBoxLayout, QDateEdit, QDateTimeEdit, QCheckBox
-from basyx.aas.model.datatypes import Date
+from basyx.aas.model.datatypes import Date, from_xsd
 
 from aas_editor.additional.classes import DictItem
-from aas_editor.utils.util import inheritors
+from aas_editor.utils.util import inheritors, plainTip
 from aas_editor.utils.util_classes import PreObject
 from aas_editor.utils.json_check import FieldRule
 from aas_editor.utils.util_type import isoftype, issubtype, getTypeName, getArgs
@@ -39,21 +39,14 @@ def intValidator() -> QRegularExpressionValidator:
 
 
 class LineEdit(QLineEdit):
-    clicked = pyqtSignal()
-
     def __init__(self, parent=None, **kwargs):
         super(LineEdit, self).__init__(parent, **kwargs)
+        self.setMaxLength(2**31 - 1)  # by default Qt cuts text at 32767
         self.setToolTip(self.text())
         self.textChanged.connect(self.onTextChanged)
 
     def onTextChanged(self, text):
-        self.setToolTip(text)
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit()
-        else:
-            super(LineEdit, self).mouseReleaseEvent(event)
+        self.setToolTip(plainTip(text))
 
 
 class ComboBox(QComboBox):
@@ -143,10 +136,13 @@ class DictItemEdit(QWidget):
 
 
 class BytesEdit(QWidget):
+    MAX_SHOWN = 100_000  # bytes; Qt needs seconds to lay out more as one line
+
     def __init__(self, parent=None):
         super(BytesEdit, self).__init__(parent)
         self._initLayout()
 
+        self.data: Optional[bytes] = None  # only when too big to show
         self.plainTextEdit = QPlainTextEdit("b''", self)
         plusButton = QPushButton(f"Choose file", self,
                                  toolTip="Choose file",
@@ -156,17 +152,26 @@ class BytesEdit(QWidget):
         self.layout().addWidget(plusButton)
 
     def chooseFile(self):
-        file, _ = QFileDialog.getOpenFileName(self, "Open AAS file")
+        file, _ = QFileDialog.getOpenFileName(self, "Choose file")
         if file:
             with open(file, "rb") as f:
-                self.plainTextEdit.setPlainText(str(f.read()))
+                self.setBytes(f.read())
 
     def _initLayout(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
+    def setBytes(self, data: bytes) -> None:
+        tooBig = len(data) > self.MAX_SHOWN
+        self.data = data if tooBig else None
+        self.plainTextEdit.setReadOnly(tooBig)
+        self.plainTextEdit.setPlainText(
+            f"{len(data)} bytes, too many to show" if tooBig else str(data))
+
     def getPreObj(self):
+        if self.data is not None:
+            return PreObject.useExistingObject(self.data)
         text = self.plainTextEdit.toPlainText()
         if not text:
             return PreObject(type(None), (), {})
@@ -289,28 +294,43 @@ class DurationEdit(QWidget):
         return self.getPreObj().init()
 
 
+# All that Qt's editors can show; by default they start in 1752
+DATE_RANGE = (QDate(100, 1, 1), QDate(9999, 12, 31))
+
+
 class DateEdit(QDateEdit):
     def __init__(self, parent=None):
         super(DateEdit, self).__init__(parent)
+        # As set and as shown: an unedited value is returned as it was
+        self.original: Optional[datetime.date] = None
+        self.shown: Optional[datetime.date] = None
         self.initQDateEdit()
 
     def initQDateEdit(self):
         self.setKeyboardTracking(False)
         self.setDisplayFormat("dd.MM.yyyy")
+        self.setDateRange(*DATE_RANGE)
 
     def date(self) -> Date:
         date = super().date().toPyDate()
-        dateDate = Date(year=date.year, month=date.month, day=date.day)
-        return dateDate
+        if date == self.shown:
+            date = self.original
+        return Date(date.year, date.month, date.day,
+                    getattr(self.original, "tzinfo", None))
 
     def setDate(self, val: datetime.date):
         assert isinstance(val, datetime.date), "val must be instance of type datetime.date"
         super().setDate(val)
+        self.original = val
+        self.shown = super().date().toPyDate()
 
 
 class DateTimeEdit(WidgetWithTZinfo):
     def __init__(self, parent=None):
         super(DateTimeEdit, self).__init__(parent)
+        # As set and as shown (no microseconds): unedited, it is returned as it was
+        self.original: Optional[datetime.datetime] = None
+        self.shown: Optional[datetime.datetime] = None
         self.initQDateTimeEdit()
         self.initTZinfoEdit()
 
@@ -318,21 +338,32 @@ class DateTimeEdit(WidgetWithTZinfo):
         self.dateTimeEdit = QDateTimeEdit(self)
         self.dateTimeEdit.setKeyboardTracking(False)
         self.dateTimeEdit.setDisplayFormat("dd.MM.yyyy hh:mm:ss.zzz")
+        # Wall clock only: local time has no 02:30 on the day summer time starts
+        self.dateTimeEdit.setTimeZone(QTimeZone.utc())
+        self.dateTimeEdit.setDateRange(*DATE_RANGE)
         self.layout().addWidget(self.dateTimeEdit)
 
     def dateTime(self) -> datetime.datetime:
         dateTime = self.dateTimeEdit.dateTime().toPyDateTime()
+        if dateTime == self.shown:
+            dateTime = self.original
         return withZone(dateTime, self.tzinfoEdit.getObj2add())
 
     def setDateTime(self, val: datetime.datetime):
         assert isinstance(val, datetime.datetime), "val must be instance of type datetime.datetime"
-        self.dateTimeEdit.setDateTime(val.replace(tzinfo=None))  # wall clock as given
+        self.original = val.replace(tzinfo=None)  # wall clock as given
+        self.dateTimeEdit.setDateTime(
+            QDateTime(QDate(val.date()), QTime(val.time()), QTimeZone.utc()))
+        self.shown = self.dateTimeEdit.dateTime().toPyDateTime()
         self.tzinfoEdit.setVal(val.tzinfo)
 
 
 class TimeEdit(WidgetWithTZinfo):
     def __init__(self, parent=None):
         super(TimeEdit, self).__init__(parent)
+        # As set and as shown (no microseconds): unedited, it is returned as it was
+        self.original: Optional[datetime.time] = None
+        self.shown: Optional[datetime.time] = None
         self.initQTimeEdit()
         self.initTZinfoEdit()
 
@@ -344,6 +375,8 @@ class TimeEdit(WidgetWithTZinfo):
 
     def time(self) -> datetime.time:
         time = self.timeEdit.time().toPyTime()
+        if time == self.shown:
+            time = self.original
         tzinfo = self.tzinfoEdit.getObj2add()
         if hasattr(tzinfo, "localize"):  # pytz: offset of today, not of the year 1900
             tzinfo = tzinfo.localize(
@@ -353,7 +386,9 @@ class TimeEdit(WidgetWithTZinfo):
 
     def setTime(self, val: datetime.time):
         assert isinstance(val, datetime.time), "val must be instance of type datetime.time"
-        self.timeEdit.setTime(val.replace(tzinfo=None))
+        self.original = val.replace(tzinfo=None)
+        self.timeEdit.setTime(self.original)
+        self.shown = self.timeEdit.time().toPyTime()
         self.tzinfoEdit.setVal(val.tzinfo)
 
 
@@ -452,7 +487,11 @@ class StandardInputWidget(QWidget):
     def getPreObj(self):
         if issubtype(self.objType, bool):
             return PreObject(self.objType, (self.widget.isChecked(),), {})
-        elif issubtype(self.objType, (str, int, float, decimal.Decimal)):
+        elif issubtype(self.objType, decimal.Decimal):
+            # Decimal's own error does not name the text
+            return PreObject.useExistingObject(
+                from_xsd(self.widget.text(), decimal.Decimal))
+        elif issubtype(self.objType, (str, int, float)):
             return PreObject(self.objType, (self.widget.text(),), {})
         elif issubtype(self.objType, Enum):
             return PreObject(self.objType, (self.widget.currentData(),), {})
@@ -532,7 +571,7 @@ class SpecialInputWidget(StandardInputWidget):
         elif issubtype(self.objType, (dateutil.relativedelta.relativedelta, bytes, bytearray)):
             obj = self.widget.getObj2add()
             if obj is not None and issubtype(self.objType, bytearray):
-                obj = bytearray(obj)
+                obj = self.objType(obj)  # Base64Binary or HexBinary
         else:
             raise TypeError(f"Unsupported type: {self.objType}")
         return obj
@@ -558,6 +597,6 @@ class SpecialInputWidget(StandardInputWidget):
             elif issubtype(self.objType, dateutil.relativedelta.relativedelta) \
                     and isoftype(val, dateutil.relativedelta.relativedelta):
                 self.widget.setDuration(val)
-            elif issubtype(self.objType, bytes) and isoftype(val, bytes):
-                # text = val.decode("utf-8")
-                self.widget.setPlainText(str(val))
+            elif issubtype(self.objType, (bytes, bytearray)) \
+                    and isoftype(val, (bytes, bytearray)):
+                self.widget.setBytes(bytes(val))

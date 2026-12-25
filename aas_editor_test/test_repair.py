@@ -537,3 +537,16 @@ def test_many_problems_are_located_fast(qapp) -> None:
     assert len(found) == 4000
     assert text[found[-1].start:found[-1].end] == lines[-1]
     assert "submodel '1bad3999' › idShort" in found[-1].message
+
+
+def test_line_numbers_of_long_files_are_not_cut(qapp) -> None:
+    from PyQt6.Qsci import QsciScintilla
+
+    from aas_editor.widgets.jsonEditor import JSONEditor
+
+    editor = JSONEditor()
+    editor.setText("\n" * 123_456)
+    needed = editor.SendScintilla(
+        QsciScintilla.SCI_TEXTWIDTH, QsciScintilla.STYLE_LINENUMBER, b"123456"
+    )
+    assert editor.marginWidth(0) >= needed
