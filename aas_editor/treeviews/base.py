@@ -825,7 +825,7 @@ class TreeView(BasicTreeView):
         if self.treeClipboard.isEmpty() or not index.isValid():
             return False
 
-        targetTypeHint = index.data(TYPE_HINT_ROLE)
+        targetTypeHint = self._pasteTypeHint(index)
         try:
             if fitsType(self.treeClipboard.objForPasteCheck, targetTypeHint):
                 return True
@@ -838,6 +838,12 @@ class TreeView(BasicTreeView):
         except (AttributeError, TypeError) as e:
             logging.exception(e)
         return False
+
+    @staticmethod
+    def _pasteTypeHint(index: QModelIndex) -> Any:
+        """Without an annotation (parts of a duration) the type of the value:
+        no type hint would let anything in."""
+        return index.data(TYPE_HINT_ROLE) or type(index.data(OBJECT_ROLE))
 
     def _textFits(self, typeHint: Any) -> bool:
         """The text of a copied object may go where the object may not."""
@@ -866,7 +872,7 @@ class TreeView(BasicTreeView):
             return
         targetParentObj = index.parent().data(OBJECT_ROLE)
         targetObj = index.data(OBJECT_ROLE)
-        targetTypeHint = index.data(TYPE_HINT_ROLE)
+        targetTypeHint = self._pasteTypeHint(index)
 
         objs2paste = self.treeClipboard.objects[-1]
         pasteWithDialog = False

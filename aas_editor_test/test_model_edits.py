@@ -827,3 +827,25 @@ def test_version_is_kept_while_there_is_a_revision(qapp) -> None:
     replaceAttr(info, "revision", None)
     replaceAttr(info, "version", None)
     assert info.version is None
+
+
+def test_text_is_not_pasted_as_part_of_a_duration(packModel, submodel) -> None:
+    """Its fields have no annotation: a text there made every save fail."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+    from aas_editor.treeviews.base import TreeView
+
+    duration = model.datatypes.Duration(days=1)
+    prop = model.Property("dur", model.datatypes.Duration, duration)
+    submodel.submodel_element.add(prop)
+    detail = DetailedInfoTable(find(packModel, prop))
+    view = TreeView()
+    view.setModel(detail)
+    value = attr(detail, "value")
+    [years] = [index for row in range(detail.rowCount(value))
+               if (index := detail.index(row, 0, value)).data() == "years"]
+    view.setCurrentIndex(years.siblingAtColumn(VALUE_COLUMN))
+    view.treeClipboard.append("text")
+    assert not view.isPasteOk(view.currentIndex())
+    view.onPaste()
+    assert prop.value.years == 0
