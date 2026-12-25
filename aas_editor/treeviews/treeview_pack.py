@@ -384,16 +384,7 @@ class PackTreeView(TreeView):
         if package.file.suffix.lower() != ".aasx":
             files = {}  # JSON and XML cannot hold them
         with history.group():
-            if files:
-                group = next(index for row in range(self.model().rowCount(packIndex))
-                             if (index := self.model().index(row, 0, packIndex))
-                             .data(NAME_ROLE) == FILESTORE)
-                for name, stored in files.items():
-                    self.model().setData(group, stored, ADD_ITEM_ROLE)
-                    # Added under its (maybe renamed) name in the package
-                    for element in traversal.walk_submodel(submodel):
-                        if isinstance(element, File) and element.value == name:
-                            element.value = stored.name
+            self._addFilesOf(submodel, files, package)
             self.setCurrentIndex(submodels)  # the view went to the added files
             self.treeClipboard.clear()
             self.treeClipboard.append(submodel)
@@ -401,6 +392,21 @@ class PackTreeView(TreeView):
         if files and package.numOfSubmodels == count:
             history.rollback()
             package.changed = changed
+
+    def _addFilesOf(self, submodel: Submodel, files: dict[str, StoredFile],
+                    package: Package) -> None:
+        """Add the files (by their name in the File elements) to the package; the
+        elements get the names the files have there."""
+        model = self.sourceModel()  # the search filter may hide the files group
+        [packIndex] = model.match(QModelIndex(), OBJECT_ROLE, package, hits=1)
+        group = next(index for row in range(model.rowCount(packIndex))
+                     if (index := model.index(row, 0, packIndex)).data(NAME_ROLE)
+                     == FILESTORE)
+        for stored in files.values():
+            model.setData(group, stored, ADD_ITEM_ROLE)
+        for element in traversal.walk_submodel(submodel):
+            if isinstance(element, File) and element.value in files:
+                element.value = files[element.value].name
 
     def onEditCreate(self, objVal=None, index=QModelIndex()) -> bool:
         """
@@ -1255,12 +1261,7 @@ class PackTreeView(TreeView):
                         f"/aasx/files/{name}", pdf, "application/pdf"), read)
             changed = package.changed
             with history.group():
-                for name, stored in pdfs.items():
-                    # Added under its (maybe renamed) name in the package
-                    self.model().setData(groups[FILESTORE], stored, ADD_ITEM_ROLE)
-                    for element in traversal.walk_submodel(handover_submodel):
-                        if isinstance(element, File) and element.value == name:
-                            element.value = stored.name
+                self._addFilesOf(handover_submodel, pdfs, package)
                 self.setFocus()
                 self.setCurrentIndex(groups[SUBMODELS])
                 self.treeClipboard.clear()

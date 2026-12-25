@@ -165,6 +165,57 @@ class TestTemplateWithFiles:
         assert not list(pack.submodels) and list(pack.fileStore) == ["/logo.png"]
         assert not pack.changed
 
+    def test_added_twice_undo_keeps_the_files_of_the_first(
+            self, view, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QDialog
+
+        from aas_editor.models.table_standard import history
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda dialog: dialog.accept()
+                            or QDialog.DialogCode.Accepted)
+        submodels = view.currentIndex()
+        view.onTemplateFileChosen(Path("t.aasx"))
+        files = list(pack.fileStore)
+        view.setCurrentIndex(submodels)
+        view.onTemplateFileChosen(Path("t.aasx"))
+        assert pack.numOfSubmodels == 2
+        assert history.undo()
+        assert list(pack.fileStore) == files and not pack.missingSupplementaryFiles()
+
+    def test_files_are_added_while_the_filter_hides_them(
+            self, view, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QDialog
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda dialog: dialog.accept()
+                            or QDialog.DialogCode.Accepted)
+        view.model().search("submodels", [0], filter=True)
+        view.onTemplateFileChosen(Path("t.aasx"))
+        assert pack.numOfSubmodels == 1 and not pack.missingSupplementaryFiles()
+
+    def test_renamed_file_is_not_taken_for_another(self, view, monkeypatch) -> None:
+        import io
+
+        from PyQt6.QtWidgets import QDialog
+        from basyx.aas.model import File
+
+        from aas_editor.package import StoredFile
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda dialog: dialog.accept()
+                            or QDialog.DialogCode.Accepted)
+        names = ["/logo.png", "/logo_0001.png"]  # the first becomes the second
+        store = type(pack.fileStore)()
+        for name in names:
+            store.add_file(name, io.BytesIO(name.encode()), "image/png")
+        submodel = Submodel("urn:sm2", [
+            File(f"F{i}", "image/png", name) for i, name in enumerate(names)])
+        view.pasteSubmodel(submodel, {name: StoredFile(name, store) for name in names})
+        [submodel] = pack.submodels
+        assert [StoredFile(e.value, pack.fileStore).value.decode()
+                for e in submodel.submodel_element] == names
+
 
 def test_template_label_names_version() -> None:
     from aas_editor.treeviews.treeview_pack import templateMenuPath
