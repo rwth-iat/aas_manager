@@ -479,8 +479,24 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
 MAX_WEB_CONTENT = 2_000_000  # QWebEngineView.setContent shows nothing above ~2 MB
 
 
+@functools.cache
+def _offline() -> "QWebEngineUrlRequestInterceptor":
+    """Blocks what a shown file asks from the web with its scripts and images."""
+    from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInfo, \
+        QWebEngineUrlRequestInterceptor
+
+    class Offline(QWebEngineUrlRequestInterceptor):
+        def interceptRequest(self, info: QWebEngineUrlRequestInfo) -> None:
+            if info.requestUrl().scheme() in ("http", "https", "ws", "wss"):
+                info.block(True)
+
+    return Offline()
+
+
 def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
                   name: str) -> None:
+    """Show a file of an untrusted package: it must not go online unasked."""
+    view.page().setUrlRequestInterceptor(_offline())
     if len(data) < MAX_WEB_CONTENT:
         view.setContent(QByteArray(data), contentType)
     else:

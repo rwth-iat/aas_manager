@@ -164,6 +164,50 @@ def test_removed_object_empties_pane(pane, pack) -> None:  # noqa: F811
     assert pane.pathBar.segments == []  # the pane shows nothing, not a stale object
 
 
+@pytest.fixture
+def server():
+    """Local web server; (address, requested paths)."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    requested = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requested.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args) -> None:
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_port}", requested
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_embedded_file_does_not_go_online(qapp, pane, pack, server) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    from aas_editor_test.test_open_async import waitUntil
+
+    address, requested = server
+    page = f"<img src='{address}/image' onerror='document.title = \"done\"'>"
+    o = objectsOf(pack)
+    embedded = model.Blob("Page", "text/html", value=page.encode())
+    link = model.File("Link", "text/html", value=f"{address}/link")
+    o["submodel"].submodel_element.add(embedded)
+    o["submodel"].submodel_element.add(link)
+    pane.openItem(indexOf(pane, (pack, o["submodel"], embedded)))
+    if not waitUntil(qapp, lambda: pane.mediaWidget.title() == "done", timeout=20):
+        pytest.skip("Chromium shows no pages here")
+    assert requested == []
+    pane.openItem(indexOf(pane, (pack, o["submodel"], link)))  # a web address is
+    assert waitUntil(qapp, lambda: "/link" in requested, timeout=20)
+
+
 def test_failed_media_save_asks_for_another_file(
         pane, pack, monkeypatch, tmp_path) -> None:  # noqa: F811
     from basyx.aas import model
