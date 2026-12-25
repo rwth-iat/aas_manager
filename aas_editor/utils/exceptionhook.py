@@ -33,17 +33,19 @@ def handle_exception(exc_type, exc_value, exc_traceback):
     try:
         logging.error("Uncaught exception", exc_info=(exc_type, exc_value, exc_traceback))
 
+        backedUp = False
         if _on_crash_callback is not None:
             try:
-                _on_crash_callback()
+                backedUp = _on_crash_callback()
             except Exception:
-                pass
+                logging.exception("Backing up unsaved changes failed")
 
         box = QtWidgets.QMessageBox(None)
         box.setIcon(QtWidgets.QMessageBox.Icon.Critical)
         box.setText(f"An unexpected error occurred: {exc_value}")
         box.setInformativeText(
-            "Unsaved changes were backed up. You can continue working; if something "
+            f"Unsaved changes {'were' if backedUp else 'could not be'} backed up. "
+            "You can continue working; if something "
             "looks wrong, save to a new file and restart AAS Manager. Details are in "
             "the log; please report the bug via Help > Report Bug.")
         box.setDetailedText(
