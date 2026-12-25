@@ -16,6 +16,7 @@ from typing import Optional
 from PyQt6.QtCore import QLockFile, QModelIndex, QTimer, QUrl
 from PyQt6.QtGui import *
 from PyQt6.QtWidgets import *
+from basyx.aas.model import Submodel
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.messsageBoxes
@@ -727,12 +728,20 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
     def openHandoverDocumentationTool(self):
         from aas_editor.tools.handover_doc_llm.handover_documentation_tool import HandoverDocumentationToolDialog
         dialog = HandoverDocumentationToolDialog(self)
-        dialog.handoverExtracted.connect(
-            lambda submodel: self.mainTreeView.add_handover_to_file(
-                submodel, dialog.pdfFiles()
-            )
-        )
+
+        def addToFile(submodel: Submodel) -> None:
+            # Cancelled or refused: the tool stays open with the extracted documents
+            if self.mainTreeView.add_handover_to_file(submodel, dialog.pdfFiles()):
+                dialog.accept()
+
+        dialog.handoverExtracted.connect(addToFile)
         dialog.exec()
+        # Each dialog holds a web view; a running extraction needs its dialog
+        thread = dialog.processingThread
+        if thread:
+            thread.finished.connect(dialog.deleteLater)
+        else:
+            dialog.deleteLater()
 
 
 def _key(file: str | Path) -> str:

@@ -380,6 +380,65 @@ def test_cancelled_answer_ends_the_spinner(handover_dialog, monkeypatch) -> None
     assert "Drop another PDF file here" in pages[-1]
 
 
+def test_documents_can_be_finished_again(qapp) -> None:
+    # The first try may not end in a file: cancelled, or the id is taken
+    from aas_editor.tools.handover_doc_llm.documentation_generator import (
+        documents2handover_documentation,
+        json2document,
+    )
+
+    documents = [json2document(json.dumps({"document": {
+        "documentId": {"documentDomainId": "example", "documentIdentifier": "1"},
+        "documentClassification": {"classId": "03-02"},
+        "documentVersion": {"title": {"en": "Manual"}, "language": ["en"]},
+    }}), "a.pdf")]
+    first, second = (json.dumps(documents2handover_documentation(documents, "urn:x"),
+                                cls=AASToJsonEncoder) for _ in range(2))
+    assert first == second
+
+
+class TestToolInApp:
+    @pytest.fixture
+    def finish(self, qapp, monkeypatch):
+        """Run the tool; its Finish emits, then the user closes it if still open."""
+        from basyx.aas.model import Submodel
+        from PyQt6 import sip
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtWidgets import QWidget
+        from aas_editor.editorApp import EditorApp
+        from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+        class Dialog(tool.HandoverDocumentationToolDialog):
+            accepted_ = False
+
+            def exec(self):
+                dialogs.append(self)
+                self.handoverExtracted.emit(Submodel("urn:handover"))
+
+            def accept(self):
+                self.accepted_ = True
+
+        def run() -> bool:
+            EditorApp.openHandoverDocumentationTool(window)
+            accepted = dialogs[-1].accepted_
+            qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            assert sip.isdeleted(dialogs[-1])  # with its web view
+            return accepted
+
+        dialogs = []
+        window = QWidget()
+        monkeypatch.setattr(tool, "HandoverDocumentationToolDialog", Dialog)
+        yield run, window
+        sip.delete(window)
+
+    @pytest.mark.parametrize("added", [True, False])
+    def test_tool_stays_open_unless_added(self, finish, added) -> None:
+        run, window = finish
+        window.mainTreeView = SimpleNamespace(
+            add_handover_to_file=lambda submodel, files: added)
+        assert run() is added
+
+
 class TestCloseWhileProcessing:
     """The LLM call cannot be stopped: closing must not wait for it, and its
     late answer must not open a dialog."""
@@ -399,10 +458,11 @@ class TestCloseWhileProcessing:
         monkeypatch.setattr(tool.HandoverDocumentationToolDialog,
                             "show_answer_dialog",
                             lambda self, answer: answers.append(answer))
+        handover_dialog.show()
         handover_dialog.processPdf("a.pdf")
         return answers
 
-    @pytest.mark.parametrize("close", ["close", "reject"])
+    @pytest.mark.parametrize("close", ["close", "reject", "accept"])
     def test_close_does_not_wait(self, qapp, handover_dialog, answers, close) -> None:
         import time
 

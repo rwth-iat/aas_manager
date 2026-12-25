@@ -8,6 +8,7 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
+import copy
 import json
 
 from basyx.aas.adapter.json import AASToJsonEncoder
@@ -174,7 +175,8 @@ def documents2handover_documentation(documents, id_: str = "0"):
     """
     handover_documentation = HandoverDocumentation(
         id_=id_,
-        documents=HandoverDocumentation.Documents(documents),
+        # Copies: a document in one submodel cannot go into the next
+        documents=HandoverDocumentation.Documents(copy.deepcopy(documents)),
         entities=HandoverDocumentation.Entities([]),
         kind = ModellingKind.INSTANCE
     )

@@ -21,7 +21,7 @@ from pypdf import PdfReader
 from PyQt6.QtWidgets import QDialog, QPushButton, QVBoxLayout, QFileDialog, QLineEdit, QComboBox, \
     QHBoxLayout, QLabel, QMessageBox, QListWidgetItem, QListWidget, QGroupBox, QFormLayout, QWidget, QCheckBox
 from PyQt6.QtCore import pyqtSignal, QThread, QUrl
-from PyQt6.QtGui import QCloseEvent, QIntValidator, QDesktopServices
+from PyQt6.QtGui import QIntValidator, QDesktopServices
 from basyx.aas.adapter.json import AASToJsonEncoder, AASFromJsonDecoder
 
 from basyx.aas.model import Submodel
@@ -402,15 +402,13 @@ class HandoverDocumentationToolDialog(QDialog):
         """Closed while extracting: the LLM call can be neither stopped nor waited
         for (the app would hang); its late answer must open nothing."""
         if self.processingThread:
-            self.processingThread.blockSignals(True)
+            self.processingThread.show_answer_dialog.disconnect()
+            self.processingThread.processing_error.disconnect()
 
-    def reject(self) -> None:
+    def done(self, result: int) -> None:
+        """Every way out: finished, Esc or the close button."""
         self._dropAnswer()
-        super().reject()
-
-    def closeEvent(self, event: QCloseEvent) -> None:
-        self._dropAnswer()
-        super().closeEvent(event)
+        super().done(result)
 
     def _update_document_list_height(self):
         count = self.documentList.count()
@@ -486,7 +484,7 @@ class HandoverDocumentationToolDialog(QDialog):
             if not self.documents:
                 messsageBoxes.ErrorMessageBox(self, "No documents extracted!").exec()
                 return
-            id_ = self.idLineEdit.text() if self.idLineEdit.text() else "None"
+            id_ = self.idLineEdit.text().strip()
             handover_sm = documents2handover_documentation(self.documents, id_=id_)
             normalized_json = json.dumps(handover_sm, cls=AASToJsonEncoder)
             normalized_handover_sm = json.loads(normalized_json, cls=AASFromJsonDecoder)
@@ -494,6 +492,5 @@ class HandoverDocumentationToolDialog(QDialog):
             messsageBoxes.ErrorMessageBox.withTraceback(self, str(e)).exec()
             return
 
-
+        # The receiver closes the dialog once the submodel is in a file
         self.handoverExtracted.emit(normalized_handover_sm)
-        self.accept()

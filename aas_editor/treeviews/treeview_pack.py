@@ -1146,8 +1146,10 @@ class PackTreeView(TreeView):
     def add_handover_to_file(
         self, handover_submodel: Submodel,
         files: Optional[typing.Dict[str, str]] = None
-    ) -> None:
+    ) -> bool:
         """Add the given handover submodel to the currently open package file.
+
+        Returns whether it was added.
 
         files: PDF name in the File elements -> its path.
         The PDFs go into the package with the submodel: one undo step, and
@@ -1156,7 +1158,7 @@ class PackTreeView(TreeView):
         try:
             package = self._ensure_package()
             if not package:
-                return
+                return False
             packIndex = self.model().match(QModelIndex(), OBJECT_ROLE, package,
                                            hits=1)[0]
             groups = {self.model().index(row, 0, packIndex).data(NAME_ROLE):
@@ -1165,7 +1167,7 @@ class PackTreeView(TreeView):
             if SUBMODELS not in groups:
                 QMessageBox.warning(self, "Update Warning",
                                     "Submodels node not found in package tree.")
-                return
+                return False
             # Read all PDFs first: a missing one changes nothing
             read = DictSupplementaryFileContainer()
             pdfs = {}
@@ -1191,12 +1193,14 @@ class PackTreeView(TreeView):
                 if pdfs:  # the PDFs just added, without a submodel
                     history.rollback()
                     package.changed = changed
-                return
+                return False
             QMessageBox.information(self, "Success",
                                     f"Handover submodel added to {package.file.name}")
+            return True
         except Exception as e:
             logging.exception("Failed to add handover submodel")
             widgets.messsageBoxes.ErrorMessageBox.withTraceback(self, f"Failed to add handover submodel: {e}").exec()
+            return False
 
     def _ensure_package(self):
         currentIndex = self.currentIndex()
