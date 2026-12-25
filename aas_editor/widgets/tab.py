@@ -439,8 +439,8 @@ class ItemPane(QWidget):
         self.jsonView.showObject(index.data(OBJECT_ROLE))
         self._openItem(index)  # rebuild Detail and Specific for the new object
 
-    def _onDataChanged(self) -> None:
-        """Edits elsewhere show in the JSON tab, unless it has own changes."""
+    def _onDataChanged(self, changed: QModelIndex) -> None:
+        """Edits elsewhere show in the open tab, unless its JSON has own changes."""
         if self._rebuilt is not None:
             self._openRebuilt()
         if (
@@ -451,16 +451,23 @@ class ItemPane(QWidget):
             self._openItem(QModelIndex(self.packItem))
             return
         self._showNames()  # it or an object above it may be renamed
-        if self.viewTabs.currentWidget() is self.jsonPage:
-            self._showJson()
+        self._refreshPage(changed)
 
-    def _onRowsInserted(self) -> None:
+    def _onRowsInserted(self, parent: QModelIndex) -> None:
         """An object added below the shown one belongs in its JSON: Apply would
         drop it otherwise."""
         model = self.packItem.model()
-        if self.viewTabs.currentWidget() is self.jsonPage and model is not None \
-                and not _refreshing(model):  # rebuilt: _onDataChanged follows
-            self._showJson()
+        if model is not None and not _refreshing(model):
+            self._refreshPage(parent)  # else rebuilt: _onDataChanged follows
+
+    def _refreshPage(self, changed: QModelIndex) -> None:
+        """Show an edit made elsewhere, if it is in the shown object."""
+        index = changed.siblingAtColumn(0)
+        while index.isValid():
+            if index == self.packItem:
+                self._showCurrentPage()
+                return
+            index = index.parent()
 
     def _onReplayed(self, model: QObject) -> None:
         """Undo or redo through another model: show the item as it is now."""

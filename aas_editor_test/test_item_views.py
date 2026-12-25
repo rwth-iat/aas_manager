@@ -119,6 +119,32 @@ def test_chosen_specific_tab_survives_objects_without_view(views, pane,
     assert pane.viewTabs.currentWidget() is pane.specificPage
 
 
+def test_specific_view_follows_edits_elsewhere(views, pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+    from PyQt6.QtCore import Qt
+
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+
+    view = views.registerView(makeView("SubmodelView", 10, model.Submodel))
+    submodel = indexOf(pane, (pack, objectsOf(pack)["submodel"]))
+    pane.openItem(submodel)
+    pane.viewTabs.setCurrentWidget(pane.specificPage)
+    tree = pane.keep.model()
+
+    def refreshed(role, index, value) -> bool:
+        view.shown.clear()
+        assert tree.setData(index, value, role)
+        return bool(view.shown)
+
+    new = model.Property("Phone", model.datatypes.String, value="new")
+    assert refreshed(Qt.ItemDataRole.EditRole, phoneIndex(pane, pack), new)
+    assert refreshed(ADD_ITEM_ROLE, submodel,
+                     model.Property("Fax", model.datatypes.String))
+    other = indexOf(pane, (pack, objectsOf(pack)["cd"]))
+    changed = model.ConceptDescription("urn:example:cd:phone", id_short="Other")
+    assert not refreshed(Qt.ItemDataRole.EditRole, other, changed)
+
+
 def test_several_matches_offer_choice(views, pane, pack) -> None:  # noqa: F811
     from basyx.aas import model
 
