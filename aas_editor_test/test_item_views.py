@@ -234,6 +234,22 @@ def test_embedded_file_does_not_go_online(qapp, pane, pack, server) -> None:  # 
     assert waitUntil(qapp, lambda: "/link" in requested, timeout=20)
 
 
+def test_big_file_is_shown_by_its_file_name(pane, pack, monkeypatch) -> None:  # noqa: F811
+    import io
+
+    from basyx.aas import model
+
+    o = objectsOf(pack)
+    path = pack.fileStore.add_file("/aasx/a.wav", io.BytesIO(b"\xff" * 900_000),
+                                   "audio/wav")
+    sound = model.File("Sound", "audio/wav", value=path)
+    o["submodel"].submodel_element.add(sound)
+    loaded = []
+    monkeypatch.setattr(pane.mediaWidget, "load", lambda url: loaded.append(url))
+    pane.openItem(indexOf(pane, (pack, o["submodel"], sound)))
+    assert loaded[0].fileName() == "a.wav"  # not "Sound": Chromium cannot show that
+
+
 def test_leaving_a_media_file_stops_it(pane, pack, monkeypatch) -> None:  # noqa: F811
     from basyx.aas import model
 

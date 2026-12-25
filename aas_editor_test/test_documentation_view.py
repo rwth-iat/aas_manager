@@ -256,6 +256,7 @@ def test_temp_file_gets_extension_of_its_type(qapp) -> None:
     from aas_editor.utils.util import writeTempFile
 
     assert writeTempFile("Manual", b"%PDF", "application/pdf").name == "Manual.pdf"
+    assert writeTempFile("Photo", b"x", "image/jpg").name == "Photo.jpg"
     assert writeTempFile("a.png", b"x", "application/pdf").name == "a.png"
 
 

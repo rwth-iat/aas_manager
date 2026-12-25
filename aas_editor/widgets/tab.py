@@ -556,11 +556,12 @@ class ItemPane(QWidget):
                     # fromUserInput: www.… gets its http://
                     self.mediaWidget.load(QUrl.fromUserInput(mediaContent.value))
                 else:
+                    path = self.packItemObj.value  # of a File: has the extension
                     showInWebView(
                         self.mediaWidget,
                         mediaContent.value,
                         mediaContent.content_type,
-                        self.packItem.data(NAME_ROLE),
+                        path if isinstance(path, str) else self.packItem.data(NAME_ROLE),
                     )
             except Exception as e:
                 logging.exception(e)

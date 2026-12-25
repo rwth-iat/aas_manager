@@ -468,7 +468,9 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
     """
     name = Path(name).name
     if not Path(name).suffix:
-        name += mimetypes.guess_extension(contentType.split(";")[0].strip()) or ""
+        # Not strict: also image/jpg, common in packages
+        name += mimetypes.guess_extension(contentType.split(";")[0].strip(),
+                                          strict=False) or ""
     folder = _tempFolder() / hashlib.sha256(data).hexdigest()[:16]
     folder.mkdir(mode=0o700, exist_ok=True)
     file = folder / name
