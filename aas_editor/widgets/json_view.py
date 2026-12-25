@@ -118,9 +118,12 @@ class JsonView(QWidget):
             return
         try:
             self._located = locate(text)
-        except ValueError:  # invalid JSON: check() reports it
+        except (ValueError, RecursionError):  # invalid JSON: check() reports it
             self._located = None
-        self._problems = self.checker(text) if text.strip() else []
+        try:
+            self._problems = self.checker(text) if text.strip() else []
+        except (ValueError, RecursionError) as e:  # number too long, nested too deep
+            self._problems = [Problem((), f"Could not be checked: {e}", 0, 1, 1)]
         editor = self.editor
         self._clearMarks()
         isAscii = text.isascii()  # then a character is a byte: no encode per problem
@@ -486,7 +489,8 @@ class JsonView(QWidget):
         except json.JSONDecodeError as e:
             self.editor.setCursorPosition(e.lineno - 1, e.colno - 1)
             raise ValueError(f"Invalid JSON, line {e.lineno}: {e.msg}") from e
-        except (KeyError, TypeError, ValueError) as e:  # basyx: missing or wrong fields
+        except (KeyError, TypeError, ValueError, RecursionError,
+                NotImplementedError) as e:  # basyx: missing or wrong fields, year 10000
             raise ValueError(f"Not a valid AAS object: {e}") from e
         if type(obj) is not type(self.obj):
             raise ValueError(f"The object must stay a {getTypeName(type(self.obj))}, "

@@ -72,6 +72,18 @@ def test_invalid_json_shows_line_and_keeps_object(pane, pack) -> None:  # noqa: 
     assert objectsOf(pack)["phone"].value == "+49 241 80 phone"
 
 
+@pytest.mark.parametrize("changes", [
+    {"valueType": "xs:date", "value": "10000-01-01"},  # beyond Python's dates
+    {"value": json.loads("[" * 900 + "]" * 900)},
+])
+def test_unreadable_value_shows_error(pane, pack, changes) -> None:  # noqa: F811
+    view = openJson(pane, phoneIndex(pane, pack))
+    data = json.loads(view.editor.text()) | changes
+    view.editor.setText(json.dumps(data))
+    assert not view.apply()
+    assert view.errorLabel.text()
+
+
 def test_other_object_type_is_rejected(pane, pack) -> None:  # noqa: F811
     view = openJson(pane, phoneIndex(pane, pack))
     edited(view, lambda d: (d.update(modelType="Range", min="1", max="2"),
@@ -299,6 +311,13 @@ class TestSchemaCheck:
         self.setText(view, self.PROPERTY)
         assert view.problemList.isHidden()
         assert view.problemList.count() == 0
+
+    @pytest.mark.parametrize("text", ["[" * 2000 + "]" * 2000,
+                                      f'{{"value": {"1" * 5000}}}'])
+    def test_text_too_deep_or_long_to_check_says_so(self, view, text) -> None:
+        view.editor.setText(text)
+        view.runCheck()
+        assert "Could not be checked" in view.problemList.item(0).text()
 
     def test_problems_listed_and_marked_in_margin(self, view) -> None:
         text = self.setText(view, dict(self.PROPERTY, idShort="1bad", category=""))
