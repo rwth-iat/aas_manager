@@ -25,6 +25,7 @@ from aas_editor.settings.icons import CASE_ICON, CLOSE_ICON, NEXT_ICON, PREV_ICO
     REGEX_ICON
 from aas_editor.utils.json_check import Completion, Fix, Located, Problem, check, \
     completions, fieldInfo, locate, pathAt, pathLabel
+from aas_editor.utils.util import plainTip
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets.editWidgets import LineEdit
 from aas_editor.widgets.jsonEditor import JSONEditor
@@ -47,8 +48,10 @@ class JsonView(QWidget):
         self.checker = checker
         self.rootType = rootType
         self._shownText = ""
+        self.baseText = ""  # of the object the edits started from
         self.editor = JSONEditor(self, lexer)
-        self.errorLabel = QLabel(self, wordWrap=True)
+        self.errorLabel = QLabel(self, wordWrap=True,
+                                 textFormat=Qt.TextFormat.PlainText)
         self.errorLabel.setProperty("textRole", "error")  # colour: see the themes
         self.revertBtn = QPushButton("Revert", self, clicked=self.revert,
                                      toolTip="Show the object as it is")
@@ -118,18 +121,19 @@ class JsonView(QWidget):
             return
         try:
             self._located = locate(text)
-        except ValueError:  # invalid JSON: check() reports it
+        except (ValueError, RecursionError):  # invalid JSON: check() reports it
             self._located = None
-        self._problems = self.checker(text) if text.strip() else []
+        try:
+            self._problems = self.checker(text) if text.strip() else []
+        except (ValueError, RecursionError) as e:  # number too long, nested too deep
+            self._problems = [Problem((), f"Could not be checked: {e}", 0, 1, 1)]
         editor = self.editor
         self._clearMarks()
-        isAscii = text.isascii()  # then a character is a byte: no encode per problem
-        for problem in self._problems:
-            if isAscii:
-                start, end = problem.start, problem.end
-            else:
-                start = len(text[:problem.start].encode())
-                end = start + len(text[problem.start:problem.end].encode())
+        done = start = 0  # characters and their bytes: problems come in text order
+        for problem in sorted(self._problems, key=lambda p: p.start):
+            start += len(text[done:problem.start].encode())
+            done = problem.start
+            end = start + len(text[problem.start:problem.end].encode())
             editor.SendScintilla(editor.SCI_INDICATORFILLRANGE, start,
                                  max(1, end - start))
             editor.markerAdd(problem.line - 1, self.PROBLEM_MARKER)
@@ -153,6 +157,8 @@ class JsonView(QWidget):
 
     def _showCheckOffer(self) -> None:
         self._problems = []
+        self._located = None  # of another text: wrong for this one
+        self._updateBreadcrumb()
         self._clearMarks()
         self.problemList.addItem("Large object: not checked while typing. "
                                  "Click here to check it (takes a few seconds)")
@@ -206,6 +212,10 @@ class JsonView(QWidget):
 
     def _initCompletion(self) -> None:
         self._completion: Optional[Completion] = None
+        editor = self.editor
+        # The list is not alphabetical: without this, typing on finds no item
+        editor.SendScintilla(editor.SCI_AUTOCSETORDER, editor.SC_ORDER_CUSTOM)
+        editor.SendScintilla(editor.SCI_AUTOCSETIGNORECASE, True)
         QShortcut(QKeySequence(COMPLETION_KEYS), self.editor,
                   activated=self.showCompletions,
                   context=Qt.ShortcutContext.WidgetShortcut)
@@ -213,7 +223,8 @@ class JsonView(QWidget):
         self.editor.userListActivated.connect(self._insertCompletion)
 
     def _onCharAdded(self, char: int) -> None:
-        if char == ord('"'):
+        # Not in a large text: it is parsed up to the cursor, on every quote
+        if char == ord('"') and self.editor.length() <= LIVE_CHECK_LIMIT:
             self.showCompletions()
 
     def _rootType(self) -> Optional[str]:
@@ -240,11 +251,13 @@ class JsonView(QWidget):
             return
         text = self.editor.text()
         end = self._cursorOffset()
-        inString = text[completion.start:completion.start + 1] == '"'
-        if inString and text[end:end + 1] == '"':
-            end += 1  # the closing quote of the string being typed
-        replacement = f'"{choice}": ' if completion.kind == "key" \
-            else json.dumps(choice)
+        if text[completion.start:completion.start + 1] == '"':
+            # The rest of the string being typed, with its closing quote
+            rest = re.compile(r'[\w:]*"').match(text, end)
+            end = rest.end() if rest else end
+        replacement = json.dumps(choice)
+        if completion.kind == "key" and not re.compile(r"\s*:").match(text, end):
+            replacement = f"{replacement}: "
         self._replace(completion.start, end, replacement)
         self._completion = None
 
@@ -280,7 +293,8 @@ class JsonView(QWidget):
     def _showHover(self, position: int, x: int, y: int) -> None:
         text = self.hoverText(position) if position >= 0 else ""
         if text:
-            QToolTip.showText(self.editor.mapToGlobal(QPoint(x, y)), text, self.editor)
+            QToolTip.showText(self.editor.mapToGlobal(QPoint(x, y)), plainTip(text),
+                              self.editor)
 
     # Find and replace
 
@@ -414,7 +428,7 @@ class JsonView(QWidget):
         match = self._matches[self._current]
         try:
             replacement = self._replacement(match)
-        except re.error:  # e.g. \p or a group the regex does not have
+        except (re.error, IndexError):  # e.g. \p or a group the regex lacks
             self.findCount.setText("Invalid replacement")
             return
         self._select()
@@ -435,7 +449,7 @@ class JsonView(QWidget):
             # Empty matches are not counted or shown: they are not replaced either
             newText = regex.sub(lambda m: self._replacement(m) if m.group() else "",
                                 text)
-        except re.error:
+        except (re.error, IndexError):
             self.findCount.setText("Invalid replacement")
             return
         self.editor.beginUndoAction()
@@ -445,13 +459,15 @@ class JsonView(QWidget):
 
     def showObject(self, obj: object) -> None:
         self.obj = obj
-        self.showText(json.dumps(obj, cls=AASToJsonEncoder, indent=2,
-                                 ensure_ascii=False))  # „ü“, not \u201e\u00fc
+        self.showText(objectText(obj))
 
     def showText(self, text: str) -> None:
         """Show text as unchanged: edits after it make the view dirty."""
-        self._shownText = text
-        self.editor.setText(text)
+        self._shownText = self.baseText = text
+        if text != self.editor.text():  # else keep the cursor and scroll position
+            self.editor.setText(text)
+            digits = max(4, len(str(self.editor.lines())))
+            self.editor.setMarginWidth(0, "0" * digits)
         self.errorLabel.clear()
         self._updateButtons()
 
@@ -486,7 +502,8 @@ class JsonView(QWidget):
         except json.JSONDecodeError as e:
             self.editor.setCursorPosition(e.lineno - 1, e.colno - 1)
             raise ValueError(f"Invalid JSON, line {e.lineno}: {e.msg}") from e
-        except (KeyError, TypeError, ValueError) as e:  # basyx: missing or wrong fields
+        except (KeyError, TypeError, ValueError, RecursionError,
+                NotImplementedError) as e:  # basyx: missing or wrong fields, year 10000
             raise ValueError(f"Not a valid AAS object: {e}") from e
         if type(obj) is not type(self.obj):
             raise ValueError(f"The object must stay a {getTypeName(type(self.obj))}, "
@@ -502,6 +519,11 @@ class JsonView(QWidget):
         self.revertBtn.setEnabled(dirty)
         if not dirty and not keepError:
             self.errorLabel.clear()
+
+
+def objectText(obj: object) -> str:
+    return json.dumps(obj, cls=AASToJsonEncoder, indent=2,
+                      ensure_ascii=False)  # „ü“, not \u201e\u00fc
 
 
 class _FindLine(LineEdit):

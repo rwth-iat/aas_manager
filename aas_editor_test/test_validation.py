@@ -249,6 +249,17 @@ def test_no_check_again_offer_before_a_check(qapp, panel) -> None:
     assert panel.outdatedBtn.isHidden()
 
 
+def test_edit_during_the_first_check_offers_check_again(qapp, panel) -> None:
+    from aas_editor_test.test_open_async import waitUntil
+
+    done = []
+    panel.checkFinished.connect(lambda: done.append(True))
+    panel.check()
+    panel.markOutdated()
+    assert waitUntil(qapp, lambda: done, timeout=10)
+    assert not panel.outdatedBtn.isHidden()
+
+
 def test_dropped_entry_comes_before_schema_problems(qapp, panel, tmp_path) -> None:
     from aas_editor.package import DroppedObject
     from aas_editor.utils.file_check import FileCheck
@@ -291,6 +302,25 @@ class TestCountAndStaleEntries:
         model = panel.resultsView.model()
         assert model.rowCount() == 1
         assert "open.json" in model.index(0, 0).data()
+
+
+def test_tooltip_shows_markup_in_values_as_text(
+        qapp, panel, pack, monkeypatch) -> None:  # noqa: F811
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QTextDocument
+
+    from aas_editor.models.validation import ObjectProblems
+    from aas_editor.widgets import problems_panel
+
+    message = "category: '<img src=x>A</b>' must not be so"
+    monkeypatch.setattr(problems_panel, "validate", lambda *a, **k: [
+        ObjectProblems((pack, objectsOf(pack)["phone"]), [(("category",), message)])])
+    runCheck(qapp, panel)
+    model = panel.resultsView.model()
+    problem = model.index(0, 0, model.index(0, 0, model.index(0, 0)))
+    shown = QTextDocument()
+    shown.setHtml(problem.data(Qt.ItemDataRole.ToolTipRole))
+    assert shown.toPlainText().replace("\xa0", " ") == message
 
 
 def test_unexpected_check_error_is_shown(qapp, panel, monkeypatch) -> None:

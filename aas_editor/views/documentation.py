@@ -67,8 +67,10 @@ class DocumentationView(ItemView):
         self.documents.currentItemChanged.connect(
             lambda item, _: self._showVersion(item))
         self.web = QWebEngineView()
+        # Escaped HTML, also without a tag: automatic would show "&amp;"
         self.message = QLabel(alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True,
-                              openExternalLinks=True)
+                              openExternalLinks=True,
+                              textFormat=Qt.TextFormat.RichText)
         self.previewStack = QStackedWidget()
         self.previewStack.addWidget(self.web)
         self.previewStack.addWidget(self.message)

@@ -469,7 +469,9 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
     """
     name = Path(name).name
     if not Path(name).suffix:
-        name += mimetypes.guess_extension(contentType.split(";")[0].strip()) or ""
+        # Not strict: also image/jpg, common in packages
+        name += mimetypes.guess_extension(contentType.split(";")[0].strip(),
+                                          strict=False) or ""
     folder = _tempFolder() / hashlib.sha256(data).hexdigest()[:16]
     folder.mkdir(mode=0o700, exist_ok=True)
     file = folder / name
@@ -477,17 +479,44 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
     return file
 
 
-MAX_WEB_CONTENT = 2_000_000  # QWebEngineView.setContent shows nothing above ~2 MB
+# QWebEngineView.setContent shows nothing above ~2 MB, counted percent-encoded: of a
+# PDF or an image most bytes take three
+MAX_WEB_CONTENT = 2_000_000
+
+
+def plainTip(text: str) -> str:
+    """Tooltip showing text of a file as it is: Qt would take <b> in it for HTML."""
+    return Qt.convertFromPlainText(text) if Qt.mightBeRichText(text) else text
+
+
+@functools.cache
+def _offline() -> "QWebEngineUrlRequestInterceptor":
+    """Blocks what a shown file asks from the web with its scripts and images."""
+    from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInfo, \
+        QWebEngineUrlRequestInterceptor
+
+    class Offline(QWebEngineUrlRequestInterceptor):
+        def interceptRequest(self, info: QWebEngineUrlRequestInfo) -> None:
+            if info.requestUrl().scheme() in ("http", "https", "ws", "wss"):
+                info.block(True)
+
+    return Offline()
 
 
 def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
                   name: str) -> None:
-    if len(data) < MAX_WEB_CONTENT:
+    """Show a file of an untrusted package: it must not go online unasked."""
+    view.page().setUrlRequestInterceptor(_offline())
+    if len(QByteArray(data).toPercentEncoding()) < MAX_WEB_CONTENT:
         view.setContent(QByteArray(data), contentType)
     else:
         from PyQt6.QtWebEngineCore import QWebEngineSettings
 
-        # Content of an untrusted package: as a file it may read other local files
+        file = writeTempFile(name, data, contentType)
+        # Content of an untrusted package: as a file it may read other local files.
+        # Chromium's player page needs that to read the sound or video itself.
+        isMedia = (mimetypes.guess_type(file.name)[0] or "").startswith(
+            ("audio/", "video/"))
         view.settings().setAttribute(
-            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
-        view.load(QUrl.fromLocalFile(str(writeTempFile(name, data, contentType))))
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, isMedia)
+        view.load(QUrl.fromLocalFile(str(file)))

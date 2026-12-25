@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QPushButto
 from aas_editor.models.validation import ObjectProblems, validate
 from aas_editor.package import Package
 from aas_editor.utils.file_check import FileCheck
+from aas_editor.utils.util import plainTip
 from aas_editor.widgets.deep_search_panel import HIT_ROLE, objectName, plural
 
 
@@ -47,7 +48,7 @@ class ProblemsPanel(QWidget):
         self._generation = 0
         self._worker = _Worker(self)
         self._worker.finished.connect(self._showResult)
-        self._checked = False  # whether open files were checked
+        self._checked = False  # whether a check of the open files was started
         # Files that could not be opened or lost objects:
         # (file, kind) -> title, rows, number of problems
         self._fileEntries: Dict[Tuple[Path, str], Tuple[str, List[str], int]] = {}
@@ -94,6 +95,7 @@ class ProblemsPanel(QWidget):
         """Check in a thread; a newer check makes an older one stale."""
         self._generation += 1
         generation = self._generation
+        self._checked = True
         self.outdatedBtn.hide()
         self.summaryLabel.setText("Checking…")
         packs = list(self.packs())
@@ -116,7 +118,6 @@ class ProblemsPanel(QWidget):
         packs = list(self.packs())
         if generation != self._generation:
             return
-        self._checked = True
         model: QStandardItemModel = self.resultsView.model()
         model.clear()
         self._addFileChecks()
@@ -150,7 +151,7 @@ class ProblemsPanel(QWidget):
             fileItems[id(pack)].appendRow(objectItem)
             for field, message in found.problems:
                 problemItem = QStandardItem(message)
-                problemItem.setToolTip(message)
+                problemItem.setToolTip(plainTip(message))
                 problemItem.setData((found.objects, field), HIT_ROLE)
                 objectItem.appendRow(problemItem)
 
@@ -224,7 +225,7 @@ class ProblemsPanel(QWidget):
             fileItem.setData(str(file), FILE_ROLE)
             for text in rows:
                 child = QStandardItem(text)
-                child.setToolTip(text)
+                child.setToolTip(plainTip(text))
                 child.setData(str(file), FILE_ROLE)
                 fileItem.appendRow(child)
             model.insertRow(row, fileItem)

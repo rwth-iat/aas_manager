@@ -190,7 +190,7 @@ def check(text: str) -> List[Problem]:
         return [Problem((), f"Invalid JSON: {e.msg}", e.pos, e.pos + 1, e.lineno)]
     data = located.data
     modelType = data.get("modelType") if isinstance(data, dict) else None
-    if modelType not in _definitions() or not isinstance(modelType, str):
+    if not isinstance(modelType, str) or modelType not in _definitions():
         span = located.values.get(("modelType",), located.values[()])
         message = f"Unknown modelType '{modelType}'" if modelType \
             else "'modelType' is required"
@@ -335,7 +335,7 @@ def fieldInfo(located: Located, path: JsonPath) -> str:
     name = path[-1]
     parent = _get(located.data, path[:-1])
     modelType = parent.get("modelType") if isinstance(parent, dict) else None
-    if modelType not in _definitions():
+    if not isinstance(modelType, str) or modelType not in _definitions():
         return name
     properties, required = _properties(modelType)
     lines = [f"{name} ({'required' if name in required else 'optional'})"]
@@ -541,7 +541,7 @@ def _scan(text: str, offset: int) -> Tuple[List[_Frame], Optional[int]]:
             if frames:
                 frame = frames[-1]
                 if frame.kind == "obj" and frame.expect == "key":
-                    frame.key, frame.expect = json.loads(text[i:end]), "colon"
+                    frame.key, frame.expect = _stringValue(text[i:end]), "colon"
                 else:
                     frame.expect = "comma"
             i = end
@@ -586,6 +586,14 @@ def _stringEnd(text: str, start: int) -> Optional[int]:
     return None
 
 
+def _stringValue(literal: str) -> Optional[str]:
+    """None for a half-written string, e.g. with a wrong escape."""
+    try:
+        return json.loads(literal)
+    except ValueError:
+        return None
+
+
 def _objectFields(text: str, start: int) -> Dict[str, Optional[str]]:
     """Field names of the object starting at start; string values kept."""
     fields: Dict[str, Optional[str]] = {}
@@ -597,10 +605,7 @@ def _objectFields(text: str, start: int) -> Dict[str, Optional[str]]:
             if end is None:
                 break
             if depth == 1:
-                try:
-                    value = json.loads(text[i:end])
-                except ValueError:
-                    value = None
+                value = _stringValue(text[i:end])
                 if expectKey:
                     key, expectKey = value, False
                     fields[key] = None

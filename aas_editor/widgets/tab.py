@@ -31,7 +31,7 @@ from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets import SearchBar, ToolBar
 from aas_editor.widgets import LineEdit
 from aas_editor.views import ItemView, specificViews
-from aas_editor.widgets.json_view import JsonView
+from aas_editor.widgets.json_view import JsonView, objectText
 from aas_editor.widgets.repair_view import RepairView
 from basyx.aas.model import Referable
 
@@ -61,7 +61,7 @@ class PathBar(QWidget):
                 index = index.parent()  # group like "submodels": skip, unless open
                 continue
             name = index.data(Qt.ItemDataRole.DisplayRole)
-            button = QToolButton(self, text=name, toolTip=name, autoRaise=True,
+            button = QToolButton(self, toolTip=name, autoRaise=True,
                                  icon=index.data(Qt.ItemDataRole.DecorationRole) or QIcon())
             item = QPersistentModelIndex(index)
             button.clicked.connect(lambda _, item=item: self.itemClicked.emit(QModelIndex(item)))
@@ -80,7 +80,7 @@ class PathBar(QWidget):
     def _fit(self) -> None:
         """Show names; if too narrow, show leading segments as icons only"""
         for button in self.segments:
-            button.setText(button.toolTip())
+            button.setText(_label(button.toolTip()))
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for button in self.segments[:-1]:
             if self.layout().sizeHint().width() <= self.width():
@@ -93,10 +93,15 @@ class PathBar(QWidget):
         if self.segments and overflow > 0:
             last = self.segments[-1]
             metrics = last.fontMetrics()
-            last.setText(metrics.elidedText(last.text(), Qt.TextElideMode.ElideRight,
-                                            metrics.horizontalAdvance(last.text()) - overflow))
+            name = last.toolTip()
+            last.setText(_label(metrics.elidedText(
+                name, Qt.TextElideMode.ElideRight,
+                metrics.horizontalAdvance(name) - overflow)))
 
 
+def _label(name: str) -> str:
+    """Button text showing the name: a single & would underline the next letter."""
+    return name.replace("&", "&&")
 
 
 class ItemPane(QWidget):
@@ -159,7 +164,8 @@ class ItemPane(QWidget):
         self.specificChoice.hide()
         self.specificChoice.currentIndexChanged.connect(lambda _: self._showSpecific())
         self.specificStack = QStackedWidget(self)
-        self.specificError = QLabel(self, wordWrap=True)
+        self.specificError = QLabel(self, wordWrap=True,
+                                    textFormat=Qt.TextFormat.PlainText)
         self.specificError.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.specificStack.addWidget(self.specificError)
         self._matches: List[type] = []
@@ -238,13 +244,15 @@ class ItemPane(QWidget):
     def openPrevItem(self):
         if self.prevItems:
             prevItem = self.prevItems.pop()
-            self.nextItems.append(self.packItem)
+            if self.packItem.isValid():
+                self.nextItems.append(self.packItem)
             self._openItem(QModelIndex(prevItem))
 
     def openNextItem(self):
         if self.nextItems:
             nextItem = self.nextItems.pop()
-            self.prevItems.append(self.packItem)
+            if self.packItem.isValid():
+                self.prevItems.append(self.packItem)
             self._openItem(QModelIndex(nextItem))
 
     def openEmptyItem(self):
@@ -258,22 +266,28 @@ class ItemPane(QWidget):
             self._watchedModels.add(id(model))
             model.rowsAboutToBeRemoved.connect(self._onRowsAboutToBeRemoved)
             model.rowsRemoved.connect(self._onRowsRemoved)
+            model.rowsInserted.connect(self._onRowsInserted)
             model.dataChanged.connect(self._onDataChanged)
 
         self.packItemObj = self.packItem.data(OBJECT_ROLE)
         self.updateMediaWidget()
-        self.pathBar.setIndex(QModelIndex(self.packItem))
+        self._showNames()
         self.objTypeLine.setText(getTypeName(type(self.packItemObj))
                                  if self.packItem.isValid() else "")
 
         icon = self.packItem.data(Qt.ItemDataRole.DecorationRole)
         if icon:
             self.setWindowIcon(icon)
-        self.setWindowTitle(self.packItem.data(Qt.ItemDataRole.DisplayRole))
         self.attrsTreeView.newPackItem(self.packItem)
         self._updateViews()
         self.currItemChanged.emit(QModelIndex(self.packItem))
+        self._updateNavActs()
 
+    def _showNames(self) -> None:
+        self.pathBar.setIndex(QModelIndex(self.packItem))
+        self.setWindowTitle(self.packItem.data(Qt.ItemDataRole.DisplayRole))
+
+    def _updateNavActs(self) -> None:
         self.forwardAct.setEnabled(bool(self.nextItems))
         self.backAct.setEnabled(bool(self.prevItems))
 
@@ -285,11 +299,24 @@ class ItemPane(QWidget):
 
     def _onRowsRemoved(self) -> None:
         """A removed object leaves no stale view or history entry behind."""
-        self.prevItems = [i for i in self.prevItems if i.isValid()]
-        self.nextItems = [i for i in self.nextItems if i.isValid()]
+        self.prevItems = self._remaining(self.prevItems)
+        self.nextItems = self._remaining(self.nextItems)
+        self._updateNavActs()
         if not self.packItem.isValid() and self.pathBar.segments \
                 and self._rebuilt is None:  # rebuilt: found again in _onDataChanged
             self.openEmptyItem()
+
+    def _remaining(
+        self, items: List[QPersistentModelIndex]
+    ) -> List[QPersistentModelIndex]:
+        """History without removed items and steps that change nothing."""
+        kept = []
+        for item in items:
+            if item.isValid() and item not in kept[-1:]:
+                kept.append(item)
+        if kept[-1:] == [self.packItem]:
+            kept.pop()
+        return kept
 
     def _openRebuilt(self) -> None:
         """The rows are rebuilt (their last signal): show the object's new row."""
@@ -388,6 +415,16 @@ class ItemPane(QWidget):
 
     def _applyJson(self, obj: object) -> None:
         index = QModelIndex(self.packItem)
+        if objectText(index.data(OBJECT_ROLE)) != self.jsonView.baseText \
+                and QMessageBox.question(
+                    self, "Object changed meanwhile",
+                    f"{index.data(NAME_ROLE)} was changed elsewhere after you began to "
+                    f"edit its JSON.\nApply the JSON anyway? The other changes would "
+                    f"be lost.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            self.jsonView.showError("Not applied: the object was changed elsewhere")
+            return
         model = index.model()
         if not model.setData(index, obj, Qt.ItemDataRole.EditRole):
             source = model.sourceModel() if hasattr(model, "sourceModel") else model
@@ -402,8 +439,11 @@ class ItemPane(QWidget):
         self.jsonView.showObject(index.data(OBJECT_ROLE))
         self._openItem(index)  # rebuild Detail and Specific for the new object
 
-    def _onDataChanged(self) -> None:
-        """Edits elsewhere show in the JSON tab, unless it has own changes."""
+    def _onDataChanged(self, changed: QModelIndex, _: QModelIndex,
+                       roles: List[int]) -> None:
+        """Edits elsewhere show in the open tab, unless its JSON has own changes."""
+        if DATA_CHANGE_FAILED_ROLE in roles:
+            return  # nothing changed: reloading would drop the JSON being applied
         if self._rebuilt is not None:
             self._openRebuilt()
         if (
@@ -413,8 +453,24 @@ class ItemPane(QWidget):
             # Replaced (dialog, JSON, paste): show and edit the new object
             self._openItem(QModelIndex(self.packItem))
             return
-        if self.viewTabs.currentWidget() is self.jsonPage:
-            self._showJson()
+        self._showNames()  # it or an object above it may be renamed
+        self._refreshPage(changed)
+
+    def _onRowsInserted(self, parent: QModelIndex) -> None:
+        """An object added below the shown one belongs in its JSON: Apply would
+        drop it otherwise."""
+        model = self.packItem.model()
+        if model is not None and not _refreshing(model):
+            self._refreshPage(parent)  # else rebuilt: _onDataChanged follows
+
+    def _refreshPage(self, changed: QModelIndex) -> None:
+        """Show an edit made elsewhere, if it is in the shown object."""
+        index = changed.siblingAtColumn(0)
+        while index.isValid():
+            if index == self.packItem:
+                self._showCurrentPage()
+                return
+            index = index.parent()
 
     def _onReplayed(self, model: QObject) -> None:
         """Undo or redo through another model: show the item as it is now."""
@@ -499,30 +555,32 @@ class ItemPane(QWidget):
             try:
                 mediaContent: "MediaContent" = self.packItem.data(MEDIA_CONTENT_ROLE)
                 if self.packItem.data(IS_URL_MEDIA_ROLE):
+                    self.mediaWidget.page().setUrlRequestInterceptor(None)
                     # fromUserInput: www.… gets its http://
                     self.mediaWidget.load(QUrl.fromUserInput(mediaContent.value))
                 else:
+                    path = self.packItemObj.value  # of a File: has the extension
                     showInWebView(
                         self.mediaWidget,
                         mediaContent.value,
                         mediaContent.content_type,
-                        self.packItem.data(NAME_ROLE),
+                        path if isinstance(path, str) else self.packItem.data(NAME_ROLE),
                     )
             except Exception as e:
                 logging.exception(e)
                 self.mediaWidget.setContent(b"Error occurred while loading media")
             self.mediaWidget.setZoomFactor(1.0)
-        else:
+        elif not self.mediaViewWidget.isHidden():
             self.mediaViewWidget.hide()
+            self.mediaWidget.setContent(b"")  # else a sound or video plays on
 
     def saveMediaAsWithDialog(self, directory="") -> bool:
         mediaContent = self.packItem.data(MEDIA_CONTENT_ROLE)
-        file = self.packItem.data(NAME_ROLE)
+        file = f"{directory}/{self.packItem.data(NAME_ROLE).strip('/')}"
         saved = False
         while not saved:
             try:
-                file, _ = QFileDialog.getSaveFileName(self, "Save media file",
-                                                   directory+"/"+file.strip("/"))
+                file, _ = QFileDialog.getSaveFileName(self, "Save media file", file)
             except AttributeError as e:
                 QMessageBox.critical(self, "Error", f"{e}")
             else:
@@ -534,10 +592,10 @@ class ItemPane(QWidget):
 
     def saveMedia(self, media = None, file: str = None) -> bool:
         try:
-            with open(file, "wb") as f:
-                f.write(media.value)
+            # Takes the bytes before it opens (and empties) the file
+            Path(file).write_bytes(media.value)
             return True
-        except (TypeError, ValueError) as e:
+        except (OSError, TypeError, ValueError) as e:
             QMessageBox.critical(self, "Error", f"Media couldn't be saved: {file}: {e}")
         except AttributeError as e:
             QMessageBox.critical(self, "Error", f"No chosen media to save: {e}")

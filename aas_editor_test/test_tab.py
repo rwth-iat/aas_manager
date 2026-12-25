@@ -58,6 +58,20 @@ def test_path_bar_shows_one_segment_per_level(qapp) -> None:
     assert [b.text() for b in bar.segments] == ["file.aasx", "Submodel", "Collection"]
 
 
+def test_path_bar_shows_ampersand(qapp) -> None:
+    from PyQt6.QtGui import QStandardItem, QStandardItemModel
+
+    from aas_editor.widgets.tab import PathBar
+
+    model = QStandardItemModel()
+    model.appendRow(QStandardItem("https://example.com/?a=1&b=2"))
+    bar = PathBar()
+    bar.resize(1000, 30)
+    bar.setIndex(model.index(0, 0))
+    [segment] = bar.segments
+    assert segment.text() == "https://example.com/?a=1&&b=2"  # && is drawn as &
+
+
 def test_click_on_segment_emits_its_item(qapp) -> None:
     from aas_editor.widgets.tab import PathBar
 
