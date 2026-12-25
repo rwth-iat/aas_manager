@@ -18,7 +18,8 @@ from PyQt6.QtCore import QObject, QVariant, QEvent, QChildEvent
 
 from aas_editor.package import StoredFile
 from aas_editor import settings
-from aas_editor.utils.util import getAttrDoc, simplifyInfo, getLimitStr, getAttrTypeHint, getIterItemTypeHint
+from aas_editor.utils.util import getAttrDoc, simplifyInfo, getLimitStr, getAttrTypeHint, getIterItemTypeHint, \
+    plainTip
 from aas_editor.utils.util_type import checkType, getTypeName, getTypeHintName, isIterable
 from PyQt6.QtCore import Qt
 
@@ -57,7 +58,7 @@ class StandardItem(QObject):
 
     @property
     def displayValue(self):
-        return simplifyInfo(self.obj, self.objectName)
+        return simplifyInfo(self.obj)
 
     @property
     def obj(self):
@@ -121,10 +122,10 @@ class StandardItem(QObject):
 
     def updateIcon(self):
         if isinstance(self.obj, StoredFile):
-            self.obj: StoredFile
-            content_type: str = settings.MEDIA_TYPES_INFOS.get(
-                type(self.obj),{settings.CONTENT_TYPE_ATTR: "N/A"})[settings.CONTENT_TYPE_ATTR]
-            self.icon = QIcon(settings.MIME_TYPE_ICON_DICT.get(content_type, settings.FILE_ICON))
+            mimeType = self.obj.mime_type
+            icons = settings.MIME_TYPE_ICON_DICT
+            self.icon = QIcon(icons.get(
+                mimeType, icons.get(mimeType.partition("/")[0], settings.FILE_ICON)))
         else:
             try:
                 self.icon = settings.getCharsIcon(settings.TYPE_SHORTS_DICT[type(self.obj)])
@@ -163,7 +164,10 @@ class StandardItem(QObject):
         if role == Qt.ItemDataRole.WhatsThisRole:
             return self.doc
         if role in (Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.StatusTipRole):
-            return self._getTooltipRoleData(column, column_name)
+            tip = self._getTooltipRoleData(column, column_name)
+            if role == Qt.ItemDataRole.ToolTipRole and isinstance(tip, str):
+                return plainTip(tip)
+            return tip
         if role == Qt.ItemDataRole.DisplayRole:
             return self._getDisplayRoleData(column, column_name)
         if role == Qt.ItemDataRole.EditRole:
@@ -295,14 +299,14 @@ class StandardItem(QObject):
 
     def getTypeHint(self):
         attrTypehint = None
-        attrName = self.data(settings.NAME_ROLE)
 
-        try:
-            attrTypehint = getAttrTypeHint(type(self.parentObj), attrName, delOptional=False)
-            return attrTypehint
-        except KeyError as e:
-            # Expected for items in iterables; resolved by the fallback below
-            logging.debug(e)
+        if self.objName:  # not an element: its idShort may equal an attribute's name
+            try:
+                return getAttrTypeHint(type(self.parentObj), self.objName,
+                                       delOptional=False)
+            except KeyError as e:
+                # Expected for items in iterables; resolved by the fallback below
+                logging.debug(e)
 
         if isIterable(self.parentObj):
             attrTypehint = ClassesInfo.addType(type(self.parentObj))

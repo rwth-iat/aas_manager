@@ -40,6 +40,11 @@ dev = [
     { name = "pytest" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "basyx-python-sdk", git = "https://github.com/rwth-iat/basyx-python-sdk?subdirectory=sdk&rev=aas_manager%2Fdevelop" },
@@ -62,6 +67,9 @@ requires-dist = [
     { name = "pytz", specifier = ">=2023.3" },
 ]
 provides-extras = ["dev", "build"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8.0" }]
 
 [[package]]
 name = "altgraph"

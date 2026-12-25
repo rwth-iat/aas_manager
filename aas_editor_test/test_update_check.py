@@ -35,13 +35,32 @@ def test_latest_release_reads_tag_and_page(qapp, tmp_path) -> None:
 
 
 @pytest.mark.parametrize("content", ["not json", '{"no": "tag"}',
-                                     '{"tag_name": "v1.x", "html_url": "u"}'])
+                                     '{"tag_name": "v1.x", "html_url": "u"}',
+                                     '{"tag_name": null, "html_url": "u"}'])
 def test_latest_release_is_none_on_bad_answer(qapp, tmp_path, content) -> None:
     from aas_editor.update_check import latestRelease
 
     file = tmp_path / "latest.json"
     file.write_text(content)
     assert latestRelease(file.as_uri()) is None
+
+
+def test_latest_release_is_none_on_broken_http(qapp) -> None:
+    # Not an OSError: it would end the thread, and a manual check says nothing
+    import socket
+    import threading
+
+    from aas_editor.update_check import latestRelease
+
+    def answer() -> None:
+        connection, _ = server.accept()
+        connection.recv(4096)
+        connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{")
+        connection.close()
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=answer, daemon=True).start()
+        assert latestRelease(f"http://127.0.0.1:{server.getsockname()[1]}/") is None
 
 
 def test_latest_release_is_none_when_unreachable(qapp, tmp_path) -> None:

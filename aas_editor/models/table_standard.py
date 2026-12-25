@@ -8,11 +8,10 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
-import copy
 import logging
 import traceback
 from collections import namedtuple, deque
-from collections.abc import MutableMapping, MutableSequence
+from collections.abc import Collection, MutableMapping, MutableSequence
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Union, AbstractSet, List, Optional
 
@@ -20,17 +19,19 @@ from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QSize, \
     QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
+from basyx.aas.model import AdministrativeInformation, ConstrainedList, \
+    Identifiable, NamespaceSet, Reference
 
 from aas_editor.models import StandardItem
-from aas_editor.package import Package, StoredFile
+from aas_editor.package import Package
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_COLUMN, \
     VALUE_COLUMN, PACKAGE_ROLE, PACK_ITEM_ROLE, DEFAULT_FONT, ADD_ITEM_ROLE, CLEAR_ROW_ROLE, \
     DATA_CHANGE_FAILED_ROLE, IS_LINK_ROLE, TYPE_COLUMN, \
-    TYPE_CHECK_ROLE, TYPE_ROLE, UNDO_ROLE, REDO_ROLE, MAX_UNDOS, UPDATE_ROLE, TYPE_HINT_COLUMN, COLUMN_NAME_ROLE, \
+    TYPE_ROLE, UNDO_ROLE, REDO_ROLE, MAX_UNDOS, UPDATE_ROLE, TYPE_HINT_COLUMN, COLUMN_NAME_ROLE, \
     LINKED_ITEM_ROLE, COPY_ROLE
 from aas_editor.settings import DICT_TYPES, NOT_GIVEN
-from aas_editor.settings.colors import LINK_BLUE, CHANGED_BLUE, NEW_GREEN
-from aas_editor.utils.util import actualizeAASParents
+from aas_editor.settings.colors import textColors
+from aas_editor.utils.util import copyWithoutParent, toValueType
 
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.additional.classes import DictItem
@@ -40,10 +41,14 @@ SetDataItem = namedtuple("SetDataItem", ("index", "value", "role"))
 Reinsert = namedtuple("Reinsert", ("obj", "row"))
 # item: what undoes the change in model; pack: the file it changed;
 # top: its top-level row, which moves when rows above it go (a file closed);
-# path: rows from the top to item.index, and its column
+# path: (row, its object) from the top to item.index, and its column
 HistoryEntry = namedtuple("HistoryEntry",
                           ("model", "item", "pack", "top", "path", "column"))
 Step = List[HistoryEntry]
+
+
+class RefusedEdit(ValueError):
+    """The edit is not possible: the user is told why, it is no bug to report."""
 
 
 class History(QObject):
@@ -67,7 +72,7 @@ class History(QObject):
         path = []
         top = parent = index
         while parent.isValid():
-            path.insert(0, parent.row())
+            path.insert(0, (parent.row(), model.objByIndex(parent).obj))
             top, parent = parent, parent.parent()
         entry = HistoryEntry(model, item, model.data(index, PACKAGE_ROLE),
                              QPersistentModelIndex(top), path, index.column())
@@ -132,16 +137,21 @@ class History(QObject):
     def _index(entry: HistoryEntry) -> QModelIndex:
         """The entry's row; found again by its path if the rows were rebuilt.
 
-        Undone in reverse order, the tree has the shape it had at record time.
+        Undone in reverse order, the tree has the shape it had at record time,
+        but a set (e.g. the submodels of a file) may list its objects in another
+        order: the object tells the row then.
         """
         if entry.item.index.isValid():
             return QModelIndex(entry.item.index)
-        rows = list(entry.path)
-        if rows and entry.top.isValid():
-            rows[0] = entry.top.row()
+        path = list(entry.path)
+        if path and entry.top.isValid():
+            path[0] = (entry.top.row(), path[0][1])
         index = QModelIndex()
-        for depth, row in enumerate(rows, start=1):
-            column = entry.column if depth == len(rows) else 0
+        for depth, (row, obj) in enumerate(path, start=1):
+            objs = [item.obj for item in entry.model.objByIndex(index).children()]
+            if row >= len(objs) or objs[row] is not obj:
+                row = next((i for i, other in enumerate(objs) if other is obj), row)
+            column = entry.column if depth == len(path) else 0
             index = entry.model.index(row, column, index)
         return index
 
@@ -170,14 +180,17 @@ def insertAt(
     if isinstance(container, MutableSequence):
         container.insert(len(container) if row is None else row, obj)
         return
+    if not isinstance(container, DICT_TYPES) and obj in container:
+        # The set would not change, but undo would take out its only entry
+        raise RefusedEdit(f"Entry already exists: {obj}")
     # Sets and dicts keep insertion order: re-add the items after row
     tail = [] if row is None else list(container)[row:]
     if isinstance(container, DICT_TYPES):
         if obj.key in container:  # the add would overwrite that entry's text
-            raise KeyError(f"Key already exists: {obj.key}")
-        tailItems = [(key, container.pop(key)) for key in tail]
-        container[obj.key] = obj.value
-        container.update(tailItems)
+            raise RefusedEdit(f"Key already exists: {obj.key}")
+        container[obj.key] = obj.value  # first: a language set must not get empty
+        for key in tail:
+            container[key] = container.pop(key)
     else:
         before = list(container)
         try:
@@ -192,6 +205,88 @@ def insertAt(
             for item in before:
                 container.add(item)
             raise
+
+
+def checkValueType(obj: Any, valueType: Optional[type], ignore: str = "") -> None:
+    """:raise RefusedEdit if a value of obj could not be read as valueType"""
+    for attr in ("value", "min", "max"):
+        value = getattr(obj, attr, None)
+        if attr == ignore or value is None:
+            continue
+        try:
+            toValueType(value, valueType)
+        except (ValueError, TypeError) as e:
+            raise RefusedEdit(f"Change or clear the {attr} first, it does not fit "
+                              f"the new value type: {value}") from e
+
+
+def checkReadable(obj: Any, name: str, value: Any, pack: Optional[Package]) -> None:
+    """:raise RefusedEdit if basyx sets the value, but could not open the saved file"""
+    if name == "version" and isinstance(obj, AdministrativeInformation) \
+            and not value and obj.revision:
+        raise RefusedEdit("Clear the revision first, it requires a version "
+                          "(Constraint AASd-005)")
+    if name == "supplemental_semantic_id" and value and obj.semantic_id is None:
+        raise RefusedEdit("Set the semantic_id first, supplemental ones require it "
+                          "(Constraint AASd-118)")
+    if name == "id" and isinstance(obj, Identifiable) and pack is not None \
+            and any(other.id == value for other in pack.objStore if other is not obj):
+        raise RefusedEdit(f"Another object of the file has this id: {value}")
+    if name == "value_type":
+        checkValueType(obj, value)
+
+
+def replaceAttr(obj: Any, name: str, value: Any, pack: Optional[Package] = None) -> Any:
+    """Set an attribute of an AAS object of pack; return what sets it back."""
+    checkReadable(obj, name, value, pack)
+    oldValue = getattr(obj, name)
+    if isinstance(oldValue, (NamespaceSet, ConstrainedList)):
+        return replaceContent(oldValue, value)
+    if isinstance(oldValue, (list, set)) and value is not None:
+        # Not basyx's default (), to which nothing can be added, nor a dialog's list
+        value = type(oldValue)(value)
+    elif value is None and name in ("submodel", "is_case_of"):
+        value = set()  # as basyx's constructors do: None takes no additions
+    elif isinstance(value, (str, Reference)) and value == oldValue:
+        return oldValue  # basyx would find its name taken, by the object itself
+
+    # basyx takes an object with a new id_short, semantic_id... out of its sets and
+    # adds it at the end, or not at all if a rule refuses it
+    sets = getattr(getattr(obj, "parent", None), "namespace_element_sets", ())
+    places = [(set_, row) for set_ in sets
+              for row, item in enumerate(set_) if item is obj]
+    try:
+        setattr(obj, name, value)
+    except Exception:
+        for set_, row in places:
+            if obj not in set_:
+                setattr(obj, name, oldValue)
+                insertAt(set_, obj, row)
+        raise
+    for set_, row in places:
+        if row < len(set_) - 1 and list(set_)[row] is not obj:
+            set_.remove(obj)
+            insertAt(set_, obj, row)
+    return oldValue
+
+
+def replaceContent(container: Union[NamespaceSet, ConstrainedList],
+                   items: Iterable) -> list:
+    """Replace the items of a container basyx keeps; return the old ones."""
+    before, items = list(container), list(items)
+    if isinstance(container, ConstrainedList):
+        container[:] = items
+        return before
+    try:
+        container.clear()
+        for item in items:
+            container.add(item)
+    except Exception:
+        container.clear()
+        for item in before:
+            container.add(item)
+        raise
+    return before
 
 
 class StandardTable(QAbstractItemModel):
@@ -325,8 +420,8 @@ class StandardTable(QAbstractItemModel):
         if isinstance(parentObj, (AbstractSet, MutableSequence, *DICT_TYPES)):
             insertAt(parentObj, obj, row)
         else:
-            raise AttributeError(
-                f"Object couldn't be added: parent obj type is not appendable: {type(parentObj)}")
+            raise RefusedEdit(
+                f"Nothing can be added to an object of type: {type(parentObj).__name__}")
 
     def _addItem(self, parent: QModelIndex, itemInitKwargs, row: Optional[int] = None):
         row = self.rowCount(parent) if row is None else row
@@ -344,11 +439,6 @@ class StandardTable(QAbstractItemModel):
             history.record(self, SetDataItem(index=QPersistentModelIndex(itemIndex),
                                              value=NOT_GIVEN, role=CLEAR_ROW_ROLE))
         return itemIndex
-
-    def insertRows(self, row: int, count: int, parent: QModelIndex = ...) -> bool:
-        self.beginInsertRows(parent, row, row + count - 1)
-        self.endInsertRows()
-        return True
 
     def beingRemoved(self, index: QModelIndex) -> bool:
         """True if index or one of its parents is in the rows being removed."""
@@ -373,6 +463,9 @@ class StandardTable(QAbstractItemModel):
             self.refreshing = False
 
     def _update(self, index: QModelIndex) -> bool:
+        # Rows hang below column 0: announced for another column, views would keep
+        # the old rows, with pointers to deleted items
+        index = index.siblingAtColumn(0)
         item = self.objByIndex(index)
         if not getattr(item, "populated", True):
             # Rows never built (never expanded): they get built from the new
@@ -383,9 +476,15 @@ class StandardTable(QAbstractItemModel):
             if oldRows:
                 self.removeRows(0, oldRows, index)  # announces the removal itself
             item.populate()
-            newRows = len(item.children())
+            newRows = item.children()
             if newRows:
-                self.beginInsertRows(index, 0, newRows - 1)
+                # Announced first: a proxy that has not seen index yet reads its
+                # rows now, and would count rows already there twice
+                for row in newRows:
+                    row.setParent(None)
+                self.beginInsertRows(index, 0, len(newRows) - 1)
+                for row in newRows:
+                    row.setParent(item)
                 self.endInsertRows()
         # The row itself; the last column must exist, or views ignore the signal
         lastColumn = self.columnCount(index.parent()) - 1
@@ -418,17 +517,11 @@ class StandardTable(QAbstractItemModel):
         if role == COPY_ROLE:
             try:
                 if index.column() in (ATTRIBUTE_COLUMN, VALUE_COLUMN):
-                    objToCopy = index.data(OBJECT_ROLE)
-                    objToCopy = copy.deepcopy(objToCopy) #FIXME
-                    actualizeAASParents(objToCopy)  # TODO check if there is a better solution to del aas parents
-                    return objToCopy
+                    return copyWithoutParent(index.data(OBJECT_ROLE))
                 elif index.column() in (TYPE_COLUMN, TYPE_HINT_COLUMN):
                     return index.data(Qt.ItemDataRole.DisplayRole)
                 else:
-                    objToCopy = index.data(Qt.ItemDataRole.EditRole)
-                    objToCopy = copy.deepcopy(objToCopy)
-                    actualizeAASParents(objToCopy)  # TODO check if there is a better solution to del aas parents
-                    return objToCopy
+                    return copyWithoutParent(index.data(Qt.ItemDataRole.EditRole))
             except Exception as e:
                 tb = traceback.format_exc()
                 self.lastErrorMsg = f"Error occurred copying {index.data(NAME_ROLE)}: {e}\n\n{tb}"
@@ -443,12 +536,12 @@ class StandardTable(QAbstractItemModel):
         column = index.column()
         # color fg in red if obj type and typehint don't fit
         if index.data(IS_LINK_ROLE):
-            return LINK_BLUE
+            return textColors().link
         elif column == ATTRIBUTE_COLUMN:
             if self.objByIndex(index).new:
-                return NEW_GREEN
+                return textColors().new
             elif self.objByIndex(index).changed:
-                return CHANGED_BLUE
+                return textColors().changed
         return QVariant()
 
     def _getFont(self, index: QModelIndex):
@@ -500,9 +593,9 @@ class StandardTable(QAbstractItemModel):
         elif role == CLEAR_ROW_ROLE:
             try:
                 parent = index.parent()
-                self.clearRow(index.row(), parent, value)
+                cleared = self.clearRow(index.row(), parent, value)
                 self.dataChanged.emit(parent, parent)
-                return True
+                return cleared
             except Exception as e:
                 tb = traceback.format_exc()
                 self.lastErrorMsg = f"{index.data(NAME_ROLE)} could not be deleted or set to default: {e}\n\n{tb}"
@@ -553,24 +646,30 @@ class StandardTable(QAbstractItemModel):
             item.obj = newValue
         elif isinstance(item.obj, DictItem):
             oldValue: DictItem = item.obj
-            if newValue.key != oldValue.key and newValue.key in parentObj:
-                # update() would overwrite the other entry's text
-                raise KeyError(f"Key already exists: {newValue.key}")
-            item.obj = newValue
             if newValue.key != oldValue.key:
+                # Added first: it may be refused, or replace the only language
+                insertAt(parentObj, newValue, list(parentObj).index(oldValue.key))
                 parentObj.pop(oldValue.key)
-            parentObj.update([item.obj])
+            else:
+                parentObj[newValue.key] = newValue.value
+            item.obj = newValue
+        elif isinstance(parentObj, tuple):
+            raise RefusedEdit("Edit the whole object instead of one entry")
         else:
-            oldValue = getattr(parentObj, item.objName)
             try:
-                setattr(parentObj, item.objName, newValue)
+                oldValue = replaceAttr(parentObj, item.objName, newValue,
+                                       index.data(PACKAGE_ROLE))
             except TypeError as e:
                 # FIXME: Warning:pyi40aas specific code part for setting Property.value
-                try:
-                    valueTypeItem = self.match(QModelIndex(), Qt.ItemDataRole.DisplayRole, "value_type", 1)[0]
-                    self.setData(valueTypeItem, type(newValue), Qt.ItemDataRole.EditRole)
-                except IndexError:
+                valueTypeRow = next((row for row, i in enumerate(item.parent().children())
+                                     if i.objName == "value_type"), None)
+                if valueTypeRow is None:
                     raise e
+                checkValueType(parentObj, type(newValue), ignore=item.objName)
+                oldValue = getattr(parentObj, item.objName)
+                setattr(parentObj, item.objName, None)  # it fits only the old type
+                self.setData(self.index(valueTypeRow, 0, index.parent()),
+                             type(newValue), Qt.ItemDataRole.EditRole)
                 setattr(parentObj, item.objName, newValue)
             item.obj = getattr(parentObj, item.objName)
         return newValue, oldValue
@@ -605,7 +704,9 @@ class StandardTable(QAbstractItemModel):
 
     def clearRows(self, row: int, count: int,
                   parent: QModelIndex = ..., defaultVal=NOT_GIVEN) -> bool:
-        """Delete rows if they are children of Iterable else set to Default"""
+        """Delete rows if they are children of Iterable else set to Default.
+
+        False if that changed nothing: it was refused, or was the default."""
         parentItem = self.objByIndex(parent)
         parentObj = parentItem.data(OBJECT_ROLE)
 
@@ -623,11 +724,13 @@ class StandardTable(QAbstractItemModel):
             if isinstance(parentObj, (MutableSequence, *DICT_TYPES, AbstractSet,
                                       DictSupplementaryFileContainer)):
                 if isinstance(parentObj, DictSupplementaryFileContainer):
-                    # A copy outside the package: undo adds the file again
+                    # Kept outside the package: undo adds the file again, as the
+                    # same object: older steps (a rename) are of it
+                    oldValue, name = child.obj, child.obj.name
                     kept = DictSupplementaryFileContainer()
-                    oldValue = StoredFile(kept.add_file(
-                        child.obj.name, child.obj.file(), child.obj.mime_type), kept)
-                    parentObj.delete_file(child.obj.name)
+                    kept.add_file(name, oldValue.file(), oldValue.mime_type)
+                    parentObj.delete_file(name)
+                    oldValue.setFileStore(name, kept)
                 elif isinstance(parentObj, MutableSequence):
                     oldValue = parentObj.pop(currRow)
                 elif isinstance(parentObj, DICT_TYPES):
@@ -647,17 +750,21 @@ class StandardTable(QAbstractItemModel):
                                                  role=ADD_ITEM_ROLE))
             else:
                 if not defaultVal == NOT_GIVEN:
+                    if child.obj == defaultVal or (
+                            isinstance(child.obj, Collection)
+                            and not child.obj and not defaultVal):
+                        return False  # already cleared: no undo step
                     index = self.index(currRow, 0, parent)
-                    self.setData(index, defaultVal, Qt.ItemDataRole.EditRole)
+                    if not self.setData(index, defaultVal, Qt.ItemDataRole.EditRole):
+                        return False
                 elif isinstance(child.obj, Package):
                     # close package: not undone, and its changes neither
                     self.removeRow(currRow, parent)
                     history.forget(child.obj)
+                elif isinstance(parentObj, tuple):
+                    raise RefusedEdit("Edit the whole object instead of one entry")
                 else:
-                    raise TypeError(
-                        f"Unknown parent object type: "
-                        f"object could not be deleted or set to default: "
-                        f"{type(parentObj)}")
+                    raise RefusedEdit(f"{child.objectName} is required")
         return True
 
     def clearRow(self, row: int, parent: QModelIndex = ..., defaultVal=NOT_GIVEN) -> bool:

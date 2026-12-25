@@ -151,6 +151,16 @@ class TestSearchBar:
         assert waitUntil(qapp, lambda: bar.foundItems != [], timeout=2)
         assert names(bar.foundItems) == ["apple", "apple-red", "pineapple"]
 
+    def test_closing_the_bar_shows_all_rows(self, bar) -> None:
+        rows = len(list(bar.model.iterItems()))
+        bar.filterBtn.setChecked(True)
+        bar.searchLine.setText("no such text")
+        bar.search()
+        assert len(list(bar.model.iterItems())) == 0
+        bar.closeBtn.click()
+        assert len(list(bar.model.iterItems())) == rows
+        assert bar.isHidden()
+
     def test_filtering_does_not_move_current_item(self, bar, view) -> None:
         current = view.model().index(1, 0)  # "stones"
         view.setCurrentIndex(current)

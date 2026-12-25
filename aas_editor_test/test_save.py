@@ -2,13 +2,14 @@
 # QtWebEngineWidgets must be imported before the QApplication exists (qapp)
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import shutil
+import zipfile
 from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QModelIndex
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
-from aas_editor.settings.app_settings import OPENED_PACKS_ROLE
+from aas_editor.settings.app_settings import OPENED_PACKS_ROLE, PACKAGE_ROLE
 
 from aas_editor_test.conftest import TEST_FILES_DIR
 from aas_editor_test.test_performance import newPackTreeView
@@ -442,3 +443,68 @@ def test_revert_keeps_tolerant_reading_and_clears_undo(
     [reopened] = view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
     assert reopened.dropped  # read tolerantly again
     assert not history.undoSteps  # undo cannot bring the discarded file back
+
+
+def test_delete_closes_the_selected_files(qapp, copies, tmp_path, boxes) -> None:
+    from PyQt6.QtCore import QItemSelectionModel
+
+    c = tmp_path / "c.json"
+    shutil.copy(SAMPLE, c)
+    view = newPackTreeView()
+    opened(view, *copies, c)
+    view.setCurrentIndex(view.model().index(0, 0))
+    view.selectionModel().select(view.model().index(2, 0),
+                                 QItemSelectionModel.SelectionFlag.Select)
+    view.onDelClear()
+    [left] = view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+    assert left.name == "b.json" and boxes == []
+
+
+def test_file_open_under_another_path_is_the_same_file(
+    qapp, copies, tmp_path, boxes
+) -> None:
+    a, b = copies
+    link = tmp_path / "link.json"
+    link.symlink_to(a)
+    view = newPackTreeView()
+    _, packB = opened(view, a, b)
+    view.openPack(str(link))
+    assert not view.loadingFiles()  # shown, not opened a second time
+    assert view.currentIndex().data(PACKAGE_ROLE).file == a
+    before = a.read_bytes()
+    assert not view.savePack(packB, str(link))  # would overwrite the open a.json
+    assert [(kind, title) for kind, title, _ in boxes] == [("warning", "Not saved")]
+    assert a.read_bytes() == before
+
+
+def test_save_without_file_type_says_so(qapp, tmp_path, boxes) -> None:
+    view = newPackTreeView()
+    [pack] = opened(view, WITH_FILES)
+    assert not view.savePack(pack, str(tmp_path / "name"))
+    [(kind, title, text)] = boxes  # not the question about embedded files
+    assert kind == "warning" and ".aasx" in text and text.endswith(": name")
+
+
+def test_revert_reopens_tolerantly_without_dropped_objects(
+    qapp, tmp_path, boxes
+) -> None:
+    from aas_editor.package import Package
+    from aas_editor_test.test_open_async import waitUntil
+
+    # Only its embedded file is missing: opens tolerantly, nothing is dropped
+    src = tmp_path / "src.aasx"
+    shutil.copy(WITH_FILES, src)
+    broken = tmp_path / "broken.aasx"
+    with zipfile.ZipFile(src) as old, zipfile.ZipFile(broken, "w") as new:
+        for info in old.infolist():
+            if "/files/" not in info.filename:
+                new.writestr(info, old.read(info))
+    view = newPackTreeView()
+    pack = Package(broken, failsafe=True)
+    assert not pack.dropped
+    view.add_pack_to_tree(pack)
+    view.setCurrentIndex(view.model().index(0, 0))
+    view.revertPackWithDialog()
+    assert waitUntil(qapp, lambda: not view.loadingFiles())
+    [reopened] = view.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+    assert reopened is not pack and boxes == []

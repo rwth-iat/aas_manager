@@ -13,7 +13,7 @@ from basyx.aas.model import Key, KeyTypes, File, Blob, SubmodelElement, \
     SubmodelElementList
 from basyx.aas.model.datatypes import String
 
-from aas_editor.additional.classes import DictItem
+from aas_editor.additional.classes import typedDictItem
 
 CATEGORIES = ["CONSTANT", "PARAMETER", "VARIABLE"]
 
@@ -92,7 +92,7 @@ DEFAULT_COMPLETIONS = {
     Blob: {
         "content_type": MIME_TYPES
     },
-    DictItem: {
+    typedDictItem(str, str): {  # an entry of a language string set
         "key": LANGUAGES
     },
     Property: {

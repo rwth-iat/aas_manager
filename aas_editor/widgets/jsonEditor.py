@@ -7,9 +7,26 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import json
+
 from PyQt6.Qsci import QsciLexer, QsciLexerJSON, QsciLexerXML, QsciScintilla
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QWidget
+from basyx.aas.adapter.json import StrictAASFromJsonDecoder
+
+
+def aasFromJson(text: str) -> object:
+    """Strict: the tolerant decoder leaves out the children it cannot read.
+
+    :raise ValueError with a message for the user"""
+    try:
+        return json.loads(text, cls=StrictAASFromJsonDecoder)
+    except json.JSONDecodeError:
+        raise
+    except (KeyError, TypeError, ValueError, RecursionError,
+            NotImplementedError) as e:  # missing or wrong fields, year 10000
+        reason = str((e.args or [e])[0]).split(" >>> ")[0]  # after it comes the whole object
+        raise ValueError(f"Not a valid AAS object: {reason}") from e
 
 
 class JSONEditor(QsciScintilla):
@@ -24,6 +41,7 @@ class JSONEditor(QsciScintilla):
         # We tell it to display numbers in the first margin
         self.setMarginType(0, QsciScintilla.MarginType.NumberMargin)
         self.setMarginWidth(0, "0000") # Initial width for 4 digits
+        self.linesChanged.connect(self._fitLineNumbers)
         self.setMarginsForegroundColor(QColor("#888888"))
 
         # 3. Indentation & Tabs
@@ -43,16 +61,20 @@ class JSONEditor(QsciScintilla):
 
         self.apply_dark_theme()
 
+    def _fitLineNumbers(self) -> None:
+        self.setMarginWidth(0, "0" * max(4, len(str(self.lines()))))
 
     def apply_dark_theme(self):
         # 1. Set Main Editor Colors
         self.setColor(QColor("#abb2bf"))  # Default Text Color (Light Grey)
         self.setPaper(QColor("#282c34"))  # Background Color (Dark Grey)
         self.setCaretForegroundColor(QColor("white"))  # Cursor Color
+        self.setMatchedBraceBackgroundColor(QColor("#4b5263"))
+        self.setMatchedBraceForegroundColor(QColor("white"))
 
         # 2. Set Margin (Line Number) Colors
         self.setMarginsBackgroundColor(QColor("#282c34"))
-        self.setMarginsForegroundColor(QColor("#5c6370"))  # Line Number Color
+        self.setMarginsForegroundColor(QColor("#7f848e"))  # Line Number Color
 
         # 3. Configure Lexer Styles (JSON specific)
         # Get the lexer (assuming self.lexer is already set)
@@ -89,7 +111,7 @@ class JSONEditor(QsciScintilla):
             set_style(QsciLexerXML.XMLEnd, "#56b6c2")
             set_style(QsciLexerXML.Entity, "#56b6c2")
             set_style(QsciLexerXML.CDATA, "#98c379")
-            self.setFoldMarginColors(QColor("#282c34"), QColor("#abb2bf"))
+            self.setFoldMarginColors(QColor("#282c34"), QColor("#282c34"))
             return
 
         # --- JSON Syntax Colors (VS Code / One Dark inspired) ---
@@ -117,4 +139,4 @@ class JSONEditor(QsciScintilla):
 
         # 6. Set Folding Colors (optional, for dark mode visibility)
         # Background color for the folding margin
-        self.setFoldMarginColors(QColor("#282c34"), QColor("#abb2bf"))
+        self.setFoldMarginColors(QColor("#282c34"), QColor("#282c34"))

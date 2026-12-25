@@ -11,7 +11,7 @@
 could not be opened."""
 from typing import Dict, List
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, \
     QVBoxLayout, QWidget
 
@@ -30,7 +30,8 @@ class NoticeBar(QFrame):
             "#noticeBar { background: rgba(230, 160, 0, 0.18); border-radius: 3px; "
             "border: 1px solid rgba(230, 160, 0, 0.6); }"
             "#noticeBar QLabel { background: transparent; border: none; }")
-        self.label = QLabel(f"⚠ {text}", self, wordWrap=True)
+        self.label = QLabel(f"⚠ {text}", self, wordWrap=True,
+                            textFormat=Qt.TextFormat.PlainText)
         self.closeBtn = QToolButton(self, icon=CLOSE_ICON, autoRaise=True,
                                     toolTip="Dismiss")
         self.closeBtn.clicked.connect(self._close)

@@ -7,66 +7,48 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap, QFont
+import functools
+
+from PyQt6.QtCore import QRect, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
 
-from aas_editor.settings.colors import LIGHT_BLUE
+from aas_editor.settings.colors import ICON_BLUE
 
-ICON_COLOR = QColor(LIGHT_BLUE.red(), LIGHT_BLUE.green(), LIGHT_BLUE.blue(), 225)
-ICON_COLOR_ACTIVE = QColor(LIGHT_BLUE.red(), LIGHT_BLUE.green(), LIGHT_BLUE.blue(), 255)
-ICON_COLOR_DISABLED = QColor(LIGHT_BLUE.red(), LIGHT_BLUE.green(), LIGHT_BLUE.blue(), 50)
+ICON_COLOR = ICON_BLUE
+ICON_COLOR_ACTIVE = ICON_BLUE.lighter(115)
+ICON_COLOR_DISABLED = QColor(ICON_BLUE.red(), ICON_BLUE.green(), ICON_BLUE.blue(), 90)
+ICON_COLOR_SELECTED = QColor("white")  # blue would vanish in a selected row
 
 
-def getCharsIcon(chars: str, font_size: int = 24, color: QColor = LIGHT_BLUE,
-                 background_color: QColor = QColor("transparent")):
-    """
-    Generate a QIcon from a string of characters.
-
-    Args:
-        chars (str): The characters to render as an icon (max 4 characters).
-        font_size (int): The font size for the characters.
-        color (QColor): The color of the characters.
-        background_color (QColor): The background color of the icon.
-
-    Returns:
-        QIcon: An icon created from the characters.
-    """
+@functools.cache  # each tree row has one: drawing it anew slows opening files
+def getCharsIcon(chars: str) -> QIcon:
+    """Icon of up to 4 characters."""
     if len(chars) > 4:
         raise ValueError("Max 4 characters allowed for an icon")
+    icon = QIcon()
+    icon.addPixmap(_charsPixmap(chars, ICON_COLOR), QIcon.Mode.Normal)
+    icon.addPixmap(_charsPixmap(chars, ICON_COLOR_SELECTED), QIcon.Mode.Selected)
+    return icon
 
-    # Create a pixmap to render the characters
-    size = font_size * 2  # Adjust size based on font size
-    pixmap = QPixmap(size, size)
-    pixmap.fill(background_color)  # Set background color
 
-    # Set up the painter
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-
-    # Set font
+def _charsPixmap(chars: str, color: QColor) -> QPixmap:
+    font_size = 24
+    size = font_size * 2
     font = QFont("Monospace")
     font.setPointSize(font_size)
     font.setBold(True)
+    width = max(size, QFontMetrics(font).horizontalAdvance(chars))
+    pixmap = QPixmap(size, size)
+    pixmap.fill(QColor("transparent"))
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / width, 1)  # wide texts get narrower, not cut off
     painter.setFont(font)
-
-    # Set pen color
     painter.setPen(color)
-
-    # Draw each character individually with tight spacing
-    char_width = font_size * 0.6  # Adjusted for a compact font
-    x_offset = 0  # Start drawing from the left padding
-    y_offset = (size - font_size) / 2  # Center vertically
-    char_spacing: int = 2
-    for char in chars:
-        # Draw the character at the current position
-        painter.drawText(int(x_offset), int(y_offset + font_size), char)
-        # Move the x_offset for the next character
-        x_offset += char_width + char_spacing
+    painter.drawText(QRect(0, 0, width, size), Qt.AlignmentFlag.AlignCenter, chars)
     painter.end()
-
-    # Convert the pixmap to a QIcon
-    return QIcon(pixmap)
+    return pixmap
 
 
 def transform_svg_to_icon(target_icon: QIcon, file_path,
@@ -89,7 +71,7 @@ def transform_svg_to_icon(target_icon: QIcon, file_path,
     def render_svg_with_color(file_path, color):
         """Render an SVG file with a specific color."""
         renderer = QSvgRenderer(file_path)
-        pixmap = QPixmap(renderer.defaultSize())
+        pixmap = QPixmap(renderer.defaultSize() * 4)  # sharp on HiDPI screens
         pixmap.fill(QColor("transparent"))  # Transparent background
         painter = QPainter(pixmap)
         renderer.render(painter)
@@ -103,10 +85,14 @@ def transform_svg_to_icon(target_icon: QIcon, file_path,
     pixmap_active = render_svg_with_color(file_path, color_active)
     pixmap_disabled = render_svg_with_color(file_path, color_disabled)
 
+    pixmap_selected = render_svg_with_color(file_path, ICON_COLOR_SELECTED)
+
     # Create a QIcon and add the pixmaps for each state
     target_icon.addPixmap(pixmap_normal, QIcon.Mode.Normal)  # Normal state
     target_icon.addPixmap(pixmap_active, QIcon.Mode.Active)  # Active state
     target_icon.addPixmap(pixmap_disabled, QIcon.Mode.Disabled)  # Disabled state
+
+    target_icon.addPixmap(pixmap_selected, QIcon.Mode.Selected)  # Selected state
 
     return target_icon
 

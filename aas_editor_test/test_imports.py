@@ -8,7 +8,12 @@ def testImportWithoutQApplication() -> None:
     """Modules must import before a QApplication exists (pytest collection)."""
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
     result = subprocess.run(
-        [sys.executable, "-c", "import aas_editor.dialogs, aas_editor.editorApp"],
+        [
+            sys.executable,
+            "-c",
+            # conftest first: keeps the import out of the developer's settings
+            "import aas_editor_test.conftest, aas_editor.dialogs, aas_editor.editorApp",
+        ],
         capture_output=True,
         text=True,
         env=env,

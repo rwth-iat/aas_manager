@@ -16,7 +16,7 @@ import functools
 import re
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from typing import Callable, Iterable, Iterator, List, Optional, Tuple
+from typing import Callable, Iterable, Iterator, List, Tuple
 
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
 from basyx.aas.model import Referable
@@ -74,7 +74,7 @@ def deepSearch(packs: Iterable[object], pattern: str, *, matchCase: bool = False
             if cancelled():
                 return result
             hits = ObjectHits(objects)
-            for path, text in _fields(objects[-1], (), set()):
+            for path, text in _fields(objects[-1], (), frozenset()):
                 if include and not any(fnmatchcase(path[0].lower(), f)
                                        for f in include):
                     continue
@@ -97,7 +97,8 @@ def _regex(pattern: str, matchCase: bool, wholeWord: bool, regExp: bool) -> re.P
     if not regExp:
         pattern = re.escape(pattern)
     if wholeWord:
-        pattern = rf"\b(?:{pattern})\b"
+        # Not \b: after "%" or "+" it asks for a letter to follow
+        pattern = rf"(?<!\w)(?:{pattern})(?!\w)"
     try:
         return re.compile(pattern, 0 if matchCase else re.IGNORECASE)
     except re.error as e:
@@ -132,8 +133,10 @@ def _treeObjects(obj: object,
 
 
 def _fields(value: object, path: FieldPath,
-            seen: set) -> Iterator[Tuple[FieldPath, str]]:
-    """Leaf texts as the detail tab shows them (see DetailedInfoItem.populate)."""
+            above: frozenset) -> Iterator[Tuple[FieldPath, str]]:
+    """Leaf texts as the detail tab shows them (see DetailedInfoItem.populate).
+
+    above: ids of the values around this one, to stop at a cycle."""
     if value is None or isinstance(value, (bytes, bytearray)):
         return
     if isinstance(value, settings.TYPES_WITH_INSTANCES_NOT_TO_POPULATE) \
@@ -143,17 +146,17 @@ def _fields(value: object, path: FieldPath,
         return
     if path and isinstance(value, Referable):
         return  # a child object: searched as its own tree object
-    if id(value) in seen:
+    if id(value) in above:
         return
-    seen.add(id(value))
+    above |= {id(value)}
     if isinstance(value, DICT_TYPES):
         for i, key in enumerate(value):
             yield from _fields(DictItem(key, value[key]),
-                               (*path, f"{getTypeName(DictItem)} {i}"), seen)
+                               (*path, f"{getTypeName(DictItem)} {i}"), above)
     elif _isSimpleIterableClass(type(value)):
         for i, item in enumerate(value):
             name = f"{getTypeName(item.__class__)} {i}"
-            yield from _fields(item, (*path, name), seen)
+            yield from _fields(item, (*path, name), above)
     else:
         for attr in getAttrs4detailInfo(value):
-            yield from _fields(getattr(value, attr), (*path, attr), seen)
+            yield from _fields(getattr(value, attr), (*path, attr), above)

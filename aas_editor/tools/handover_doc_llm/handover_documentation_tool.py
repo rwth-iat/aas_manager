@@ -19,9 +19,10 @@ from jsonschema import validate, ValidationError
 from pypdf import PdfReader
 
 from PyQt6.QtWidgets import QDialog, QPushButton, QVBoxLayout, QFileDialog, QLineEdit, QComboBox, \
-    QHBoxLayout, QLabel, QMessageBox, QListWidgetItem, QListWidget, QGroupBox, QFormLayout, QWidget, QCheckBox
+    QHBoxLayout, QLabel, QMessageBox, QListWidgetItem, QListWidget, QGroupBox, QFormLayout, QWidget, QCheckBox, \
+    QFrame, QScrollArea
 from PyQt6.QtCore import pyqtSignal, QThread, QUrl
-from PyQt6.QtGui import QCloseEvent, QIntValidator, QDesktopServices
+from PyQt6.QtGui import QIntValidator, QDesktopServices
 from basyx.aas.adapter.json import AASToJsonEncoder, AASFromJsonDecoder
 
 from basyx.aas.model import Submodel
@@ -44,10 +45,11 @@ DOCUMENT_ROLE = 1000
 MAX_CONTEXT_CHARS = 60_000
 
 
-def load_pages(path: str) -> List[Document]:
-    """One Document per PDF page, like langchain's PyPDFLoader."""
+def load_pages(path: str, pages_front: str = "", pages_end: str = "") -> List[Document]:
+    """One Document per selected PDF page; only those are read."""
+    pages = select_pages(list(enumerate(PdfReader(path).pages)), pages_front, pages_end)
     return [Document(page_content=page.extract_text().strip(), metadata={"source": path, "page": i})
-            for i, page in enumerate(PdfReader(path).pages)]
+            for i, page in pages]
 
 
 def limit_context(docs: List[Document], max_chars: int) -> List[Document]:
@@ -63,7 +65,7 @@ def limit_context(docs: List[Document], max_chars: int) -> List[Document]:
     return limited
 
 
-def select_pages(docs: List[Document], pages_front: str, pages_end: str) -> List[Document]:
+def select_pages(docs: list, pages_front: str, pages_end: str) -> list:
     """Keep the first pages_front and last pages_end pages (default 3 each, front -1 = all)."""
     front = int(pages_front) if pages_front.isdigit() or pages_front == "-1" else 3
     end = int(pages_end) if pages_end.isdigit() else 3
@@ -109,30 +111,29 @@ class PdfProcessingThread(QThread):
              "Task: Produce corrected JSON that matches the schema exactly.")
         ])
 
-        fix_chain = fix_prompt | llm
-        fixed = fix_chain.invoke({"schema": json.dumps(schema), "error": error_msg, "raw": raw_answer})
-
-        fixed_text = fixed.content if hasattr(fixed, "content") else str(fixed)
-        return fixed_text.strip()
+        # The parser also takes answers that are a list of blocks (reasoning models)
+        fix_chain = fix_prompt | llm | StrOutputParser()
+        return fix_chain.invoke({"schema": json.dumps(schema), "error": error_msg, "raw": raw_answer})
 
     def run(self):
         try:
-            # 1. Load the PDF pages
-            docs = load_pages(self.file_path)
+            # 1. Load the selected PDF pages
+            docs = load_pages(self.file_path, self.pages_front, self.pages_end)
+            if not any(doc.page_content for doc in docs):
+                # Without text the LLM would invent a document
+                raise ValueError("No text found in the selected pages. A scanned PDF "
+                                 "needs text recognition (OCR) first.")
 
-            # 2. Page Selection Logic
-            docs = select_pages(docs, self.pages_front, self.pages_end)
-
-            # 3. Cap the text
+            # 2. Cap the text
             docs = limit_context(docs, MAX_CONTEXT_CHARS)
 
-            # 4. Chain Execution
+            # 3. Chain Execution
             schema = json.loads(RESPONSE_SCHEMA)
             llm = self.init_llm(self.llm_provider, self.llm_model, self.api_key, schema=schema)
             chain = ChatPromptTemplate.from_template(PROMPT) | llm | StrOutputParser()
             answer = chain.invoke({"context": "\n\n".join(doc.page_content for doc in docs)})
 
-            # 5. JSON Validation
+            # 4. JSON Validation
             max_fix_attempts = 2
             last_error = None
 
@@ -164,8 +165,8 @@ class PdfProcessingThread(QThread):
 
             self.processing_error.emit(f"LLM response is not valid. Last error: {last_error}")
 
-        except Exception:
-            self.processing_error.emit(f"Error: {traceback.format_exc()}")
+        except Exception as e:
+            self.processing_error.emit(f"Error: {e}\n\n{traceback.format_exc()}")
 
 
 class AnswerDialog(QDialog):
@@ -206,20 +207,21 @@ class HandoverDocumentationToolDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Handover Documentation Extractor")
-        self.setMinimumSize(600, 700)
+        self.setMinimumSize(600, 500)
+        # All of it if the screen is high enough, else the content scrolls
+        self.resize(700, min(930, int(self.screen().availableGeometry().height() * 0.9)))
 
         self.documentListLabel = QLabel("Processed Documents:", self)
         self.documentListLabel.setFixedHeight(20)
         self.documentList = QListWidget(self)
-        self.documentList.setMaximumHeight(150)
-        self.documentList.setMinimumHeight(50)
+        self.documentList.setFixedHeight(50)  # grows with the documents
         self.documentList.setToolTip("List of processed documents")
 
 
         self.html_renderer = DropFileQWebEngineView(self, emptyViewMsg="Drop PDF file here",
                              description="Drop a PDF file to extract Handover Documentation (VDI 2770).")
         self.html_renderer.fileDropped.connect(self.processPdf)
-        self.html_renderer.setMinimumHeight(200)
+        self.html_renderer.setMinimumHeight(100)
 
         self.apiKeyLineEdit = QLineEdit(self, toolTip="API Key for LLM service",
                                         placeholderText="Enter API Key here",
@@ -273,13 +275,20 @@ class HandoverDocumentationToolDialog(QDialog):
         return [item.data(DOCUMENT_ROLE) for item in document_items]
 
     def _initLayout(self):
-        layout = QVBoxLayout(self)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        scrollArea = QScrollArea(self, widgetResizable=True)
+        scrollArea.setFrameShape(QFrame.Shape.NoFrame)
+        scrollArea.setWidget(content)
 
-        layout.addWidget(QLabel(TOOL_DESCRIPTION, self))
+        layout.addWidget(QLabel(TOOL_DESCRIPTION, self, wordWrap=True))
+
+        # On macOS fields keep their narrow default width otherwise
+        growing = QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
 
         # LLM settings group (provider, model, model-info, api key)
         gb_llm = QGroupBox("LLM Settings")
-        llm_form = QFormLayout()
+        llm_form = QFormLayout(fieldGrowthPolicy=growing)
 
         llm_form.addRow(QLabel("AI Provider:"), self.providerLineEdit)
 
@@ -296,7 +305,7 @@ class HandoverDocumentationToolDialog(QDialog):
 
         # Pages selection group
         gb_pages = QGroupBox("Processing Settings")
-        pages_layout = QFormLayout()
+        pages_layout = QFormLayout(fieldGrowthPolicy=growing)
         pages_layout.addRow(QLabel("Front X pages to analyze:", self), self.pagesFrontLineEdit)
         pages_layout.addRow(QLabel("End Y pages to analyze:", self), self.pagesEndLineEdit)
         pages_layout.addWidget(self.openPdfCheckbox)
@@ -305,7 +314,7 @@ class HandoverDocumentationToolDialog(QDialog):
 
         # Submodel group
         gb_id = QGroupBox("Handover Submodel")
-        sm_form = QFormLayout()
+        sm_form = QFormLayout(fieldGrowthPolicy=growing)
         sm_form.addRow(QLabel("Submodel ID*:", self), self.idLineEdit)
         sm_form.addRow(self.documentListLabel, self.documentList)
         sm_form.addWidget(self.chooseButton)
@@ -313,8 +322,13 @@ class HandoverDocumentationToolDialog(QDialog):
         gb_id.setLayout(sm_form)
 
         layout.addWidget(gb_id)
-        layout.addWidget(self.finishButton)
-        self.setLayout(layout)
+        dialogLayout = QVBoxLayout(self)
+        dialogLayout.setContentsMargins(0, 0, 0, 0)
+        dialogLayout.addWidget(scrollArea)
+        buttonLayout = QVBoxLayout()
+        buttonLayout.setContentsMargins(10, 0, 10, 10)
+        buttonLayout.addWidget(self.finishButton)
+        dialogLayout.addLayout(buttonLayout)
 
     def chooseAndProcessPdf(self):
         file, _ = QFileDialog.getOpenFileName(self, "Open PDF file", filter="PDF Files (*.pdf)")
@@ -353,7 +367,8 @@ class HandoverDocumentationToolDialog(QDialog):
             file,
             self.providerLineEdit.currentText(),
             model_text,
-            self.apiKeyLineEdit.text(),
+            # A pasted space makes HTTP errors and log lines that quote the key
+            self.apiKeyLineEdit.text().strip(),
             pages_front=self.pagesFrontLineEdit.text(),
             pages_end=self.pagesEndLineEdit.text(),
         )
@@ -391,20 +406,23 @@ class HandoverDocumentationToolDialog(QDialog):
             self.apiKeyLineEdit.setPlaceholderText("Enter API Key here")
             self.apiKeyLineEdit.setEchoMode(QLineEdit.EchoMode.Password)
             self.apiKeyLineEdit.setToolTip("API Key for LLM service")
+        # ChatVertexAI knows no key, only the Google Cloud login
+        self.apiKeyLineEdit.setEnabled(provider != "Google Vertex")
+        if provider == "Google Vertex":
+            self.apiKeyLineEdit.setPlaceholderText(
+                "Not used: run 'gcloud auth application-default login'")
 
     def _dropAnswer(self) -> None:
         """Closed while extracting: the LLM call can be neither stopped nor waited
         for (the app would hang); its late answer must open nothing."""
         if self.processingThread:
-            self.processingThread.blockSignals(True)
+            self.processingThread.show_answer_dialog.disconnect()
+            self.processingThread.processing_error.disconnect()
 
-    def reject(self) -> None:
+    def done(self, result: int) -> None:
+        """Every way out: finished, Esc or the close button."""
         self._dropAnswer()
-        super().reject()
-
-    def closeEvent(self, event: QCloseEvent) -> None:
-        self._dropAnswer()
-        super().closeEvent(event)
+        super().done(result)
 
     def _update_document_list_height(self):
         count = self.documentList.count()
@@ -434,16 +452,7 @@ class HandoverDocumentationToolDialog(QDialog):
                 self.documentList.addItem(item)
                 self._update_document_list_height()
 
-                self.adjustSize()
-                self.resize(max(self.width(), 600), max(self.height(), 650))
-
-                self.html_renderer.setHtml("""
-                    <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;">
-                        <div style="width:50px;height:50px;margin-bottom:20px;"><svg xmlns="http://www.w3.org/2000/svg" id="mdi-open-in-app" viewBox="0 0 24 24"><path d="M12,10L8,14H11V20H13V14H16M19,4H5C3.89,4 3,4.9 3,6V18A2,2 0 0,0 5,20H9V18H5V8H19V18H15V20H19A2,2 0 0,0 21,18V6A2,2 0 0,0 19,4Z" /></svg></div>
-                        <div style="text-align:center;">Drop another PDF file here</div>
-                        <div style="text-align:center;">Drop a PDF file to extract Handover Documentation (VDI 2770).</div>
-                    </div>
-                    """)
+                self._showDropHint()
 
                 QMessageBox.information(self, "Extraction Successful", "Document extracted successfully!")
                 return
@@ -451,6 +460,16 @@ class HandoverDocumentationToolDialog(QDialog):
                 messsageBoxes.ErrorMessageBox.withTraceback(self, str(e)).exec()
                 continue
         dialog.deleteLater()
+        self._showDropHint()  # cancelled: nothing is processed any more
+
+    def _showDropHint(self) -> None:
+        self.html_renderer.setHtml("""
+            <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;">
+                <div style="width:50px;height:50px;margin-bottom:20px;"><svg xmlns="http://www.w3.org/2000/svg" id="mdi-open-in-app" viewBox="0 0 24 24"><path d="M12,10L8,14H11V20H13V14H16M19,4H5C3.89,4 3,4.9 3,6V18A2,2 0 0,0 5,20H9V18H5V8H19V18H15V20H19A2,2 0 0,0 21,18V6A2,2 0 0,0 19,4Z" /></svg></div>
+                <div style="text-align:center;">Drop another PDF file here</div>
+                <div style="text-align:center;">Drop a PDF file to extract Handover Documentation (VDI 2770).</div>
+            </div>
+            """)
 
     def uniquePdfName(self, path: str) -> str:
         """Name of the PDF in the package.
@@ -474,9 +493,11 @@ class HandoverDocumentationToolDialog(QDialog):
     def finish_handover_documentation(self):
         try:
             if not self.documents:
-                messsageBoxes.ErrorMessageBox(self, "No documents extracted!").exec()
+                box = messsageBoxes.ErrorMessageBox(self)
+                box.setText("No documents extracted!")
+                box.exec()
                 return
-            id_ = self.idLineEdit.text() if self.idLineEdit.text() else "None"
+            id_ = self.idLineEdit.text().strip()
             handover_sm = documents2handover_documentation(self.documents, id_=id_)
             normalized_json = json.dumps(handover_sm, cls=AASToJsonEncoder)
             normalized_handover_sm = json.loads(normalized_json, cls=AASFromJsonDecoder)
@@ -484,6 +505,5 @@ class HandoverDocumentationToolDialog(QDialog):
             messsageBoxes.ErrorMessageBox.withTraceback(self, str(e)).exec()
             return
 
-
+        # The receiver closes the dialog once the submodel is in a file
         self.handoverExtracted.emit(normalized_handover_sm)
-        self.accept()

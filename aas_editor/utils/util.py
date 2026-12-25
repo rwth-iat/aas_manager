@@ -8,7 +8,9 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
+import copy
 import functools
+import gc
 import hashlib
 import mimetypes
 import tempfile
@@ -18,19 +20,19 @@ import re
 import typing
 from abc import ABCMeta
 from enum import Enum
-from typing import List, Dict, Type, Set, Any
+from typing import List, Dict, Optional, Type, Set, Any
 
 from PyQt6.QtCore import (
     Qt,
     QByteArray,
     QFile,
     QTextStream,
-    QModelIndex,
     QIODevice,
     QUrl,
 )
 from PyQt6.QtWidgets import QApplication
-from basyx.aas.model import NamespaceSet, Namespace, Reference, LangStringSet
+from basyx.aas.model import ConstrainedList, NamespaceSet, Namespace, Reference, LangStringSet
+from basyx.aas.model.datatypes import Base64Binary, from_xsd, xsd_repr
 
 if typing.TYPE_CHECKING:  # QtWebEngine loads slowly: only for type checkers
     from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -118,7 +120,9 @@ def removeHiddenAttrs(attrs: List[str], cls) -> List[str]:
     return attrs
 
 
-def simplifyInfo(obj, attrName: str = "") -> str:
+def simplifyInfo(obj) -> str:
+    if isinstance(obj, bytes):  # a big blob: its text would be built at every paint
+        obj = obj[:settings.MAX_SIGNS_TO_SHOW + 1]
     res = str(obj)
     try:
         if isinstance(obj, settings.ATTR_INFOS_TO_SIMPLIFY):
@@ -133,8 +137,6 @@ def simplifyInfo(obj, attrName: str = "") -> str:
             res = util_type.getTypeName(obj)
         elif isinstance(obj, Enum):
             res = obj.name
-        elif isinstance(obj, dict) and attrName == "description":
-            res = getDescription(obj)
         elif res.startswith("<") and res.endswith(">"):  # if no repr for obj
             return ""
     except Exception:
@@ -149,14 +151,6 @@ def getLimitStr(obj, max_sgns=settings.MAX_SIGNS_TO_SHOW) -> str:
     except Exception as e:
         logging.exception(e)
     return str(obj)
-
-
-def getDescription(descriptions: dict) -> str:
-    if descriptions:
-        for lang in settings.PREFERRED_LANGS_ORDER:
-            if lang in descriptions:
-                return descriptions.get(lang)
-        return tuple(descriptions.values())[0]
 
 
 def getDefaultVal(objType: Type, param: str, default=settings.NOT_GIVEN):
@@ -291,8 +285,16 @@ def _actualizeParents(aasObj, parent=None):
             for element in namespaceset:
                 _actualizeParents(element, aasObj)
 
-def actualizeAASParents(aasObj):  # TODO change if aas changes
+def copyWithoutParent(aasObj: Any) -> Any:
+    """Copy an object with what is in it; its parent would bring the whole file.
+
+    basyx's containers work only in their parent: a copy is a list of the items."""
+    if isinstance(aasObj, (NamespaceSet, ConstrainedList)):
+        return [copyWithoutParent(item) for item in aasObj]
+    parent = getattr(aasObj, "parent", None)
+    aasObj = copy.deepcopy(aasObj, {} if parent is None else {id(parent): None})
     _actualizeParents(aasObj)
+    return aasObj
 
 def delAASParent(aasObj):  # TODO change if aas changes
     if hasattr(aasObj, "parent"):
@@ -341,13 +343,15 @@ def _parseAttrDoc(attr: str, doc: str) -> str:
 
 
 def inheritors(klass) -> set:
-    """Return all inheritors of the class"""
+    """Return all inheritors of the class, without those a tool builds a submodel
+    with: loaded once the tool is used, they are no types to choose from"""
     subclasses = set()
     work = [klass]
     while work:
         parent = work.pop()
         for child in parent.__subclasses__():
-            if child not in subclasses:
+            if child not in subclasses \
+                    and not child.__module__.startswith("aas_editor.tools."):
                 subclasses.add(child)
                 work.append(child)
     return subclasses
@@ -365,6 +369,9 @@ def toggleStylesheet(path: str) -> None:
     app = QApplication.instance()
     if app is None:
         raise RuntimeError("No Qt Application found.")
+    # Qt restyles a list of all widgets: closed windows Python would delete
+    # meanwhile crash it
+    gc.collect()
     if path:
         file = QFile(path)
         file.open(QIODevice.OpenModeFlag.ReadOnly | QIODevice.OpenModeFlag.Text)
@@ -468,7 +475,9 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
     """
     name = Path(name).name
     if not Path(name).suffix:
-        name += mimetypes.guess_extension(contentType.split(";")[0].strip()) or ""
+        # Not strict: also image/jpg, common in packages
+        name += mimetypes.guess_extension(contentType.split(";")[0].strip(),
+                                          strict=False) or ""
     folder = _tempFolder() / hashlib.sha256(data).hexdigest()[:16]
     folder.mkdir(mode=0o700, exist_ok=True)
     file = folder / name
@@ -476,17 +485,64 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
     return file
 
 
-MAX_WEB_CONTENT = 2_000_000  # QWebEngineView.setContent shows nothing above ~2 MB
+# QWebEngineView.setContent shows nothing above ~2 MB, counted percent-encoded: of a
+# PDF or an image most bytes take three
+MAX_WEB_CONTENT = 2_000_000
+
+
+def valueTypeOf(obj: Any, attr: str) -> Optional[type]:
+    """The type that value_type sets for attr, None if attr does not follow it."""
+    if attr in ("value", "min", "max"):
+        return getattr(obj, "value_type", None)
+    return None
+
+
+def toValueType(value: Any, valueType: type) -> Any:
+    """:raise ValueError or TypeError if value does not fit valueType"""
+    if value is None or type(value) is valueType:
+        return value
+    text = xsd_repr(value)
+    typed = from_xsd(text, valueType)
+    # Python skips what is not base64 instead of refusing it
+    if valueType is Base64Binary and xsd_repr(typed) != text:
+        raise ValueError(f"Not base64: {text}")
+    return typed
+
+
+def plainTip(text: str) -> str:
+    """Tooltip or message showing text of a file as it is: Qt would take <b> in it
+    for HTML."""
+    return Qt.convertFromPlainText(text) if Qt.mightBeRichText(text) else text
+
+
+@functools.cache
+def _offline() -> "QWebEngineUrlRequestInterceptor":
+    """Blocks what a shown file asks from the web with its scripts and images."""
+    from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInfo, \
+        QWebEngineUrlRequestInterceptor
+
+    class Offline(QWebEngineUrlRequestInterceptor):
+        def interceptRequest(self, info: QWebEngineUrlRequestInfo) -> None:
+            if info.requestUrl().scheme() in ("http", "https", "ws", "wss"):
+                info.block(True)
+
+    return Offline()
 
 
 def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
                   name: str) -> None:
-    if len(data) < MAX_WEB_CONTENT:
+    """Show a file of an untrusted package: it must not go online unasked."""
+    view.page().setUrlRequestInterceptor(_offline())
+    if len(QByteArray(data).toPercentEncoding()) < MAX_WEB_CONTENT:
         view.setContent(QByteArray(data), contentType)
     else:
         from PyQt6.QtWebEngineCore import QWebEngineSettings
 
-        # Content of an untrusted package: as a file it may read other local files
+        file = writeTempFile(name, data, contentType)
+        # Content of an untrusted package: as a file it may read other local files.
+        # Chromium's player page needs that to read the sound or video itself.
+        isMedia = (mimetypes.guess_type(file.name)[0] or "").startswith(
+            ("audio/", "video/"))
         view.settings().setAttribute(
-            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
-        view.load(QUrl.fromLocalFile(str(writeTempFile(name, data, contentType))))
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, isMedia)
+        view.load(QUrl.fromLocalFile(str(file)))

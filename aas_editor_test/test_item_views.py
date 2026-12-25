@@ -119,6 +119,32 @@ def test_chosen_specific_tab_survives_objects_without_view(views, pane,
     assert pane.viewTabs.currentWidget() is pane.specificPage
 
 
+def test_specific_view_follows_edits_elsewhere(views, pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+    from PyQt6.QtCore import Qt
+
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+
+    view = views.registerView(makeView("SubmodelView", 10, model.Submodel))
+    submodel = indexOf(pane, (pack, objectsOf(pack)["submodel"]))
+    pane.openItem(submodel)
+    pane.viewTabs.setCurrentWidget(pane.specificPage)
+    tree = pane.keep.model()
+
+    def refreshed(role, index, value) -> bool:
+        view.shown.clear()
+        assert tree.setData(index, value, role)
+        return bool(view.shown)
+
+    new = model.Property("Phone", model.datatypes.String, value="new")
+    assert refreshed(Qt.ItemDataRole.EditRole, phoneIndex(pane, pack), new)
+    assert refreshed(ADD_ITEM_ROLE, submodel,
+                     model.Property("Fax", model.datatypes.String))
+    other = indexOf(pane, (pack, objectsOf(pack)["cd"]))
+    changed = model.ConceptDescription("urn:example:cd:phone", id_short="Other")
+    assert not refreshed(Qt.ItemDataRole.EditRole, other, changed)
+
+
 def test_several_matches_offer_choice(views, pane, pack) -> None:  # noqa: F811
     from basyx.aas import model
 
@@ -132,6 +158,24 @@ def test_several_matches_offer_choice(views, pane, pack) -> None:  # noqa: F811
     assert pane.specificView().__class__ is special
     combo.setCurrentIndex(1)
     assert pane.specificView().name == "Generic"
+
+
+def test_replaced_object_keeps_the_chosen_view(views, pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+    from PyQt6.QtCore import Qt
+
+    views.registerView(makeView("Generic", 10, model.Property))
+    views.registerView(makeView("Special", 100, model.Property))
+    pane.openItem(phoneIndex(pane, pack))
+    pane.viewTabs.setCurrentWidget(pane.specificPage)
+    pane.specificChoice.setCurrentIndex(1)
+    new = model.Property("Phone2", model.datatypes.String, "1")
+    assert pane.keep.model().setData(phoneIndex(pane, pack), new,
+                                     Qt.ItemDataRole.EditRole)
+    assert pane.packItemObj is new
+    assert pane.specificView().name == "Generic"
+    pane.openItem(emailIndex(pane, pack))  # another object: its best view
+    assert pane.specificView().name == "Special"
 
 
 def test_one_match_hides_choice(views, pane, pack) -> None:  # noqa: F811
@@ -164,6 +208,162 @@ def test_removed_object_empties_pane(pane, pack) -> None:  # noqa: F811
     assert pane.pathBar.segments == []  # the pane shows nothing, not a stale object
 
 
+@pytest.fixture
+def server():
+    """Local web server; (address, requested paths)."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    requested = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requested.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args) -> None:
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_port}", requested
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_embedded_file_does_not_go_online(qapp, pane, pack, server) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    from aas_editor_test.test_open_async import waitUntil
+
+    address, requested = server
+    page = f"<img src='{address}/image' onerror='document.title = \"done\"'>"
+    o = objectsOf(pack)
+    embedded = model.Blob("Page", "text/html", value=page.encode())
+    link = model.File("Link", "text/html", value=f"{address}/link")
+    o["submodel"].submodel_element.add(embedded)
+    o["submodel"].submodel_element.add(link)
+    pane.openItem(indexOf(pane, (pack, o["submodel"], embedded)))
+    if not waitUntil(qapp, lambda: pane.mediaWidget.title() == "done", timeout=20):
+        pytest.skip("Chromium shows no pages here")
+    assert requested == []
+    pane.openItem(indexOf(pane, (pack, o["submodel"], link)))  # a web address is
+    assert waitUntil(qapp, lambda: "/link" in requested, timeout=20)
+
+
+def test_big_file_is_shown_by_its_file_name(pane, pack, monkeypatch) -> None:  # noqa: F811
+    import io
+
+    from basyx.aas import model
+
+    o = objectsOf(pack)
+    path = pack.fileStore.add_file("/aasx/a.wav", io.BytesIO(b"\xff" * 900_000),
+                                   "audio/wav")
+    sound = model.File("Sound", "audio/wav", value=path)
+    o["submodel"].submodel_element.add(sound)
+    loaded = []
+    monkeypatch.setattr(pane.mediaWidget, "load", lambda url: loaded.append(url))
+    pane.openItem(indexOf(pane, (pack, o["submodel"], sound)))
+    assert loaded[0].fileName() == "a.wav"  # not "Sound": Chromium cannot show that
+
+
+def test_leaving_a_media_file_stops_it(pane, pack, monkeypatch) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    o = objectsOf(pack)
+    sound = model.Blob("Sound", "audio/wav", value=b"RIFF")
+    o["submodel"].submodel_element.add(sound)
+    shown = []
+    monkeypatch.setattr(pane.mediaWidget, "setContent", lambda *a: shown.append(a[0]))
+    pane.openItem(indexOf(pane, (pack, o["submodel"], sound)))
+    assert shown[-1] == b"RIFF"
+    pane.openItem(phoneIndex(pane, pack))
+    assert shown[-1] == b"" and pane.mediaViewWidget.isHidden()
+
+
+def test_failed_media_save_asks_for_another_file(
+        pane, pack, monkeypatch, tmp_path) -> None:  # noqa: F811
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+    o = objectsOf(pack)
+    blob = model.Blob("Data", "text/plain", value=b"content")
+    o["submodel"].submodel_element.add(blob)
+    pane.openItem(indexOf(pane, (pack, o["submodel"], blob)))
+    bad, good = tmp_path / "missing" / "a.txt", tmp_path / "a.txt"
+    answers, offered, errors = [str(bad), str(good)], [], []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a: errors.append(a))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda _, title, file:
+                        offered.append(file) or (answers.pop(0), ""))
+    pane.saveMediaAsWithDialog(str(tmp_path))
+    assert len(errors) == 1
+    assert offered == [f"{tmp_path}/Data", str(bad)]
+    assert good.read_bytes() == b"content"
+
+
+def test_media_without_content_keeps_the_chosen_file(
+        pane, monkeypatch, tmp_path) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models.item_standard import MediaContent
+
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a: None)
+    file = tmp_path / "old.txt"
+    file.write_text("old")
+    link = MediaContent("https://example.com/a.pdf", "application/pdf")
+    assert not pane.saveMedia(link, str(file))
+    assert file.read_text() == "old"
+
+
+def test_path_shows_new_name_after_rename(pane, pack) -> None:  # noqa: F811
+    from PyQt6.QtCore import Qt
+
+    from aas_editor.settings.app_settings import NAME_ROLE, VALUE_COLUMN
+
+    pane.openItem(phoneIndex(pane, pack))
+    attrs = pane.attrsTreeView.model()
+    [row] = [r for r in range(attrs.rowCount())
+             if attrs.index(r, 0).data(NAME_ROLE) == "id_short"]
+    assert attrs.setData(attrs.index(row, VALUE_COLUMN), "Tel",
+                         Qt.ItemDataRole.EditRole)
+    assert pane.pathBar.segments[-1].toolTip() == "Tel"
+
+
+def deleteRow(pane, index) -> None:
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+
+    pane.keep.model().setData(index, NOT_GIVEN, CLEAR_ROW_ROLE)
+
+
+def test_history_skips_removed_item(pane, pack) -> None:  # noqa: F811
+    phone, email = phoneIndex(pane, pack), emailIndex(pane, pack)
+    submodel = indexOf(pane, (pack, objectsOf(pack)["submodel"]))
+    for index in (phone, submodel, email, submodel):
+        pane.openItem(index)
+    deleteRow(pane, email)
+    pane.backAct.trigger()  # not to the submodel, which is shown already
+    assert pane.packItem == phone
+    assert not pane.backAct.isEnabled()
+
+
+def test_back_is_off_when_all_earlier_items_are_removed(
+        pane, pack) -> None:  # noqa: F811
+    pane.openItem(emailIndex(pane, pack))
+    pane.openItem(phoneIndex(pane, pack))
+    deleteRow(pane, emailIndex(pane, pack))
+    assert not pane.backAct.isEnabled()
+
+
+def test_back_from_removed_item_leaves_no_forward(pane, pack) -> None:  # noqa: F811
+    pane.openItem(emailIndex(pane, pack))
+    pane.openItem(phoneIndex(pane, pack))
+    deleteRow(pane, phoneIndex(pane, pack))
+    pane.backAct.trigger()
+    assert pane.packItem == emailIndex(pane, pack)
+    assert not pane.forwardAct.isEnabled()
+
+
 def test_rebuilt_row_stays_shown(pane, pack) -> None:  # noqa: F811
     """An edit of an ancestor rebuilds the rows below it: the object is still there."""
     from aas_editor.settings.app_settings import OBJECT_ROLE
@@ -175,6 +375,25 @@ def test_rebuilt_row_stays_shown(pane, pack) -> None:  # noqa: F811
     assert pane.packItem.isValid()
     assert pane.packItem.data(OBJECT_ROLE) is o["phone"]
     assert pane.pathBar.segments
+
+
+def test_history_keeps_items_whose_rows_are_rebuilt(pane, pack) -> None:  # noqa: F811
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    o = objectsOf(pack)
+    pane.openItem(phoneIndex(pane, pack))
+    pane.openItem(emailIndex(pane, pack))
+    info = indexOf(pane, (pack, o["submodel"], o["info"]))
+    pane.keep.sourceModel().update(pane.keep.model().mapToSource(info))
+    assert pane.backAct.isEnabled()
+    pane.backAct.trigger()
+    assert pane.packItem.data(OBJECT_ROLE) is o["phone"]
+    # Below the rows rebuilt, as the shown object
+    pane.keep.sourceModel().update(pane.keep.model().mapToSource(
+        indexOf(pane, (pack, o["submodel"]))))
+    assert pane.packItem.data(OBJECT_ROLE) is o["phone"]
+    pane.forwardAct.trigger()
+    assert pane.packItem.data(OBJECT_ROLE) is o["email"]
 
 
 @pytest.mark.parametrize("value, url", [

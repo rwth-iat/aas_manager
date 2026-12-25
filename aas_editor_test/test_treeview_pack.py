@@ -63,7 +63,8 @@ class TestOnTemplateFileChosen:
         monkeypatch.setattr("aas_editor.treeviews.treeview_pack.QInputDialog.getItem",
                             lambda parent, title, label, items, current, editable:
                             (shown.extend(items) or items[-1], answer["ok"]))
-        probe = SimpleNamespace(pasteSubmodel=pasted.append)
+        probe = SimpleNamespace(
+            pasteSubmodel=lambda submodel, files: pasted.append(submodel))
         return (
             (lambda name: PackTreeView.onTemplateFileChosen(probe, Path(name))),
             tmp_path,
@@ -103,6 +104,173 @@ class TestOnTemplateFileChosen:
         writeTemplate(folder, "a.aasx")
         choose("a.json")
         assert [sm.id_short for sm in pasted] == ["sm1"]
+
+
+class TestTemplateWithFiles:
+    @pytest.fixture
+    def view(self, qapp: object, tmp_path: Path, monkeypatch):
+        """An open package, and a template with a file and a link in itself."""
+        import io
+
+        from basyx.aas.model import File, Key, KeyTypes, ModelReference, \
+            ReferenceElement
+
+        from aas_editor.package import Package
+        from aas_editor.settings.app_settings import NAME_ROLE
+        from aas_editor.treeviews import treeview_pack
+        from aas_editor_test.test_performance import newPackTreeView
+
+        monkeypatch.setattr(treeview_pack, "SUBMODEL_TEMPLATES_FOLDER", tmp_path)
+        template = Package()
+        template.fileStore.add_file("/logo.png", io.BytesIO(b"new"), "image/png")
+        keys = (Key(KeyTypes.SUBMODEL, "urn:sm1"), Key(KeyTypes.FILE, "Logo"))
+        template.add(Submodel("urn:sm1", id_short="sm1", submodel_element=[
+            File("Logo", "image/png", "/logo.png"),
+            ReferenceElement("Link", ModelReference(keys, File))]))
+        for name in ("t.json", "t.aasx"):
+            template.write(tmp_path / name)
+        pack = Package()
+        pack.file = tmp_path / "open.aasx"
+        pack.fileStore.add_file("/logo.png", io.BytesIO(b"old"), "image/png")
+        view = newPackTreeView()
+        view.add_pack_to_tree(pack)
+        view.setCurrentIndex(next(
+            view.model().index(row, 0, view.model().index(0, 0)) for row in range(4)
+            if view.model().index(row, 0, view.model().index(0, 0)).data(NAME_ROLE)
+            == "submodels"))
+        return view, pack
+
+    def test_files_and_links_come_along(self, view, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QDialog
+
+        from aas_editor.models.table_standard import history
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda dialog: dialog.accept()
+                            or QDialog.DialogCode.Accepted)
+        view.onTemplateFileChosen(Path("t.json"))  # its files are in t.aasx
+        [submodel] = pack.submodels
+        logo, link = (submodel.get_referable(name) for name in ("Logo", "Link"))
+        assert logo.value != "/logo.png" and pack.missingSupplementaryFiles() == []
+        assert link.value.resolve(pack.objStore) is logo
+        assert history.undo()  # one step
+        assert not list(pack.submodels) and list(pack.fileStore) == ["/logo.png"]
+
+    def test_cancel_leaves_no_files(self, view, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QDialog
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda _: QDialog.DialogCode.Rejected)
+        view.onTemplateFileChosen(Path("t.aasx"))
+        assert not list(pack.submodels) and list(pack.fileStore) == ["/logo.png"]
+        assert not pack.changed
+
+    def test_added_twice_undo_keeps_the_files_of_the_first(
+            self, view, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QDialog
+
+        from aas_editor.models.table_standard import history
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda dialog: dialog.accept()
+                            or QDialog.DialogCode.Accepted)
+        submodels = view.currentIndex()
+        view.onTemplateFileChosen(Path("t.aasx"))
+        files = list(pack.fileStore)
+        view.setCurrentIndex(submodels)
+        view.onTemplateFileChosen(Path("t.aasx"))
+        assert pack.numOfSubmodels == 2
+        assert history.undo()
+        assert list(pack.fileStore) == files and not pack.missingSupplementaryFiles()
+
+    def test_files_are_added_while_the_filter_hides_them(
+            self, view, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QDialog
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda dialog: dialog.accept()
+                            or QDialog.DialogCode.Accepted)
+        view.model().search("submodels", [0], filter=True)
+        view.onTemplateFileChosen(Path("t.aasx"))
+        assert pack.numOfSubmodels == 1 and not pack.missingSupplementaryFiles()
+
+    def test_renamed_file_is_not_taken_for_another(self, view, monkeypatch) -> None:
+        import io
+
+        from PyQt6.QtWidgets import QDialog
+        from basyx.aas.model import File
+
+        from aas_editor.package import StoredFile
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda dialog: dialog.accept()
+                            or QDialog.DialogCode.Accepted)
+        names = ["/logo.png", "/logo_0001.png"]  # the first becomes the second
+        store = type(pack.fileStore)()
+        for name in names:
+            store.add_file(name, io.BytesIO(name.encode()), "image/png")
+        submodel = Submodel("urn:sm2", [
+            File(f"F{i}", "image/png", name) for i, name in enumerate(names)])
+        view.pasteSubmodel(submodel, {name: StoredFile(name, store) for name in names})
+        [submodel] = pack.submodels
+        assert [StoredFile(e.value, pack.fileStore).value.decode()
+                for e in submodel.submodel_element] == names
+
+
+def test_only_files_are_pasted_on_the_files_group(
+        qapp: object, aasx_file: Path) -> None:
+    """Anything else would replace the package's file store."""
+    import io
+
+    from basyx.aas.model import SubmodelElementCollection
+
+    from aas_editor.package import Package, StoredFile
+    from aas_editor.settings.app_settings import NAME_ROLE
+    from aas_editor_test.test_performance import newPackTreeView
+
+    pack = Package(aasx_file)
+    files = pack.fileStore
+    name = files.add_file("/a.png", io.BytesIO(b"a"), "image/png")
+    view = newPackTreeView()
+    view.add_pack_to_tree(pack)
+    pack_ = view.model().index(0, 0)
+    group = next(index for row in range(view.model().rowCount(pack_))
+                 if (index := view.model().index(row, 0, pack_)).data(NAME_ROLE)
+                 == "fileStore")
+    empty = SubmodelElementCollection("Empty")  # iterable, as a list of files is
+    for copied in ([*pack.submodels], next(iter(pack.submodels)), "text", empty,
+                   StoredFile(name, files)):
+        view.treeClipboard.clear()
+        view.treeClipboard.append(copied, objRepr="copied")
+        view.setCurrentIndex(group)
+        assert view.isPasteOk(group) == isinstance(copied, StoredFile)
+        view.onPaste()
+        assert pack.fileStore is files
+    assert list(files) == ["/a.png", "/a_0001.png"]
+
+
+def test_clearing_a_required_column_is_refused(
+        qapp: object, aasx_file: Path, monkeypatch) -> None:
+    from PyQt6.QtCore import QModelIndex
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models import PacksTable, PackTreeViewItem
+    from aas_editor.package import Package
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+    from aas_editor.treeviews.treeview_pack import PackTreeView
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: shown.append(args[-1]))
+    pack = Package(aasx_file)
+    view = PackTreeView()
+    columns = ["object", "object value", "type", "typehint", "id_short"]
+    view.setModelWithProxy(PacksTable(columns, PackTreeViewItem(None, None)))
+    view.add_pack_to_tree(pack)
+    element = next(iter(next(iter(pack.submodels)).submodel_element))
+    [index] = view.model().match(QModelIndex(), OBJECT_ROLE, element, hits=1)
+    idShort = element.id_short
+    view.onOneItemDelClear(index.siblingAtColumn(4))
+    assert shown == ["id_short is required"] and element.id_short == idShort
 
 
 def test_template_label_names_version() -> None:
@@ -163,3 +331,39 @@ def test_collapse_recursively_collapses_children(qapp: object) -> None:
     child = view.model().index(0, 0, pack)
     view.collapseRecursively(pack)
     assert not view.isExpanded(pack) and not view.isExpanded(child)
+
+
+def test_paste_on_a_group_takes_its_type_only(qapp: object, tmp_path: Path) -> None:
+    """A submodel pasted on "Files" took the place of all embedded files."""
+    import io
+
+    from aas_editor.models.table_standard import history
+    from aas_editor.package import Package
+    from aas_editor.settings.app_settings import NAME_ROLE
+    from aas_editor_test.test_performance import newPackTreeView
+
+    view = newPackTreeView()
+    for name in ("a", "b"):
+        pack = Package()
+        pack.file = tmp_path / f"{name}.aasx"
+        pack.add(Submodel(f"urn:{name}", id_short=name))
+        pack.fileStore.add_file(f"/{name}.txt", io.BytesIO(b"x"), "text/plain")
+        view.add_pack_to_tree(pack)
+    model = view.model()
+    source, target = (
+        {index.data(NAME_ROLE): index for row in range(model.rowCount(top))
+         if (index := model.index(row, 0, top)).isValid()}
+        for top in (model.index(0, 0), model.index(1, 0)))
+
+    view.onOneItemCopy(model.index(0, 0, source["submodels"]))
+    for group in ("fileStore", "shells", "concept_descriptions"):
+        view.setCurrentIndex(target[group])
+        assert not view.isPasteOk(target[group])
+        view.onPaste()
+    assert list(pack.fileStore) == ["/b.txt"] and pack.numOfSubmodels == 1
+
+    view.onOneItemCopy(model.index(0, 0, source["fileStore"]))
+    view.setCurrentIndex(target["fileStore"])
+    view.onPaste()
+    assert sorted(pack.fileStore) == ["/a.txt", "/b.txt"]
+    assert history.undo() and list(pack.fileStore) == ["/b.txt"]

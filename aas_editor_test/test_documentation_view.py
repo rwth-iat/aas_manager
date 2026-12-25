@@ -126,6 +126,18 @@ def test_web_file_is_a_link_not_loaded(example) -> None:
     assert "href" in view.message.text()
 
 
+def test_message_shows_name_with_special_characters(qapp) -> None:
+    from PyQt6.QtWidgets import QLabel
+
+    from aas_editor.views.documentation import DocumentationView
+
+    view = DocumentationView(None)
+    view._showMessage("File not in this package: /R&D's.pdf", "")
+    plain = QLabel("File not in this package: /R&D's.pdf")
+    view.message.setWordWrap(False)
+    assert view.message.sizeHint().width() <= plain.sizeHint().width() + 4
+
+
 def test_v1_documents(qapp) -> None:
     from basyx.aas import model
 
@@ -146,6 +158,26 @@ def test_v1_documents(qapp) -> None:
     assert rows(view, 4) == ["de"]
     select(view, 0)
     assert view.preview[0] == "message"  # the PDF is not in this package
+
+
+def test_markup_in_a_description_is_shown_as_text(qapp) -> None:
+    from basyx.aas import model
+    from PyQt6.QtGui import QTextDocument
+
+    from aas_editor.package import Package
+
+    description = "<img src=x>Safe</b> below 5 bar"
+    version = model.SubmodelElementCollection("DocumentVersion01", value=[
+        mlp("Title", "Manual"), mlp("Description", description)])
+    document = model.SubmodelElementCollection("Document01", value=[version])
+    submodel = model.Submodel("urn:doc1", id_short="Documentation",
+                              semantic_id=semanticId(V1), submodel_element=[document])
+    pack = Package()
+    pack.add(submodel)
+    view = openView(pack, submodel)
+    shown = QTextDocument()
+    shown.setHtml(view.documents.topLevelItem(0).toolTip(0))
+    assert shown.toPlainText().replace("\xa0", " ") == description
 
 
 def test_v2_languages_list(qapp) -> None:
@@ -200,8 +232,30 @@ def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
     monkeypatch.setattr(view, "setContent", lambda *a: loaded.append("content"))
     showInWebView(view, b"x" * 10, "application/pdf", "a.pdf")
     showInWebView(view, b"x" * 3_000_000, "application/pdf", "big.pdf")
+    # Below 2 MB, but not as Qt hands it to Chromium
+    showInWebView(view, b"\xff" * 900_000, "application/pdf", "binary.pdf")
     assert loaded[0] == "content"
     assert loaded[1].toLocalFile().endswith("big.pdf")
+    assert loaded[2].toLocalFile().endswith("binary.pdf")
+
+
+@pytest.mark.parametrize("name, contentType, allowed", [
+    ("a.mp3", "audio/mpeg", True),
+    ("Video", "video/webm", True),
+    ("a.html", "audio/mpeg", False),  # Chromium goes by the extension
+])
+def test_big_sound_and_video_can_be_played(qapp, monkeypatch, name, contentType,
+                                           allowed) -> None:
+    from PyQt6.QtWebEngineCore import QWebEngineSettings
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+    from aas_editor.utils.util import showInWebView
+
+    view = QWebEngineView()
+    monkeypatch.setattr(view, "load", lambda url: None)
+    showInWebView(view, b"x" * 3_000_000, contentType, name)
+    assert view.settings().testAttribute(
+        QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls) is allowed
 
 
 def test_big_media_cannot_read_other_local_files(qapp, monkeypatch) -> None:
@@ -222,6 +276,7 @@ def test_temp_file_gets_extension_of_its_type(qapp) -> None:
     from aas_editor.utils.util import writeTempFile
 
     assert writeTempFile("Manual", b"%PDF", "application/pdf").name == "Manual.pdf"
+    assert writeTempFile("Photo", b"x", "image/jpg").name == "Photo.jpg"
     assert writeTempFile("a.png", b"x", "application/pdf").name == "a.png"
 
 

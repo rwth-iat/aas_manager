@@ -122,6 +122,32 @@ def test_product_image_from_package(sample) -> None:
     assert view.widget.toHtml().count("<img") == 1  # only the image in the package
 
 
+def test_list_of_collections_is_shown(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    def item(power: str) -> model.SubmodelElementCollection:
+        return model.SubmodelElementCollection(None, value=[
+            model.Property("Power", model.datatypes.String, value=power)])
+
+    points = model.SubmodelElementList(
+        "OperatingPoints", model.SubmodelElementCollection,
+        value=[item("5 kW"), item("7 kW")])
+    names = model.SubmodelElementList(
+        "Colours", model.Property, value_type_list_element=model.datatypes.String,
+        value=[model.Property(None, model.datatypes.String, value=c)
+               for c in ("red", "blue")])
+    area = model.SubmodelElementCollection("Electrical", value=[points, names])
+    submodel = model.Submodel("urn:td", semantic_id=semanticId(V2), submodel_element=[
+        model.SubmodelElementCollection("TechnicalPropertyAreas", value=[area])])
+    pack = Package()
+    pack.add(submodel)
+    assert lines(openView(pack, submodel)) == [
+        "Electrical", "OperatingPoints", "1.", "Power: 5 kW", "2.", "Power: 7 kW",
+        "Colours: red, blue"]
+
+
 def test_area_without_id_short_gets_plain_heading(qapp) -> None:
     from basyx.aas import model
 
