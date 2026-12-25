@@ -175,9 +175,9 @@ def insertAt(
     if isinstance(container, DICT_TYPES):
         if obj.key in container:  # the add would overwrite that entry's text
             raise KeyError(f"Key already exists: {obj.key}")
-        tailItems = [(key, container.pop(key)) for key in tail]
-        container[obj.key] = obj.value
-        container.update(tailItems)
+        container[obj.key] = obj.value  # first: a language set must not get empty
+        for key in tail:
+            container[key] = container.pop(key)
     else:
         before = list(container)
         try:
@@ -562,13 +562,13 @@ class StandardTable(QAbstractItemModel):
             item.obj = newValue
         elif isinstance(item.obj, DictItem):
             oldValue: DictItem = item.obj
-            if newValue.key != oldValue.key and newValue.key in parentObj:
-                # update() would overwrite the other entry's text
-                raise KeyError(f"Key already exists: {newValue.key}")
-            item.obj = newValue
             if newValue.key != oldValue.key:
+                # Added first: it may be refused, or replace the only language
+                insertAt(parentObj, newValue, list(parentObj).index(oldValue.key))
                 parentObj.pop(oldValue.key)
-            parentObj.update([item.obj])
+            else:
+                parentObj[newValue.key] = newValue.value
+            item.obj = newValue
         else:
             oldValue = getattr(parentObj, item.objName)
             try:

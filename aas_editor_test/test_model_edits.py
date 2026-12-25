@@ -424,3 +424,57 @@ def test_edit_of_row_never_shown_adds_no_empty_rows(packModel, submodel) -> None
     value = model.MultiLanguageTextType({"en": "A", "de": "B"})
     assert detail.setData(index, value, Qt.ItemDataRole.EditRole)
     assert proxy.rowCount(proxy.mapFromSource(index)) == 2
+
+
+@pytest.fixture
+def languages(packModel, submodel):
+    """(model, index of the description) of a submodel with two languages."""
+    from aas_editor.models import DetailedInfoTable
+
+    submodel.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    return detail, attr(detail, "description")
+
+
+def test_undo_delete_of_first_of_two_languages(languages, submodel) -> None:
+    """The set must never be empty, not even while the row is put back."""
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+
+    detail, description = languages
+    assert detail.setData(detail.index(0, 0, description), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert dict(submodel.description) == {"de": "B"}
+    assert history.undo()
+    assert list(submodel.description.items()) == [("en", "A"), ("de", "B")]
+
+
+def test_renamed_language_keeps_its_place(languages, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+
+    detail, description = languages
+    row = detail.index(0, 0, description)
+    assert detail.setData(row, DictItem("fr", "A"), Qt.ItemDataRole.EditRole)
+    assert list(submodel.description.items()) == [("fr", "A"), ("de", "B")]
+
+
+def test_only_language_can_be_renamed(languages, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+
+    detail, description = languages
+    del submodel.description["de"]
+    row = detail.index(0, 0, description)
+    assert detail.setData(row, DictItem("fr", "A"), Qt.ItemDataRole.EditRole), (
+        detail.lastErrorMsg)
+    assert dict(submodel.description) == {"fr": "A"}
+
+
+def test_refused_language_keeps_the_old_text(languages, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    detail, description = languages
+    row = detail.index(0, 0, description)
+    for refused in (DictItem("not a tag", "A"), DictItem("en", "")):
+        assert not detail.setData(row, refused, Qt.ItemDataRole.EditRole)
+        assert dict(submodel.description) == {"en": "A", "de": "B"}
+        assert row.data(OBJECT_ROLE) == ("en", "A")
