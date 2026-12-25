@@ -388,3 +388,39 @@ class TestCommitData:
         commit("renamed")
         assert submodel.id_short == "renamed"
         assert detail.package.changed
+
+
+def test_dialog_edit_replaces_rows_in_view(packModel, submodel) -> None:
+    """Edits come from the value column: rows hang below column 0 only."""
+    from PyQt6.QtCore import QPersistentModelIndex
+
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.search_proxy_model import SearchProxyModel
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+
+    submodel.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    proxy = SearchProxyModel(detail)
+    description = proxy.mapFromSource(attr(detail, "description"))
+    assert proxy.rowCount(description) == 2
+    oldRow = QPersistentModelIndex(detail.index(0, 0, attr(detail, "description")))
+    assert proxy.setData(
+        description.siblingAtColumn(VALUE_COLUMN),
+        model.MultiLanguageTextType({"en": "C"}), Qt.ItemDataRole.EditRole
+    )
+    assert proxy.rowCount(description) == 1
+    assert not oldRow.isValid()  # its item is deleted: used again, it may crash
+
+
+def test_edit_of_row_never_shown_adds_no_empty_rows(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.search_proxy_model import SearchProxyModel
+
+    submodel.description = model.MultiLanguageTextType({"en": "A"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    proxy = SearchProxyModel(detail)
+    proxy.rowCount()  # the proxy knows the top rows, not those of description
+    index = attr(detail, "description")
+    value = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    assert detail.setData(index, value, Qt.ItemDataRole.EditRole)
+    assert proxy.rowCount(proxy.mapFromSource(index)) == 2

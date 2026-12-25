@@ -373,6 +373,9 @@ class StandardTable(QAbstractItemModel):
             self.refreshing = False
 
     def _update(self, index: QModelIndex) -> bool:
+        # Rows hang below column 0: announced for another column, views would keep
+        # the old rows, with pointers to deleted items
+        index = index.siblingAtColumn(0)
         item = self.objByIndex(index)
         if not getattr(item, "populated", True):
             # Rows never built (never expanded): they get built from the new
@@ -383,9 +386,15 @@ class StandardTable(QAbstractItemModel):
             if oldRows:
                 self.removeRows(0, oldRows, index)  # announces the removal itself
             item.populate()
-            newRows = len(item.children())
+            newRows = item.children()
             if newRows:
-                self.beginInsertRows(index, 0, newRows - 1)
+                # Announced first: a proxy that has not seen index yet reads its
+                # rows now, and would count rows already there twice
+                for row in newRows:
+                    row.setParent(None)
+                self.beginInsertRows(index, 0, len(newRows) - 1)
+                for row in newRows:
+                    row.setParent(item)
                 self.endInsertRows()
         # The row itself; the last column must exist, or views ignore the signal
         lastColumn = self.columnCount(index.parent()) - 1
