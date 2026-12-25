@@ -254,7 +254,7 @@ class PackTreeView(TreeView):
 
         self.saveAsAct = QAction("Save As...", self,
                                  shortcut=SC_SAVE_AS,
-                                 statusTip="Save current file as..",
+                                 statusTip="Save current file as...",
                                  triggered=lambda: self.savePackAsWithDialog(),
                                  enabled=False)
 

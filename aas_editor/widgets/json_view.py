@@ -49,7 +49,7 @@ class JsonView(QWidget):
         self._shownText = ""
         self.editor = JSONEditor(self, lexer)
         self.errorLabel = QLabel(self, wordWrap=True)
-        self.errorLabel.setStyleSheet("color: #c0392b;")
+        self.errorLabel.setProperty("textRole", "error")  # colour: see the themes
         self.revertBtn = QPushButton("Revert", self, clicked=self.revert,
                                      toolTip="Show the object as it is")
         self.applyBtn = QPushButton("Apply", self, clicked=self.apply,
@@ -81,7 +81,7 @@ class JsonView(QWidget):
         self._located: Optional[Located] = None
         self._problems: List[Problem] = []
         self.breadcrumb = QLabel(self, toolTip="Where the cursor is")
-        self.breadcrumb.setStyleSheet("color: gray;")
+        self.breadcrumb.setProperty("textRole", "hint")
         self.problemList = QListWidget(self)
         self.problemList.setMaximumHeight(90)
         self.problemList.itemClicked.connect(self._goToProblem)

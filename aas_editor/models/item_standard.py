@@ -122,9 +122,10 @@ class StandardItem(QObject):
     def updateIcon(self):
         if isinstance(self.obj, StoredFile):
             self.obj: StoredFile
-            content_type: str = settings.MEDIA_TYPES_INFOS.get(
-                type(self.obj),{settings.CONTENT_TYPE_ATTR: "N/A"})[settings.CONTENT_TYPE_ATTR]
-            self.icon = QIcon(settings.MIME_TYPE_ICON_DICT.get(content_type, settings.FILE_ICON))
+            mimeType: str = self.obj.mime_type
+            icons = settings.MIME_TYPE_ICON_DICT  # "image" stands for "image/..."
+            self.icon = QIcon(icons.get(mimeType) or icons.get(
+                mimeType.split("/")[0], settings.FILE_ICON))
         else:
             try:
                 self.icon = settings.getCharsIcon(settings.TYPE_SHORTS_DICT[type(self.obj)])

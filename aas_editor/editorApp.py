@@ -32,6 +32,7 @@ from aas_editor.settings import APPLICATION_NAME, REPORT_ERROR_LINK
 from aas_editor.widgets.settingWidgets import SettingsDialog
 from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
+from aas_editor.settings.colors import useTheme
 from aas_editor.utils.util import toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
 from aas_editor.settings.shortcuts import SC_CHECK_FILES, SC_SEARCH, \
@@ -77,7 +78,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # Permanent widget, not showMessage(): transient status tips (menu hover)
         # do not overwrite it, so the warning stays until writing recovers.
         self._recoveryStatusLabel = QLabel()
-        self._recoveryStatusLabel.setStyleSheet("color: #c0392b;")
+        self._recoveryStatusLabel.setProperty("textRole", "error")
         self._recoveryStatusLabel.hide()
         self.statusBar().addPermanentWidget(self._recoveryStatusLabel)
         self._updateLabel = QLabel(openExternalLinks=True)
@@ -403,12 +404,12 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuAppearance.addAction(self.setHOrientationAct)
         self.menuAppearance.addAction(self.setVOrientationAct)
         self.menuView.addAction(self.menuAppearance.menuAction())
-        self.menuView.addSection("AAS file view")
-        self.menuView.addAction(self.mainTreeView.zoomInAct)
-        self.menuView.addAction(self.mainTreeView.zoomOutAct)
-        self.menuView.addSection("Detailed view")
-        self.menuView.addAction(self.itemPane.attrsTreeView.zoomInAct)
-        self.menuView.addAction(self.itemPane.attrsTreeView.zoomOutAct)
+        # Sub-menus, not sections: styled and macOS menus do not show section titles
+        for title, view in (("Zoom Files", self.mainTreeView),
+                            ("Zoom Details", self.itemPane.attrsTreeView)):
+            zoomMenu = self.menuView.addMenu(title)
+            zoomMenu.addAction(view.zoomInAct)
+            zoomMenu.addAction(view.zoomOutAct)
 
         self.menuNavigate = QMenu("&Navigate", self.menubar)
         self.menuNavigate.addAction(self.findAct)
@@ -434,7 +435,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menubar.addAction(self.menuHelp.menuAction())
 
     def initToolbars(self):
-        settingsBtn = QToolButton(icon=SETTINGS_ICON)
+        settingsBtn = QToolButton(icon=SETTINGS_ICON, toolTip="View settings")
         settingsBtn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menuSettings = QMenu("Settings")
         menuSettings.addAction(self.mainTreeView.zoomInAct)
@@ -512,6 +513,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def toggleTheme(self, theme: str) -> None:
         if theme in self.themes:
+            useTheme(theme)  # first: polishing widgets reads the link colour
             toggleStylesheet(self.themes[theme])
             self.currTheme = theme
             for act in self.themeActs:

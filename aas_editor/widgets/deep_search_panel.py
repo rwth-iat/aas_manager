@@ -27,6 +27,7 @@ from aas_editor.models.deep_search import DEFAULT_LIMIT, FieldHit, SearchResult,
     deepSearch
 from aas_editor.package import Package, StoredFile
 from aas_editor.settings.icons import CASE_ICON, REGEX_ICON, getCharsIcon
+from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets.editWidgets import LineEdit
 
 HTML_ROLE = Qt.ItemDataRole.UserRole + 1001  # field row text with marked matches
@@ -222,7 +223,10 @@ def objectName(obj: object) -> str:
     """idShort, id or file name: how results name an object."""
     if isinstance(obj, (Package, StoredFile)):
         return obj.name
-    return getattr(obj, "id_short", None) or getattr(obj, "id", None) or str(obj)
+    idShort = getattr(obj, "id_short", None) or ""
+    if idShort.startswith("generated_submodel_list_hack_"):  # basyx: item of a list
+        return getTypeName(type(obj))  # as in the file tree
+    return idShort or getattr(obj, "id", None) or str(obj)
 
 
 _INDEX_ROW = re.compile(r"\w+ \d+")  # list/dict rows of the detail tab: "Key 0"

@@ -56,7 +56,9 @@ class GroupBox(QGroupBox):
         self.optional = optional
 
         self.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.setLayout(QFormLayout(self))
+        # Not the macOS default, which keeps fields narrow and cuts texts off
+        self.setLayout(QFormLayout(
+            self, fieldGrowthPolicy=QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow))
         self.type = GroupBoxType.SIMPLE
         self.toggled.connect(lambda x: self.closeClicked.emit())
 

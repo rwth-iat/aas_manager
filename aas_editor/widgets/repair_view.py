@@ -62,9 +62,11 @@ class RepairView(QWidget):
         self._backup: Optional[Path] = None  # made before the first save
         self.view: Optional[JsonView] = None
         self.titleLabel = QLabel(self)
+        # A long file name must not push the buttons together
+        self.titleLabel.setMinimumWidth(1)
         # Why the saved file could still not be opened, from the reader
         self.errorLabel = QLabel(self, wordWrap=True)
-        self.errorLabel.setStyleSheet("color: #e74c3c;")
+        self.errorLabel.setProperty("textRole", "error")  # colour: see the themes
         self.errorLabel.hide()
         self.saveBtn = QPushButton("Save and open", self, clicked=self.saveAndOpen,
                                    toolTip="Keep a backup of the original, save "
