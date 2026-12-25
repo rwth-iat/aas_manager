@@ -29,7 +29,7 @@ from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_C
     TYPE_CHECK_ROLE, TYPE_ROLE, UNDO_ROLE, REDO_ROLE, MAX_UNDOS, UPDATE_ROLE, TYPE_HINT_COLUMN, COLUMN_NAME_ROLE, \
     LINKED_ITEM_ROLE, COPY_ROLE
 from aas_editor.settings import DICT_TYPES, NOT_GIVEN
-from aas_editor.settings.colors import LINK_BLUE, CHANGED_BLUE, NEW_GREEN
+from aas_editor.settings.colors import textColors
 from aas_editor.utils.util import actualizeAASParents
 
 from aas_editor.utils.util_classes import ClassesInfo
@@ -443,12 +443,12 @@ class StandardTable(QAbstractItemModel):
         column = index.column()
         # color fg in red if obj type and typehint don't fit
         if index.data(IS_LINK_ROLE):
-            return LINK_BLUE
+            return textColors().link
         elif column == ATTRIBUTE_COLUMN:
             if self.objByIndex(index).new:
-                return NEW_GREEN
+                return textColors().new
             elif self.objByIndex(index).changed:
-                return CHANGED_BLUE
+                return textColors().changed
         return QVariant()
 
     def _getFont(self, index: QModelIndex):

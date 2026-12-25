@@ -31,6 +31,7 @@ from aas_editor.settings import APPLICATION_NAME, REPORT_ERROR_LINK
 from aas_editor.widgets.settingWidgets import SettingsDialog
 from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
+from aas_editor.settings.colors import useTheme
 from aas_editor.utils.util import toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
 from aas_editor.settings.shortcuts import SC_CHECK_FILES, SC_SEARCH, \
@@ -76,7 +77,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # Permanent widget, not showMessage(): transient status tips (menu hover)
         # do not overwrite it, so the warning stays until writing recovers.
         self._recoveryStatusLabel = QLabel()
-        self._recoveryStatusLabel.setStyleSheet("color: #c0392b;")
+        self._recoveryStatusLabel.setProperty("textRole", "error")
         self._recoveryStatusLabel.hide()
         self.statusBar().addPermanentWidget(self._recoveryStatusLabel)
         self._updateLabel = QLabel(openExternalLinks=True)
@@ -511,6 +512,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def toggleTheme(self, theme: str) -> None:
         if theme in self.themes:
+            useTheme(theme)  # first: polishing widgets reads the link colour
             toggleStylesheet(self.themes[theme])
             self.currTheme = theme
             for act in self.themeActs:

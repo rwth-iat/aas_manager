@@ -37,8 +37,9 @@
 
 QToolTip
 {
-    background-color: black;
-    color: black;
+    border: 0.2ex solid #31363B;
+    background-color: #EFF0F1;
+    color: #31363B;
     padding: 0.5ex;
 }
 
@@ -77,7 +78,7 @@ QCheckBox
 
 QCheckBox:disabled
 {
-    color: #BAB9B8;
+    color: #7b7d7f;
 }
 
 QGroupBox::indicator
@@ -164,7 +165,7 @@ QRadioButton
 
 QRadioButton:disabled
 {
-    color: #BAB9B8;
+    color: #7b7d7f;
 }
 
 QRadioButton::indicator:unchecked,
@@ -324,7 +325,7 @@ QMenu::right-arrow
 
 QWidget:disabled
 {
-    color: #454545;
+    color: #7b7d7f;
     background-color: #EFF0F1;
 }
 
@@ -332,7 +333,7 @@ QAbstractItemView
 {
     alternate-background-color: #EFF0F1;
     color: #31363B;
-    border: 0.2ex solid 3A3939;
+    border: 0.2ex solid #3A3939;
     border-radius: 1ex;
 }
 
@@ -352,6 +353,7 @@ QSlider:focus
 
 QLineEdit
 {
+    placeholder-text-color: #707376;
     background-color: #FCFCFC;
     padding: 0.5ex;
     border-style: solid;
@@ -583,7 +585,7 @@ QMainWindow::separator:hover
     color: white;
     padding-left: 0.4ex;
     border: 0.2ex solid rgba(186, 185, 184, 0.5);
-    spacing: 0.2x;
+    spacing: 0.2ex;
 }
 
 QMenu::separator
@@ -669,7 +671,7 @@ QPushButton:disabled
     border-color: #b4b4b4;
     border-style: solid;
     border-radius: 1ex;
-    color: #b4b4b4;
+    color: #707274;
 }
 
 QPushButton:focus
@@ -1293,7 +1295,8 @@ QToolButton[popupMode="2"] /* only for InstantPopup */
 
 QToolButton::menu-indicator
 {
-    border-image: url(themes:light/down_arrow.svg);
+    border-image: none;
+    image: url(themes:light/down_arrow.svg);
     top: -0.7ex;
     left: -0.2ex; /* shift it a bit */
 }
@@ -1542,13 +1545,13 @@ QAbstractSpinBox
 }
 
 QSpinBox,
-QDoubleSpinBox
+QAbstractSpinBox
 {
     padding-right: 1.5ex;
 }
 
 QSpinBox::up-button,
-QDoubleSpinBox::up-button
+QAbstractSpinBox::up-button
 {
     subcontrol-origin: content;
     subcontrol-position: right top;
@@ -1558,7 +1561,7 @@ QDoubleSpinBox::up-button
 }
 
 QSpinBox::up-arrow,
-QDoubleSpinBox::up-arrow
+QAbstractSpinBox::up-arrow
 {
     border-image: url(themes:light/up_arrow.svg);
     width: 2.9ex;
@@ -1567,8 +1570,8 @@ QDoubleSpinBox::up-arrow
 
 QSpinBox::up-arrow:hover,
 QSpinBox::up-arrow:pressed,
-QDoubleSpinBox::up-arrow:hover,
-QDoubleSpinBox::up-arrow:pressed
+QAbstractSpinBox::up-arrow:hover,
+QAbstractSpinBox::up-arrow:pressed
 {
     border-image: url(themes:light/up_arrow-hover.svg);
     width: 2.9ex;
@@ -1577,14 +1580,14 @@ QDoubleSpinBox::up-arrow:pressed
 
 QSpinBox::up-arrow:disabled,
 QSpinBox::up-arrow:off,
-QDoubleSpinBox::up-arrow:disabled,
-QDoubleSpinBox::up-arrow:off
+QAbstractSpinBox::up-arrow:disabled,
+QAbstractSpinBox::up-arrow:off
 {
    border-image: url(themes:light/up_arrow_disabled.svg);
 }
 
 QSpinBox::down-button,
-QDoubleSpinBox::down-button
+QAbstractSpinBox::down-button
 {
     subcontrol-origin: content;
     subcontrol-position: right bottom;
@@ -1594,7 +1597,7 @@ QDoubleSpinBox::down-button
 }
 
 QSpinBox::down-arrow,
-QDoubleSpinBox::down-arrow
+QAbstractSpinBox::down-arrow
 {
     border-image: url(themes:light/down_arrow.svg);
     width: 2.9ex;
@@ -1603,8 +1606,8 @@ QDoubleSpinBox::down-arrow
 
 QSpinBox::down-arrow:hover,
 QSpinBox::down-arrow:pressed,
-QDoubleSpinBox::down-arrow:hover,
-QDoubleSpinBox::down-arrow:pressed
+QAbstractSpinBox::down-arrow:hover,
+QAbstractSpinBox::down-arrow:pressed
 {
     border-image: url(themes:light/down_arrow-hover.svg);
     width: 2.9ex;
@@ -1613,8 +1616,8 @@ QDoubleSpinBox::down-arrow:pressed
 
 QSpinBox::down-arrow:disabled,
 QSpinBox::down-arrow:off,
-QDoubleSpinBox::down-arrow:disabled,
-QDoubleSpinBox::down-arrow:off
+QAbstractSpinBox::down-arrow:disabled,
+QAbstractSpinBox::down-arrow:off
 {
    border-image: url(themes:light/down_arrow_disabled.svg);
 }
@@ -1628,7 +1631,7 @@ QPushButton:hover
 QPushButton:focus
 {
     background-color: qlineargradient(x1: 0.5, y1: 0.5 x2: 0.5, y2: 1, stop: 0 #4cbdff, stop: 0.5 #33a4e8);
-    color: white;
+    color: black;
 }
 
 QPushButton:focus:hover
@@ -1645,7 +1648,7 @@ QPushButton:pressed
 }
 
 CloseButton:enabled,
-CloseButton:diabled,
+CloseButton:disabled,
 CloseButton:checked,
 GroupBox::indicator:checked
 {
@@ -1659,4 +1662,45 @@ GroupBox::indicator:checked:focus,
 GroupBox::indicator:checked:pressed
 {
     border-image: url(themes:light/close-pressed.svg);
+}
+
+/* Keyboard focus: last, so that it also wins over the hover rules */
+QPushButton:focus,
+QLineEdit:focus,
+QComboBox:focus,
+QAbstractSpinBox:focus,
+QTextEdit:focus,
+QPlainTextEdit:focus
+{
+    border: 0.2ex solid #3daee9;
+}
+
+QCheckBox:focus,
+QRadioButton:focus,
+QToolButton:focus
+{
+    background-color: rgba(61, 173, 232, 0.2);
+}
+
+/* The dropdown's own border and padding are enough: more cuts off letters */
+QComboBox QLineEdit
+{
+    padding: 0;
+    border: none;
+}
+
+QAbstractScrollArea::corner
+{
+    background-color: transparent;
+    border: none;
+}
+
+QLabel[textRole="error"]
+{
+    color: #c0392b;
+}
+
+QLabel[textRole="hint"]
+{
+    color: #6b6f73;
 }

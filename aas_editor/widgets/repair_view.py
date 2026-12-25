@@ -64,7 +64,7 @@ class RepairView(QWidget):
         self.titleLabel = QLabel(self)
         # Why the saved file could still not be opened, from the reader
         self.errorLabel = QLabel(self, wordWrap=True)
-        self.errorLabel.setStyleSheet("color: #e74c3c;")
+        self.errorLabel.setProperty("textRole", "error")  # colour: see the themes
         self.errorLabel.hide()
         self.saveBtn = QPushButton("Save and open", self, clicked=self.saveAndOpen,
                                    toolTip="Keep a backup of the original, save "
