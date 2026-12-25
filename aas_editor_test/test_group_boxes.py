@@ -110,3 +110,25 @@ def test_language_field_offers_languages(qapp) -> None:
     box._addInputWidget()
     completer = box.inputWidgets[0].paramWidgets["key"].widget.completer()
     assert completer.model().stringList() == LANGUAGES
+
+
+def test_item_added_after_a_removal_is_shown_last(qapp) -> None:
+    """The order counts, e.g. of the keys of a reference."""
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QPushButton
+
+    from aas_editor.dialogs import EditObjDialog
+
+    keys = tuple(model.Key(model.KeyTypes.GLOBAL_REFERENCE, f"k{i}") for i in range(3))
+    dialog = EditObjDialog(
+        model.ExternalReference, None, objVal=model.ExternalReference(keys),
+        rmDefParams=False,
+    )
+    dialog.show()
+    box = dialog.inputWidget.paramWidgets["key"]
+    box.inputWidgets[0].setChecked(False)
+    next(b for b in box.findChildren(QPushButton) if b.text() == "Add Item").click()
+    qapp.processEvents()
+    tops = [item.y() for item in box.inputWidgets]
+    assert len(tops) == 3 and tops == sorted(tops)
+    dialog.reject()

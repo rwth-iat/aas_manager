@@ -262,7 +262,7 @@ class IterableGroupBox(GroupBox):
         self.kwargs = kwargs.copy() if kwargs else {}
         plusButton = QPushButton(f"Add Item", self,
                                  toolTip="Add item",
-                                 clicked=self._addInputWidget)
+                                 clicked=lambda: self._addInputWidget())
         self.layout().addRow(plusButton)
         self.inputWidgets = []
         self.setVal(self.objVal)
@@ -298,11 +298,11 @@ class IterableGroupBox(GroupBox):
         widget.setFlat(True)
         widget.toggled.connect(lambda: self.delInputWidget(widget))
         self.inputWidgets.append(widget)
-        self.layout().insertRow(self.layout().count()-1, widget)
+        self.layout().insertRow(self.layout().rowCount() - 1, widget)
         self.adjustSize()
 
     def delInputWidget(self, widget: QWidget):
-        self.layout().removeWidget(widget)
+        self.layout().takeRow(widget)  # removeWidget would leave an empty row
         widget.close()
         self.inputWidgets.remove(widget)
         for i, widget in enumerate(self.inputWidgets):
