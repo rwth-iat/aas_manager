@@ -34,6 +34,8 @@ from PyQt6.QtWidgets import (
     QMessageBox,
 )
 
+from basyx.aas.model.datatypes import Base64Binary, from_xsd, xsd_repr
+
 import aas_editor.dialogs as dialogs
 import aas_editor.settings as settings
 import aas_editor.widgets as widgets
@@ -94,7 +96,8 @@ from aas_editor.settings import (
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable, \
     plainTip
 from aas_editor.utils.util_classes import ClassesInfo
-from aas_editor.utils.util_type import isIterable, checkType, fitsType, isoftype
+from aas_editor.utils.util_type import isIterable, checkType, fitsType, getTypeName, \
+    isoftype
 
 EMPTY_VIEW_MSG = "There are no elements in this view"
 BASYX_RULE_ERRORS = ("KeyError", "ValueError")  # duplicate ids, bad values...
@@ -905,8 +908,40 @@ class TreeView(BasicTreeView):
         else:
             self._setItemData(index, obj2paste, ADD_ITEM_ROLE)
 
+    def _asTypedValue(self, index: QModelIndex, value: Any) -> Any:
+        """The value in the value_type of the object that index is a value of.
+
+        If it does not fit, the user is asked: basyx takes it only with another
+        value_type. NOT_GIVEN if the type is to stay."""
+        valueType = getattr(index.data(PARENT_OBJ_ROLE), "value_type", None)
+        name = index.data(NAME_ROLE)
+        if valueType is None or value is None or type(value) is valueType \
+                or name not in ("value", "min", "max"):
+            return value
+        try:
+            text = xsd_repr(value)
+            typed = from_xsd(text, valueType)
+            # Python skips what is not base64 instead of refusing it
+            if valueType is not Base64Binary or xsd_repr(typed) == text:
+                return typed
+        except (ValueError, TypeError):
+            pass
+        shown = str(value)
+        shown = f"{shown[:100]}…" if len(shown) > 100 else shown
+        old, new = getTypeName(valueType), getTypeName(type(value))
+        answer = QMessageBox.question(
+            self, "Change value type?",
+            plainTip(f"The {name} should be of type {old}, but the pasted one is "
+                     f"not: {shown}\n\n"
+                     f"Paste it anyway? The value type changes from {old} to {new}."),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        return value if answer == QMessageBox.StandardButton.Yes else NOT_GIVEN
+
     def _onPasteReplace(self, index, obj2paste, withDialog, **kwargs):
-        obj2paste = copy.deepcopy(obj2paste)
+        obj2paste = self._asTypedValue(index, copy.deepcopy(obj2paste))
+        if obj2paste is NOT_GIVEN:
+            return
         if withDialog:
             self.replItemWithDialog(index=index, objTypeHint=type(obj2paste), objVal=obj2paste,
                                     title=f"Paste element", **kwargs)

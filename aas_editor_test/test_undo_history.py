@@ -535,3 +535,77 @@ def test_file_renamed_and_deleted_comes_back(qapp) -> None:
     assert history.undo() and history.undo()
     assert list(pack.fileStore) == ["/a.txt"]
     assert model.index(0, 0, group).data(NAME_ROLE) == "/a.txt"
+
+
+@pytest.fixture
+def pasteOnValue(pane, pack, monkeypatch):  # noqa: F811
+    """Paste on the value of the email made a property of the given type.
+
+    Returns the email and the texts of the questions asked."""
+    from PyQt6.QtWidgets import QMessageBox
+
+    def paste(valueType: type, value, pasted, answer: str = "No"):
+        asked = []
+
+        def question(parent, title, text, *args):
+            asked.append(text)
+            return QMessageBox.StandardButton[answer]
+
+        monkeypatch.setattr(QMessageBox, "question", question)
+        email = objectsOf(pack)["email"]
+        email.value = None
+        email.value_type = valueType
+        email.value = value
+        pane.openItem(emailIndex(pane, pack))
+        view = pane.attrsTreeView
+        view.treeClipboard.clear()
+        view.treeClipboard.append(pasted)
+        view.setCurrentIndex(rowOf(view, "value"))
+        view.onPaste()
+        return email, asked
+    return paste
+
+
+def test_paste_of_text_on_a_number_can_be_cancelled(pasteOnValue, pack) -> None:  # noqa: F811,E501
+    from basyx.aas.model import datatypes
+
+    email, [text] = pasteOnValue(datatypes.Integer, 5, "abc", "No")
+    assert "Integer" in text and "abc" in text and "String" in text
+    assert (email.value, email.value_type) == (5, datatypes.Integer)
+    assert not pack.changed
+
+
+def test_paste_of_text_on_a_number_changes_the_type_if_wanted(
+        pasteOnValue, pane) -> None:  # noqa: F811
+    from basyx.aas.model import datatypes
+
+    email, asked = pasteOnValue(datatypes.Integer, 5, "abc", "Yes")
+    assert len(asked) == 1
+    assert (email.value, email.value_type) == ("abc", datatypes.String)
+    pane.attrsTreeView.onUndo()  # value and type: one step
+    assert (email.value, email.value_type) == (5, datatypes.Integer)
+
+
+@pytest.mark.parametrize("typeName, old, pasted, new", [
+    ("Integer", 5, "42", 42),
+    ("Integer", None, "42", 42),
+    ("Double", 1.5, "2.5", 2.5),
+    ("String", "a", 42, "42"),
+])
+def test_paste_that_fits_the_type_keeps_it(
+        pasteOnValue, typeName, old, pasted, new) -> None:
+    from basyx.aas.model import datatypes
+
+    valueType = getattr(datatypes, typeName)
+    email, asked = pasteOnValue(valueType, old, pasted)
+    assert not asked
+    assert (email.value, email.value_type) == (new, valueType)
+
+
+def test_paste_of_plain_text_is_no_binary_value(pasteOnValue) -> None:
+    """Python reads "not base64!!" as base64: it skips what does not belong."""
+    from basyx.aas.model import datatypes
+
+    old = datatypes.Base64Binary(b"old")
+    email, asked = pasteOnValue(datatypes.Base64Binary, old, "not base64!!")
+    assert len(asked) == 1 and email.value == old
