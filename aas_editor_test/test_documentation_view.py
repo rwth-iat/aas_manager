@@ -160,6 +160,26 @@ def test_v1_documents(qapp) -> None:
     assert view.preview[0] == "message"  # the PDF is not in this package
 
 
+def test_markup_in_a_description_is_shown_as_text(qapp) -> None:
+    from basyx.aas import model
+    from PyQt6.QtGui import QTextDocument
+
+    from aas_editor.package import Package
+
+    description = "<img src=x>Safe</b> below 5 bar"
+    version = model.SubmodelElementCollection("DocumentVersion01", value=[
+        mlp("Title", "Manual"), mlp("Description", description)])
+    document = model.SubmodelElementCollection("Document01", value=[version])
+    submodel = model.Submodel("urn:doc1", id_short="Documentation",
+                              semantic_id=semanticId(V1), submodel_element=[document])
+    pack = Package()
+    pack.add(submodel)
+    view = openView(pack, submodel)
+    shown = QTextDocument()
+    shown.setHtml(view.documents.topLevelItem(0).toolTip(0))
+    assert shown.toPlainText().replace("\xa0", " ") == description
+
+
 def test_v2_languages_list(qapp) -> None:
     from basyx.aas import model
 
