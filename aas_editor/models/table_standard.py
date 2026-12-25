@@ -19,7 +19,8 @@ from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QSize, \
     QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
-from basyx.aas.model import ConstrainedList, NamespaceSet, Reference
+from basyx.aas.model import AdministrativeInformation, ConstrainedList, \
+    NamespaceSet, Reference
 
 from aas_editor.models import StandardItem
 from aas_editor.package import Package
@@ -209,6 +210,11 @@ def insertAt(
 def replaceAttr(obj: Any, name: str, value: Any) -> Any:
     """Set an attribute of an AAS object; return what sets it back."""
     oldValue = getattr(obj, name)
+    if isinstance(obj, AdministrativeInformation) and name == "version" \
+            and not value and obj.revision:
+        # basyx sets it, but cannot open the saved file again
+        raise RefusedEdit("Clear the revision first, it requires a version "
+                          "(Constraint AASd-005)")
     if isinstance(oldValue, (NamespaceSet, ConstrainedList)):
         return replaceContent(oldValue, value)
     if isinstance(oldValue, (list, set)) and value is not None:

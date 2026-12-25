@@ -812,3 +812,18 @@ def test_element_named_like_an_attribute_has_an_element_type(
     index = find(packModel, element)
     assert index.data(TYPE_HINT_ROLE) is model.SubmodelElement
     assert index.data(TYPE_CHECK_ROLE)
+
+
+def test_version_is_kept_while_there_is_a_revision(qapp) -> None:
+    """basyx takes a revision without a version, but cannot read it back."""
+    from basyx.aas.model import AdministrativeInformation
+
+    from aas_editor.models.table_standard import RefusedEdit, replaceAttr
+
+    info = AdministrativeInformation("1", "0")
+    with pytest.raises(RefusedEdit):
+        replaceAttr(info, "version", None)
+    assert info.version == "1"
+    replaceAttr(info, "revision", None)
+    replaceAttr(info, "version", None)
+    assert info.version is None
