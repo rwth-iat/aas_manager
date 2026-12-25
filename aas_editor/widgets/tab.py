@@ -566,8 +566,9 @@ class ItemPane(QWidget):
                 logging.exception(e)
                 self.mediaWidget.setContent(b"Error occurred while loading media")
             self.mediaWidget.setZoomFactor(1.0)
-        else:
+        elif not self.mediaViewWidget.isHidden():
             self.mediaViewWidget.hide()
+            self.mediaWidget.setContent(b"")  # else a sound or video plays on
 
     def saveMediaAsWithDialog(self, directory="") -> bool:
         mediaContent = self.packItem.data(MEDIA_CONTENT_ROLE)

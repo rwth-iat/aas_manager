@@ -234,6 +234,20 @@ def test_embedded_file_does_not_go_online(qapp, pane, pack, server) -> None:  # 
     assert waitUntil(qapp, lambda: "/link" in requested, timeout=20)
 
 
+def test_leaving_a_media_file_stops_it(pane, pack, monkeypatch) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    o = objectsOf(pack)
+    sound = model.Blob("Sound", "audio/wav", value=b"RIFF")
+    o["submodel"].submodel_element.add(sound)
+    shown = []
+    monkeypatch.setattr(pane.mediaWidget, "setContent", lambda *a: shown.append(a[0]))
+    pane.openItem(indexOf(pane, (pack, o["submodel"], sound)))
+    assert shown[-1] == b"RIFF"
+    pane.openItem(phoneIndex(pane, pack))
+    assert shown[-1] == b"" and pane.mediaViewWidget.isHidden()
+
+
 def test_failed_media_save_asks_for_another_file(
         pane, pack, monkeypatch, tmp_path) -> None:  # noqa: F811
     from basyx.aas import model
