@@ -485,7 +485,8 @@ MAX_WEB_CONTENT = 2_000_000
 
 
 def plainTip(text: str) -> str:
-    """Tooltip showing text of a file as it is: Qt would take <b> in it for HTML."""
+    """Tooltip or message showing text of a file as it is: Qt would take <b> in it
+    for HTML."""
     return Qt.convertFromPlainText(text) if Qt.mightBeRichText(text) else text
 
 

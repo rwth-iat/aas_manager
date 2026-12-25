@@ -18,7 +18,8 @@ from PyQt6.QtCore import QObject, QVariant, QEvent, QChildEvent
 
 from aas_editor.package import StoredFile
 from aas_editor import settings
-from aas_editor.utils.util import getAttrDoc, simplifyInfo, getLimitStr, getAttrTypeHint, getIterItemTypeHint
+from aas_editor.utils.util import getAttrDoc, simplifyInfo, getLimitStr, getAttrTypeHint, getIterItemTypeHint, \
+    plainTip
 from aas_editor.utils.util_type import checkType, getTypeName, getTypeHintName, isIterable
 from PyQt6.QtCore import Qt
 
@@ -163,7 +164,10 @@ class StandardItem(QObject):
         if role == Qt.ItemDataRole.WhatsThisRole:
             return self.doc
         if role in (Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.StatusTipRole):
-            return self._getTooltipRoleData(column, column_name)
+            tip = self._getTooltipRoleData(column, column_name)
+            if role == Qt.ItemDataRole.ToolTipRole and isinstance(tip, str):
+                return plainTip(tip)
+            return tip
         if role == Qt.ItemDataRole.DisplayRole:
             return self._getDisplayRoleData(column, column_name)
         if role == Qt.ItemDataRole.EditRole:

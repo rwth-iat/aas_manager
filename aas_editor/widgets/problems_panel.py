@@ -57,7 +57,8 @@ class ProblemsPanel(QWidget):
         self.checkBtn = QPushButton("Check files", self, clicked=self.check,
                                     toolTip="Check all open files against the AAS 3.1 "
                                             "schema")
-        self.summaryLabel = QLabel(self, wordWrap=True)
+        self.summaryLabel = QLabel(self, wordWrap=True,
+                                   textFormat=Qt.TextFormat.PlainText)
         self.outdatedBtn = QPushButton("Files changed: check again", self,
                                        clicked=self.check, flat=True)
         self.outdatedBtn.hide()
@@ -143,7 +144,7 @@ class ProblemsPanel(QWidget):
             pack = found.objects[0]
             if id(pack) not in fileItems:
                 fileItems[id(pack)] = QStandardItem(pack.name)
-                fileItems[id(pack)].setToolTip(str(pack.file))
+                fileItems[id(pack)].setToolTip(plainTip(str(pack.file)))
                 model.appendRow(fileItems[id(pack)])
             path = " › ".join(objectName(o) for o in found.objects[1:])
             objectItem = QStandardItem(path)
@@ -221,7 +222,8 @@ class ProblemsPanel(QWidget):
         entries = sorted(self._fileEntries.items(), key=lambda e: e[0][1] != "dropped")
         for row, ((file, _), (title, rows, _)) in enumerate(entries):
             fileItem = QStandardItem(title)
-            fileItem.setToolTip(f"{file}\nRight-click: copy, open the file, remove")
+            fileItem.setToolTip(
+                plainTip(f"{file}\nRight-click: copy, open the file, remove"))
             fileItem.setData(str(file), FILE_ROLE)
             for text in rows:
                 child = QStandardItem(text)

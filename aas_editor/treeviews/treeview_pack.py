@@ -66,7 +66,8 @@ from aas_editor.settings.icons import NEW_PACK_ICON, OPEN_ICON, OPEN_DRAG_ICON, 
     EDIT_JSON_ICON
 from aas_editor.models.table_standard import history
 from aas_editor.utils import util_type
-from aas_editor.utils.util import getDefaultVal, getReqParams4init, getAttrTypeHint
+from aas_editor.utils.util import getDefaultVal, getReqParams4init, getAttrTypeHint, \
+    plainTip
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.treeviews.base import HeaderView, TreeView
 from aas_editor import dialogs
@@ -351,7 +352,8 @@ class PackTreeView(TreeView):
                 submodels = readTemplateSubmodels(other)
         if not submodels:
             QMessageBox.warning(
-                self, "Add submodel from template", f"No submodels found in: {filepath}"
+                self, "Add submodel from template",
+                plainTip(f"No submodels found in: {filepath}")
             )
             return
         submodels.sort(key=lambda sm: sm.id_short or sm.id)
@@ -528,7 +530,7 @@ class PackTreeView(TreeView):
         self.saveAct.setEnabled(self.isSaveOk())
         text = f"Save {index.data(PACKAGE_ROLE)}" if self.isSaveOk() else "Save"
         self.saveAct.setText(text)
-        self.saveAct.setToolTip(text)
+        self.saveAct.setToolTip(plainTip(text))
         self.saveAsAct.setEnabled(self.isSaveOk())
         for act in self.saveInActs:
             act.setEnabled(self.isSaveOk())
@@ -800,10 +802,10 @@ class PackTreeView(TreeView):
             return
         msgBox = QMessageBox()
         msgBox.setIcon(QMessageBox.Icon.Warning)
-        msgBox.setText(f"Error while reading package:\n{file}")
-        msgBox.setInformativeText(f"{_checkSummary(check)}\n\n"
-                                  "Proceeding may result in missing or incorrect "
-                                  "objects. Continue anyway?")
+        msgBox.setText(plainTip(f"Error while reading package:\n{file}"))
+        msgBox.setInformativeText(plainTip(
+            f"{_checkSummary(check)}\n\nProceeding may result in missing or incorrect "
+            "objects. Continue anyway?"))
         msgBox.setStandardButtons(
             QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes)
         msgBox.setDefaultButton(QMessageBox.StandardButton.Yes)
@@ -857,14 +859,14 @@ class PackTreeView(TreeView):
             QMessageBox.warning(
                 self,
                 "Not saved",
-                f"Close it first or choose another file. Open in AAS Manager: "
-                f"{target.name}",
+                plainTip(f"Close it first or choose another file. Open in AAS "
+                         f"Manager: {target.name}"),
             )
             return False
         if target.suffix.lower() not in (".aasx", ".json", ".xml"):
             QMessageBox.warning(
                 self, "Not saved",
-                f"End the file name with .aasx, .json or .xml: {target.name}")
+                plainTip(f"End the file name with .aasx, .json or .xml: {target.name}"))
             return False
         # Also after a Save As: the original still holds the dropped objects
         losesDropped = bool(pack.dropped) \
@@ -878,8 +880,8 @@ class PackTreeView(TreeView):
         if target.suffix.lower() != ".aasx" and len(pack.fileStore):
             answer = QMessageBox.question(
                 self, "Embedded files would be lost",
-                f"{target.suffix[1:].upper()} files cannot hold the embedded files of "
-                f"{pack.name}. Save without them?",
+                plainTip(f"{target.suffix[1:].upper()} files cannot hold the embedded "
+                         f"files of {pack.name}. Save without them?"),
                 QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel)
             if answer != QMessageBox.StandardButton.Save:
@@ -888,7 +890,8 @@ class PackTreeView(TreeView):
             pack.write(file)
         except Exception as e:  # any: the caller (e.g. quitting) must know it failed
             logging.exception(f"Could not save {target}")
-            QMessageBox.warning(self, "Not saved", f"Could not save {target.name}: {e}")
+            QMessageBox.warning(self, "Not saved",
+                                plainTip(f"Could not save {target.name}: {e}"))
             return False
         if pack.dropped:  # the original is overwritten or no longer open
             self.droppedObjectsSaved.emit(originalFile.absolute().as_posix())
@@ -906,9 +909,9 @@ class PackTreeView(TreeView):
         buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Save \
             | QMessageBox.StandardButton.Cancel
         box = QMessageBox(QMessageBox.Icon.Warning, "Objects would be lost",
-                          f"{objects} of {pack.droppedFrom.name} could not be read "
-                          f"when opening it tolerantly and would be lost when saving over "
-                          f"the file.", buttons, self)
+                          plainTip(f"{objects} of {pack.droppedFrom.name} could not be "
+                                   f"read when opening it tolerantly and would be lost "
+                                   f"when saving over the file."), buttons, self)
         box.setInformativeText("Save as a copy to keep the original file, or save "
                                "anyway.")
         box.setDetailedText("\n".join(d.text() for d in pack.dropped))
@@ -952,7 +955,7 @@ class PackTreeView(TreeView):
             packItem, = self.model().match(QModelIndex(), OBJECT_ROLE, pack, hits=1)
         except ValueError:
             QMessageBox.critical(self, "Not found error",
-                                 f"The file to close is not found: {pack}")
+                                 plainTip(f"The file to close is not found: {pack}"))
             return
 
         if packItem.isValid():
@@ -963,7 +966,8 @@ class PackTreeView(TreeView):
                     dialog = QMessageBox(
                         QMessageBox.Icon.NoIcon,
                         f"Close {pack}",
-                        f"Do you want to save your changes in {pack} before closing?",
+                        plainTip(f"Do you want to save your changes in {pack} before "
+                                 f"closing?"),
                         standardButtons=QMessageBox.StandardButton.Save
                         | QMessageBox.StandardButton.Cancel
                         | QMessageBox.StandardButton.Discard,
@@ -994,13 +998,14 @@ class PackTreeView(TreeView):
             return
         if not pack.file.exists():
             QMessageBox.warning(
-                self, "Revert to saved", f"Never saved: {pack.file.name}"
+                self, "Revert to saved", plainTip(f"Never saved: {pack.file.name}")
             )
             return
         if pack.changed:
             answer = QMessageBox.question(
                 self, "Revert to saved",
-                f"Drop all unsaved changes of {pack.file.name} and reload it?",
+                plainTip(f"Drop all unsaved changes of {pack.file.name} and reload "
+                         f"it?"),
                 QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel)
             if answer != QMessageBox.StandardButton.Discard:
@@ -1100,7 +1105,7 @@ class PackTreeView(TreeView):
             recentFileAct.setText(Path(file).name)
             recentFileAct.setData(file)
             recentFileAct.setStatusTip(file)
-            recentFileAct.setToolTip(file)
+            recentFileAct.setToolTip(plainTip(file))
             recentFileAct.setVisible(True)
 
         for i in range(len(files), MAX_RECENT_FILES):
@@ -1273,7 +1278,8 @@ class PackTreeView(TreeView):
                     package.changed = changed
                 return False
             QMessageBox.information(self, "Success",
-                                    f"Handover submodel added to {package.file.name}")
+                                    plainTip(f"Handover submodel added to "
+                                             f"{package.file.name}"))
             return True
         except Exception as e:
             logging.exception("Failed to add handover submodel")

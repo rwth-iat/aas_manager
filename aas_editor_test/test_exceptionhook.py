@@ -17,6 +17,9 @@ class FakeMessageBox:
     def setIcon(self, icon: object) -> None:
         pass
 
+    def setTextFormat(self, textFormat: object) -> None:
+        pass
+
     def setText(self, text: str) -> None:
         pass
 

@@ -1,7 +1,7 @@
 import sys
 import logging
 import traceback
-from PyQt6 import QtWidgets
+from PyQt6 import QtCore, QtWidgets
 
 _on_crash_callback = None
 _handling_exception = False
@@ -42,6 +42,7 @@ def handle_exception(exc_type, exc_value, exc_traceback):
 
         box = QtWidgets.QMessageBox(None)
         box.setIcon(QtWidgets.QMessageBox.Icon.Critical)
+        box.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # may quote text of a file
         box.setText(f"An unexpected error occurred: {exc_value}")
         box.setInformativeText(
             f"Unsaved changes {'were' if backedUp else 'could not be'} backed up. "

@@ -83,7 +83,8 @@ class JsonView(QWidget):
     def _initCheck(self) -> None:
         self._located: Optional[Located] = None
         self._problems: List[Problem] = []
-        self.breadcrumb = QLabel(self, toolTip="Where the cursor is")
+        self.breadcrumb = QLabel(self, toolTip="Where the cursor is",
+                                 textFormat=Qt.TextFormat.PlainText)
         self.breadcrumb.setProperty("textRole", "hint")
         self.problemList = QListWidget(self)
         self.problemList.setMaximumHeight(90)
@@ -142,7 +143,7 @@ class JsonView(QWidget):
             if problem.fix is not None:
                 item.setData(Qt.ItemDataRole.UserRole + 1, problem.fix)
                 item.setText(f"{item.text()}  ✎")
-                item.setToolTip(f"Double-click: {problem.fix.title}")
+                item.setToolTip(plainTip(f"Double-click: {problem.fix.title}"))
             self.problemList.addItem(item)
         self.problemList.setVisible(bool(self._problems))
         self._updateBreadcrumb()

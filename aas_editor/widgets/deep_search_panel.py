@@ -27,6 +27,7 @@ from aas_editor.models.deep_search import DEFAULT_LIMIT, FieldHit, SearchResult,
     deepSearch
 from aas_editor.package import Package, StoredFile
 from aas_editor.settings.icons import CASE_ICON, REGEX_ICON, getCharsIcon
+from aas_editor.utils.util import plainTip
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets.editWidgets import LineEdit
 
@@ -64,7 +65,7 @@ class DeepSearchPanel(QWidget):
         self.fieldsLine = LineEdit(
             self, placeholderText="Fields to include, e.g. value, semantic*")
         self.fieldsLine.setClearButtonEnabled(True)
-        self.summaryLabel = QLabel(self)
+        self.summaryLabel = QLabel(self, textFormat=Qt.TextFormat.PlainText)
         self.outdatedBtn = QPushButton("Files changed: refresh results", self,
                                        clicked=self.search, flat=True)
         self.outdatedBtn.hide()
@@ -184,7 +185,7 @@ class DeepSearchPanel(QWidget):
             pack = objHits.objects[0]
             if id(pack) not in fileItems:
                 fileItem = QStandardItem(pack.name)
-                fileItem.setToolTip(str(pack.file))
+                fileItem.setToolTip(plainTip(str(pack.file)))
                 model.appendRow(fileItem)
                 fileItems[id(pack)] = fileItem
             obj = objHits.objects[-1]
@@ -196,7 +197,8 @@ class DeepSearchPanel(QWidget):
                 fieldItem = QStandardItem(f"{fieldLabel(hit.field)}: {hit.text}")
                 fieldItem.setData(_snippetHtml(hit), HTML_ROLE)
                 fieldItem.setData((objHits.objects, hit.field), HIT_ROLE)
-                fieldItem.setToolTip(f"{' › '.join(hit.field)}\n{hit.text}")
+                fieldItem.setToolTip(
+                    plainTip(f"{' › '.join(hit.field)}\n{hit.text}"))
                 objItem.appendRow(fieldItem)
 
     def _icon(self, obj: object) -> QIcon:

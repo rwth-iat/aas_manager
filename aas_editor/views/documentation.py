@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSplitter, \
 
 from aas_editor.settings.app_settings import OBJECT_ROLE, PACKAGE_ROLE
 from aas_editor.views import ItemView, registerView
-from aas_editor.utils.util import showInWebView, writeTempFile
+from aas_editor.utils.util import plainTip, showInWebView, writeTempFile
 from aas_editor.views.elements import child, elements, text
 
 SEMANTIC_IDS = {
@@ -99,8 +99,8 @@ class DocumentationView(ItemView):
             for version in _versions(document):
                 row = QTreeWidgetItem(_rowTexts(document, version))
                 row.setData(0, Qt.ItemDataRole.UserRole, version)
-                row.setToolTip(0, text(child(version, "Description"))
-                               or text(child(version, "Summary")))
+                row.setToolTip(0, plainTip(text(child(version, "Description"))
+                                           or text(child(version, "Summary"))))
                 self.documents.addTopLevelItem(row)
         for column in range(len(COLUMNS)):
             self.documents.resizeColumnToContents(column)

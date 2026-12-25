@@ -72,6 +72,22 @@ def test_path_bar_shows_ampersand(qapp) -> None:
     assert segment.text() == "https://example.com/?a=1&&b=2"  # && is drawn as &
 
 
+def test_path_bar_tooltip_shows_markup_as_text(qapp) -> None:
+    from PyQt6.QtGui import QStandardItem, QStandardItemModel, QTextDocument
+
+    from aas_editor.widgets.tab import PathBar
+
+    model = QStandardItemModel()
+    model.appendRow(QStandardItem("a<b>c"))
+    bar = PathBar()
+    bar.resize(1000, 30)
+    bar.setIndex(model.index(0, 0))
+    [segment] = bar.segments
+    shown = QTextDocument()
+    shown.setHtml(segment.toolTip())
+    assert shown.toPlainText() == segment.text() == "a<b>c"
+
+
 def test_click_on_segment_emits_its_item(qapp) -> None:
     from aas_editor.widgets.tab import PathBar
 

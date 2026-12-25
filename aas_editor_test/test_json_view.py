@@ -577,6 +577,32 @@ def test_closing_file_asks_about_unapplied_json(pane, pack, monkeypatch,  # noqa
     assert answers == [] and not pane.packItem.isValid()
 
 
+def test_question_and_tooltip_show_markup_as_text(pane, pack,  # noqa: F811
+                                                  monkeypatch) -> None:
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QTextDocument
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor_test.test_item_views import emailIndex, phoneIndex
+
+    def shown(html: str) -> str:
+        document = QTextDocument()
+        document.setHtml(html)
+        return document.toPlainText()
+
+    index = phoneIndex(pane, pack)
+    objectsOf(pack)["phone"]._id_short = "a<b>c"
+    assert shown(index.data(Qt.ItemDataRole.ToolTipRole)) == "a<b>c"
+    assert index.data(Qt.ItemDataRole.StatusTipRole) == "a<b>c"
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: asked.append(a[2])
+                        or QMessageBox.StandardButton.Discard)
+    view = openJson(pane, index)
+    view.editor.setText("{}")
+    pane.openItem(emailIndex(pane, pack))
+    assert [shown(text) for text in asked] == ["Apply the JSON changes to a<b>c?"]
+
+
 def test_error_shows_markup_in_values_as_text(qapp) -> None:
     from aas_editor.widgets.json_view import JsonView
 

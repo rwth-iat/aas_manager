@@ -33,7 +33,7 @@ from aas_editor.widgets.settingWidgets import SettingsDialog
 from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
 from aas_editor.settings.colors import useTheme
-from aas_editor.utils.util import toggleStylesheet
+from aas_editor.utils.util import plainTip, toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
 from aas_editor.settings.shortcuts import SC_CHECK_FILES, SC_SEARCH, \
     SC_SEARCH_ALL_FIELDS
@@ -587,9 +587,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             if file_path in recovery_map:
                 reply = QMessageBox.question(
                     self, "Restore unsaved changes",
-                    f"A recovery file was found for:\n{file_path.name}\n\n"
-                    "The app may have crashed with unsaved changes.\n"
-                    "Do you want to restore the last auto-saved version?",
+                    plainTip(f"A recovery file was found for:\n{file_path.name}\n\n"
+                             "The app may have crashed with unsaved changes.\n"
+                             "Do you want to restore the last auto-saved version?"),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.Yes,
                 )
@@ -604,9 +604,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                         logging.exception("Failed to restore recovery file %s", rec)
                         QMessageBox.warning(
                             self, "Restore failed",
-                            f"The recovery file for {file_path.name} could not be opened.\n\n"
-                            f"It was kept at:\n{rec}\n\n"
-                            "Opening the last saved version instead.")
+                            plainTip(f"The recovery file for {file_path.name} could not "
+                                     f"be opened.\n\nIt was kept at:\n{rec}\n\n"
+                                     "Opening the last saved version instead."))
                         self.openAASFile(file)
                     else:
                         self.mainTreeView.add_pack_to_tree(pack)

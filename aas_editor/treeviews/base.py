@@ -92,7 +92,8 @@ from aas_editor.settings import (
     ADD_ITEM_ROLE,
     DATA_CHANGE_FAILED_ROLE,
 )
-from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable
+from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable, \
+    plainTip
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import isIterable, checkType, fitsType, isoftype
 
@@ -1025,7 +1026,7 @@ class TreeView(BasicTreeView):
                 # A rule of AAS was broken (e.g. a duplicate id): not a bug to report
                 text, _, details = message.partition("\n\n")
                 box = QMessageBox(
-                    QMessageBox.Icon.Warning, "Not changed", text, parent=self
+                    QMessageBox.Icon.Warning, "Not changed", plainTip(text), parent=self
                 )
                 box.setDetailedText(details)
                 box.exec()

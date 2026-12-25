@@ -42,7 +42,7 @@ class LineEdit(QLineEdit):
     def __init__(self, parent=None, **kwargs):
         super(LineEdit, self).__init__(parent, **kwargs)
         self.setMaxLength(2**31 - 1)  # by default Qt cuts text at 32767
-        self.setToolTip(self.text())
+        self.setToolTip(plainTip(self.text()))
         self.textChanged.connect(self.onTextChanged)
 
     def onTextChanged(self, text):

@@ -25,7 +25,7 @@ from aas_editor.models.table_standard import history
 from aas_editor.settings.app_settings import *
 from aas_editor.settings.icons import FORWARD_ICON, BACK_ICON
 from aas_editor.settings.shortcuts import SC_BACK, SC_FORWARD, SC_SEARCH
-from aas_editor.utils.util import showInWebView
+from aas_editor.utils.util import plainTip, showInWebView
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets import SearchBar, ToolBar
@@ -61,7 +61,8 @@ class PathBar(QWidget):
                 index = index.parent()  # group like "submodels": skip, unless open
                 continue
             name = index.data(Qt.ItemDataRole.DisplayRole)
-            button = QToolButton(self, toolTip=name, autoRaise=True,
+            button = QToolButton(self, toolTip=plainTip(name), accessibleName=name,
+                                 autoRaise=True,
                                  icon=index.data(Qt.ItemDataRole.DecorationRole) or QIcon())
             item = QPersistentModelIndex(index)
             button.clicked.connect(lambda _, item=item: self.itemClicked.emit(QModelIndex(item)))
@@ -80,7 +81,7 @@ class PathBar(QWidget):
     def _fit(self) -> None:
         """Show names; if too narrow, show leading segments as icons only"""
         for button in self.segments:
-            button.setText(_label(button.toolTip()))
+            button.setText(_label(button.accessibleName()))
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for button in self.segments[:-1]:
             if self.layout().sizeHint().width() <= self.width():
@@ -93,7 +94,7 @@ class PathBar(QWidget):
         if self.segments and overflow > 0:
             last = self.segments[-1]
             metrics = last.fontMetrics()
-            name = last.toolTip()
+            name = last.accessibleName()
             last.setText(_label(metrics.elidedText(
                 name, Qt.TextElideMode.ElideRight,
                 metrics.horizontalAdvance(name) - overflow)))
@@ -367,7 +368,7 @@ class ItemPane(QWidget):
         try:
             self.repairView.openFile(file, readerError)
         except ValueError as e:
-            QMessageBox.warning(self, "Cannot repair", str(e))
+            QMessageBox.warning(self, "Cannot repair", plainTip(str(e)))
             return False
         self.paneStack.setCurrentWidget(self.repairView)
         self.repairView.view.editor.setFocus()
@@ -399,17 +400,17 @@ class ItemPane(QWidget):
             buttons |= QMessageBox.StandardButton.Cancel
         answer = QMessageBox.question(
             self, "Unapplied JSON changes",
-            f"Apply the JSON changes to {self.packItem.data(NAME_ROLE)}?",
+            plainTip(f"Apply the JSON changes to {self.packItem.data(NAME_ROLE)}?"),
             buttons, QMessageBox.StandardButton.Apply)
         if answer == QMessageBox.StandardButton.Cancel:
             return False
         if answer == QMessageBox.StandardButton.Apply and not self.jsonView.apply():
             if quitting:  # the window stays: the text can still be fixed
                 QMessageBox.warning(self, "JSON changes not applied",
-                                    self.jsonView.errorLabel.text())
+                                    plainTip(self.jsonView.errorLabel.text()))
                 return False
             QMessageBox.warning(self, "JSON changes dropped",
-                                self.jsonView.errorLabel.text())
+                                plainTip(self.jsonView.errorLabel.text()))
         if not quitting:
             self.jsonView.revert()
         return True
@@ -427,9 +428,9 @@ class ItemPane(QWidget):
         if objectText(index.data(OBJECT_ROLE)) != self.jsonView.baseText \
                 and QMessageBox.question(
                     self, "Object changed meanwhile",
-                    f"{index.data(NAME_ROLE)} was changed elsewhere after you began to "
-                    f"edit its JSON.\nApply the JSON anyway? The other changes would "
-                    f"be lost.",
+                    plainTip(f"{index.data(NAME_ROLE)} was changed elsewhere after you "
+                             f"began to edit its JSON.\nApply the JSON anyway? The "
+                             f"other changes would be lost."),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             self.jsonView.showError("Not applied: the object was changed elsewhere")
@@ -609,7 +610,8 @@ class ItemPane(QWidget):
             Path(file).write_bytes(media.value)
             return True
         except (OSError, TypeError, ValueError) as e:
-            QMessageBox.critical(self, "Error", f"Media couldn't be saved: {file}: {e}")
+            QMessageBox.critical(
+                self, "Error", plainTip(f"Media couldn't be saved: {file}: {e}"))
         except AttributeError as e:
             QMessageBox.critical(self, "Error", f"No chosen media to save: {e}")
         return False

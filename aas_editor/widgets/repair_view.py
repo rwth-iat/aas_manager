@@ -17,13 +17,14 @@ from pathlib import Path
 from typing import List, Optional
 
 from PyQt6.Qsci import QsciLexerXML
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, \
     QVBoxLayout, QWidget
 
 from aas_editor.utils.file_check import UNREADABLE, aasSpecParts, checkXmlText, \
     partToRepair
 from aas_editor.utils.json_check import Problem, checkEnvironment
+from aas_editor.utils.util import plainTip
 from aas_editor.widgets.json_view import JsonView
 
 
@@ -65,11 +66,12 @@ class RepairView(QWidget):
         self.part: Optional[str] = None  # the AAS part of an AASX
         self._backup: Optional[Path] = None  # made before the first save
         self.view: Optional[JsonView] = None
-        self.titleLabel = QLabel(self)
+        self.titleLabel = QLabel(self, textFormat=Qt.TextFormat.PlainText)
         # A long file name must not push the buttons together
         self.titleLabel.setMinimumWidth(1)
         # Why the saved file could still not be opened, from the reader
-        self.errorLabel = QLabel(self, wordWrap=True)
+        self.errorLabel = QLabel(self, wordWrap=True,
+                                 textFormat=Qt.TextFormat.PlainText)
         self.errorLabel.setProperty("textRole", "error")  # colour: see the themes
         self.errorLabel.hide()
         self.saveBtn = QPushButton("Save and open", self, clicked=self.saveAndOpen,
@@ -149,7 +151,8 @@ class RepairView(QWidget):
             else:
                 _replacePart(self.file, self.part, text.encode())
         except UNREADABLE as e:
-            QMessageBox.warning(self, "Not saved", f"The file could not be saved: {e}")
+            QMessageBox.warning(self, "Not saved",
+                                plainTip(f"The file could not be saved: {e}"))
             return False
         file = self.file
         self._close()
@@ -160,7 +163,8 @@ class RepairView(QWidget):
         """Close; with unsaved edits ask first. False if it stays open."""
         if self.isDirty():
             box = QMessageBox(QMessageBox.Icon.Question, "Unsaved repair",
-                              f"Save the changes to {self.file.name} and open it?",
+                              plainTip(f"Save the changes to {self.file.name} and "
+                                       f"open it?"),
                               QMessageBox.StandardButton.Save
                               | QMessageBox.StandardButton.Discard
                               | QMessageBox.StandardButton.Cancel, self)
