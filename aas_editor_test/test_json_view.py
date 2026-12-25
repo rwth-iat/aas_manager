@@ -531,6 +531,14 @@ class TestCompleteAndFix:
         assert "valueType" not in view.editor.text()
 
 
+def test_error_shows_markup_in_values_as_text(qapp) -> None:
+    from aas_editor.widgets.json_view import JsonView
+
+    view = JsonView()
+    view.showError("Not valid: <b>x</b>")
+    assert view.errorLabel.textFormat() == Qt.TextFormat.PlainText
+
+
 def test_go_to_field_path(qapp) -> None:
     from aas_editor.widgets.json_view import JsonView
 

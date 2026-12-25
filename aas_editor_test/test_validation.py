@@ -293,6 +293,25 @@ class TestCountAndStaleEntries:
         assert "open.json" in model.index(0, 0).data()
 
 
+def test_tooltip_shows_markup_in_values_as_text(
+        qapp, panel, pack, monkeypatch) -> None:  # noqa: F811
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QTextDocument
+
+    from aas_editor.models.validation import ObjectProblems
+    from aas_editor.widgets import problems_panel
+
+    message = "category: '<img src=x>A</b>' must not be so"
+    monkeypatch.setattr(problems_panel, "validate", lambda *a, **k: [
+        ObjectProblems((pack, objectsOf(pack)["phone"]), [(("category",), message)])])
+    runCheck(qapp, panel)
+    model = panel.resultsView.model()
+    problem = model.index(0, 0, model.index(0, 0, model.index(0, 0)))
+    shown = QTextDocument()
+    shown.setHtml(problem.data(Qt.ItemDataRole.ToolTipRole))
+    assert shown.toPlainText().replace("\xa0", " ") == message
+
+
 def test_unexpected_check_error_is_shown(qapp, panel, monkeypatch) -> None:
     def broken(*args, **kwargs):
         raise TypeError("odd object")

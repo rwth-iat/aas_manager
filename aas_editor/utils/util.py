@@ -479,6 +479,11 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
 MAX_WEB_CONTENT = 2_000_000  # QWebEngineView.setContent shows nothing above ~2 MB
 
 
+def plainTip(text: str) -> str:
+    """Tooltip showing text of a file as it is: Qt would take <b> in it for HTML."""
+    return Qt.convertFromPlainText(text) if Qt.mightBeRichText(text) else text
+
+
 @functools.cache
 def _offline() -> "QWebEngineUrlRequestInterceptor":
     """Blocks what a shown file asks from the web with its scripts and images."""

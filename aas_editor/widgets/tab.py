@@ -164,7 +164,8 @@ class ItemPane(QWidget):
         self.specificChoice.hide()
         self.specificChoice.currentIndexChanged.connect(lambda _: self._showSpecific())
         self.specificStack = QStackedWidget(self)
-        self.specificError = QLabel(self, wordWrap=True)
+        self.specificError = QLabel(self, wordWrap=True,
+                                    textFormat=Qt.TextFormat.PlainText)
         self.specificError.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.specificStack.addWidget(self.specificError)
         self._matches: List[type] = []

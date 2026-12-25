@@ -25,6 +25,7 @@ from aas_editor.settings.icons import CASE_ICON, CLOSE_ICON, NEXT_ICON, PREV_ICO
     REGEX_ICON
 from aas_editor.utils.json_check import Completion, Fix, Located, Problem, check, \
     completions, fieldInfo, locate, pathAt, pathLabel
+from aas_editor.utils.util import plainTip
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets.editWidgets import LineEdit
 from aas_editor.widgets.jsonEditor import JSONEditor
@@ -49,7 +50,8 @@ class JsonView(QWidget):
         self._shownText = ""
         self.baseText = ""  # of the object the edits started from
         self.editor = JSONEditor(self, lexer)
-        self.errorLabel = QLabel(self, wordWrap=True)
+        self.errorLabel = QLabel(self, wordWrap=True,
+                                 textFormat=Qt.TextFormat.PlainText)
         self.errorLabel.setStyleSheet("color: #c0392b;")
         self.revertBtn = QPushButton("Revert", self, clicked=self.revert,
                                      toolTip="Show the object as it is")
@@ -290,7 +292,8 @@ class JsonView(QWidget):
     def _showHover(self, position: int, x: int, y: int) -> None:
         text = self.hoverText(position) if position >= 0 else ""
         if text:
-            QToolTip.showText(self.editor.mapToGlobal(QPoint(x, y)), text, self.editor)
+            QToolTip.showText(self.editor.mapToGlobal(QPoint(x, y)), plainTip(text),
+                              self.editor)
 
     # Find and replace
 
