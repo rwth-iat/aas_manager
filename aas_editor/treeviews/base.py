@@ -7,6 +7,7 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import copy
 import logging
 from pathlib import Path
 from typing import Optional, List, Any
@@ -306,6 +307,7 @@ class BasicTreeView(QTreeView):
 
     def collapseRecursively(self, index: QModelIndex) -> None:
         """Collapse the item and all items below it, so expanding shows one level."""
+        index = index.siblingAtColumn(0)
         model = self.model()
         for row in range(model.rowCount(index) if self.isExpanded(index) else 0):
             self.collapseRecursively(model.index(row, 0, index))
@@ -330,6 +332,9 @@ class BasicTreeView(QTreeView):
     def expand(self, index: QtCore.QModelIndex) -> None:
         newIndex = index.siblingAtColumn(0)
         super(BasicTreeView, self).expand(newIndex)
+
+    def expandRecursively(self, index: QModelIndex, depth: int = -1) -> None:
+        super().expandRecursively(index.siblingAtColumn(0), depth)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.MiddleButton:
@@ -761,9 +766,10 @@ class TreeView(BasicTreeView):
 
     def onMultipleDelClear(self, indexes: List[QModelIndex]):
         with history.group():
-            # reverse to avoid shifting rows
-            for index in sorted(indexes, key=lambda x: x.row(), reverse=True):
-                self.onOneItemDelClear(index)
+            # reverse to avoid shifting rows; persistent: a sorted view moves them
+            for index in [QPersistentModelIndex(i) for i in
+                          sorted(indexes, key=lambda x: x.row(), reverse=True)]:
+                self.onOneItemDelClear(QModelIndex(index))
 
     def onCopy(self):
         indexes = self.oneIndexPerRow(self.selectedIndexes())
@@ -776,7 +782,8 @@ class TreeView(BasicTreeView):
         data2copy = index.data(COPY_ROLE)
         text2copy = index.data(Qt.ItemDataRole.DisplayRole)
         self.treeClipboard.clear()
-        self.treeClipboard.append(data2copy, objRepr=text2copy)
+        if data2copy != []:  # a list is several objects: none, only the text
+            self.treeClipboard.append(data2copy, objRepr=text2copy)
         clipboard = QApplication.clipboard()
         clipboard.setText(text2copy, QClipboard.Mode.Clipboard)
         self.pasteAct.setEnabled(self.isPasteOk(index))
@@ -890,6 +897,7 @@ class TreeView(BasicTreeView):
             self._onPasteReplace(index, objs2paste[0], withDialog=pasteWithDialog)
 
     def _onPasteAdd(self, index, obj2paste, withDialog, **kwargs):
+        obj2paste = copy.deepcopy(obj2paste)  # pasted again, it is another object
         if withDialog:
             self.addItemWithDialog(parent=index, objTypeHint=type(obj2paste), objVal=obj2paste,
                                    title=f"Paste element", **kwargs)
@@ -897,6 +905,7 @@ class TreeView(BasicTreeView):
             self._setItemData(index, obj2paste, ADD_ITEM_ROLE)
 
     def _onPasteReplace(self, index, obj2paste, withDialog, **kwargs):
+        obj2paste = copy.deepcopy(obj2paste)
         if withDialog:
             self.replItemWithDialog(index=index, objTypeHint=type(obj2paste), objVal=obj2paste,
                                     title=f"Paste element", **kwargs)
@@ -942,6 +951,7 @@ class TreeView(BasicTreeView):
         kwargs["objTypeHint"] = objTypeHint
         kwargs["objVal"] = objVal
         kwargs["rmDefParams"] = rmDefParams
+        row = QPersistentModelIndex(index)  # the new value may move it when sorted
         try:
             dialog = editDialogType(**kwargs)
         except Exception as e:
@@ -959,7 +969,7 @@ class TreeView(BasicTreeView):
             logging.debug("Item editing cancelled")
         dialog.deleteLater()
         self.setFocus()
-        self.setCurrentIndex(index)
+        self.setCurrentIndex(QModelIndex(row))
         return result
 
     def _getObjFromDialog(self, dialog):

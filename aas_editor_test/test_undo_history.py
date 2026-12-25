@@ -295,3 +295,76 @@ def test_clear_that_changes_nothing(pane, pack, monkeypatch) -> None:  # noqa: F
         assert not pack.changed, name
         assert not history.undoSteps, name
     assert phone.semantic_id is ref
+
+
+def test_multiple_clear_in_sorted_view(pane, pack) -> None:  # noqa: F811
+    """Each cleared value sorts the rows anew: the next index was another row."""
+    from basyx.aas import model
+
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+
+    phone = objectsOf(pack)["phone"]
+    phone.category = "CONSTANT"
+    phone.display_name = model.MultiLanguageNameType({"en": "n"})
+    phone.description = model.MultiLanguageTextType({"en": "e"})
+    phone.qualifier.add(model.Qualifier("q", model.datatypes.Int, 1))
+    phone.extension.add(model.Extension("x"))
+    names = ("category", "display_name", "description")
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    for order in Qt.SortOrder:
+        view.sortByColumn(VALUE_COLUMN, order)
+        view.onMultipleDelClear([rowOf(view, name) for name in names])
+        assert [getattr(phone, name) for name in names] == [None] * 3
+        assert phone.value == PHONE and phone.qualifier and phone.extension
+        view.undoAct.trigger()
+        assert None not in [getattr(phone, name) for name in names]
+
+
+def test_copy_of_an_empty_list(pane, pack) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    view.onOneItemCopy(rowOf(view, "embedded_data_specifications"))  # IndexError
+    view.isPasteOk(rowOf(view, "category"))
+    assert [] not in view.treeClipboard.objects
+
+
+def test_each_paste_is_an_own_object(pane, pack) -> None:  # noqa: F811
+    """Editing one of them must not change the other."""
+    from basyx.aas import model
+
+    o = objectsOf(pack)
+    eds = model.EmbeddedDataSpecification(
+        model.ExternalReference(
+            (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:ds"),)),
+        model.DataSpecificationIEC61360(model.PreferredNameTypeIEC61360({"en": "x"})),
+    )
+    o["phone"].embedded_data_specifications.append(eds)
+    view = pane.attrsTreeView
+    pane.openItem(phoneIndex(pane, pack))
+    specs = "embedded_data_specifications"
+    view.onOneItemCopy(rowOf(view, specs))
+    for _ in range(2):
+        view.setCurrentIndex(rowOf(view, specs))
+        view.onPaste()
+    assert len({id(e) for e in o["phone"].embedded_data_specifications}) == 3
+    assert len({id(e.data_specification_content)
+                for e in o["phone"].embedded_data_specifications}) == 3
+
+
+def test_fold_recursively_from_the_value_column(pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    phone = objectsOf(pack)["phone"]
+    phone.semantic_id = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),))
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    row = rowOf(view, "semantic_id")
+    view.setCurrentIndex(row)  # current is always its value cell
+    child = view.model().index(0, 0, row)
+    view.expandRecAct.trigger()
+    assert view.isExpanded(row) and view.isExpanded(child)
+    view.collapseRecAct.trigger()
+    view.expand(row)
+    assert not view.isExpanded(child)
