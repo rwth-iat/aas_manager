@@ -577,17 +577,21 @@ class PackTreeView(TreeView):
     def isCloseAllOk(self) -> bool:
         return True if self.model().data(QModelIndex(), OPENED_PACKS_ROLE) else False
 
-    def _get_add_type_for_parent(self, index: QModelIndex):
-        name = index.data(NAME_ROLE)
+    @staticmethod
+    def _addType(index: QModelIndex) -> Optional[type]:
+        """What can be added to the row: a group of a file or operation, an element."""
         parentObj = index.data(OBJECT_ROLE)
         parentParentObj = index.parent().data(OBJECT_ROLE) if index.parent().isValid() else None
 
         if parentParentObj is not None and ClassesInfo.packViewAttrs(type(parentParentObj)):
-            return ClassesInfo.addType(type(parentParentObj), name)
-        elif ClassesInfo.addType(type(parentObj)):
-            return ClassesInfo.addType(type(parentObj))
-        else:
-            raise TypeError("Parent type is not extendable:", type(parentObj))
+            return ClassesInfo.addType(type(parentParentObj), index.data(NAME_ROLE))
+        return ClassesInfo.addType(type(parentObj))
+
+    def _get_add_type_for_parent(self, index: QModelIndex):
+        addType = self._addType(index)
+        if addType is None:
+            raise TypeError("Parent type is not extendable:", type(index.data(OBJECT_ROLE)))
+        return addType
 
     def onAddAct(self, parent: QModelIndex = None, **kwargs):
         parent = parent if parent else self.currentIndex()
@@ -1187,7 +1191,11 @@ class PackTreeView(TreeView):
 
         attrName = index.data(COLUMN_NAME_ROLE)
         if attrName in (OBJECT_COLUMN_NAME, OBJECT_VALUE_COLUMN_NAME):
-            return super(PackTreeView, self).isPasteOk(index)
+            # Into the row or beside it; a row is no attribute to replace
+            obj = self.treeClipboard.objForPasteCheck
+            return any(isinstance(obj, self._addType(row) or ())
+                       for row in (index, index.parent())
+                       if row.parent().isValid())  # files are opened, not pasted
 
         currObj = index.data(OBJECT_ROLE)
         currObjType = type(currObj)

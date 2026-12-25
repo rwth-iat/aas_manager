@@ -1,3 +1,4 @@
+from basyx.aas.adapter.aasx import AbstractSupplementaryFileContainer
 from basyx.aas.model import AssetAdministrationShell, Submodel, ConceptDescription
 
 from aas_editor.package import Package, StoredFile
@@ -51,3 +52,5 @@ CLASSES_INFO[Package] = {
     },
     IS_EDITABLE_IN_GUI: False,
 }
+
+CLASSES_INFO[AbstractSupplementaryFileContainer][ADD_TYPE] = StoredFile

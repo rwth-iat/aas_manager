@@ -224,3 +224,39 @@ def test_collapse_recursively_collapses_children(qapp: object) -> None:
     child = view.model().index(0, 0, pack)
     view.collapseRecursively(pack)
     assert not view.isExpanded(pack) and not view.isExpanded(child)
+
+
+def test_paste_on_a_group_takes_its_type_only(qapp: object, tmp_path: Path) -> None:
+    """A submodel pasted on "Files" took the place of all embedded files."""
+    import io
+
+    from aas_editor.models.table_standard import history
+    from aas_editor.package import Package
+    from aas_editor.settings.app_settings import NAME_ROLE
+    from aas_editor_test.test_performance import newPackTreeView
+
+    view = newPackTreeView()
+    for name in ("a", "b"):
+        pack = Package()
+        pack.file = tmp_path / f"{name}.aasx"
+        pack.add(Submodel(f"urn:{name}", id_short=name))
+        pack.fileStore.add_file(f"/{name}.txt", io.BytesIO(b"x"), "text/plain")
+        view.add_pack_to_tree(pack)
+    model = view.model()
+    source, target = (
+        {index.data(NAME_ROLE): index for row in range(model.rowCount(top))
+         if (index := model.index(row, 0, top)).isValid()}
+        for top in (model.index(0, 0), model.index(1, 0)))
+
+    view.onOneItemCopy(model.index(0, 0, source["submodels"]))
+    for group in ("fileStore", "shells", "concept_descriptions"):
+        view.setCurrentIndex(target[group])
+        assert not view.isPasteOk(target[group])
+        view.onPaste()
+    assert list(pack.fileStore) == ["/b.txt"] and pack.numOfSubmodels == 1
+
+    view.onOneItemCopy(model.index(0, 0, source["fileStore"]))
+    view.setCurrentIndex(target["fileStore"])
+    view.onPaste()
+    assert sorted(pack.fileStore) == ["/a.txt", "/b.txt"]
+    assert history.undo() and list(pack.fileStore) == ["/b.txt"]
