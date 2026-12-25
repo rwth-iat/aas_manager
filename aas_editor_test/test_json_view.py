@@ -562,6 +562,16 @@ def test_error_shows_markup_in_values_as_text(qapp) -> None:
     assert view.errorLabel.textFormat() == Qt.TextFormat.PlainText
 
 
+def test_line_numbers_of_long_text_fit(qapp) -> None:
+    from aas_editor.widgets.json_view import JsonView
+
+    view = JsonView()
+    view.showText("short")
+    width = view.editor.marginWidth(0)
+    view.showText("\n" * 100_000)  # 6 digits instead of 4
+    assert view.editor.marginWidth(0) > width * 1.3
+
+
 def test_go_to_field_path(qapp) -> None:
     from aas_editor.widgets.json_view import JsonView
 

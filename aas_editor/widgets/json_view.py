@@ -465,6 +465,8 @@ class JsonView(QWidget):
         self._shownText = self.baseText = text
         if text != self.editor.text():  # else keep the cursor and scroll position
             self.editor.setText(text)
+            digits = max(4, len(str(self.editor.lines())))
+            self.editor.setMarginWidth(0, "0" * digits)
         self.errorLabel.clear()
         self._updateButtons()
 
