@@ -496,6 +496,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                 self.mainTreeView.setCurrentIndex(item)
 
     def onSelectedPackItemChanged(self, item: QModelIndex):
+        if getattr(self.packTreeModel, "refreshing", False):
+            return  # rows are rebuilt: the item pane finds its object again
         pack = item.data(PACKAGE_ROLE)
         self.setWindowTitle(
             f"{pack.name} – {WINDOW_TITLE}[*]" if pack else f"{WINDOW_TITLE}[*]"

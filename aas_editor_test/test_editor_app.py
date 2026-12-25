@@ -217,6 +217,38 @@ class TestItemPaneFollowsReplace:
         assert opened.itemPane.attrsTreeView.sourceModel().mainObj is new
 
 
+    def test_replaced_parent_keeps_selection_and_typed_json(self, opened,
+                                                            monkeypatch) -> None:
+        """Undo of an edit of the parent, with its child shown."""
+        import copy
+
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE
+
+        asked = []
+        monkeypatch.setattr(QMessageBox, "question", lambda *a: asked.append(a[1])
+                            or QMessageBox.StandardButton.Discard)
+        tree, pane = opened.mainTreeView, opened.itemPane
+        model = tree.model()
+        pack = model.index(0, 0)
+        parent = next(model.index(0, 0, group) for row in range(model.rowCount(pack))
+                      if (group := model.index(row, 0, pack)).data(NAME_ROLE)
+                      == "submodels")
+        new = copy.deepcopy(parent.data(OBJECT_ROLE))
+        assert tree._setItemData(parent, new, Qt.ItemDataRole.EditRole)
+        child = model.index(0, 0, parent)
+        name = child.data(NAME_ROLE)
+        assert name
+        tree.setCurrentIndex(child)
+        pane.viewTabs.setCurrentWidget(pane.jsonPage)
+        pane.jsonView.editor.append(" ")
+        tree.onUndo()
+        assert tree.currentIndex().data(NAME_ROLE) == name
+        assert pane.packItem.data(OBJECT_ROLE) is tree.currentIndex().data(OBJECT_ROLE)
+        assert pane.jsonView.isDirty() and asked == []
+
+
 def test_orientation_is_restored(qapp) -> None:
     from PyQt6.QtCore import Qt
 
