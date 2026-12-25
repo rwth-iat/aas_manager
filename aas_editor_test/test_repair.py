@@ -239,6 +239,19 @@ def test_repair_xml_file(repair, tmp_path) -> None:
     assert len(problems(repair)) == 28
 
 
+def test_xml_declared_in_another_encoding(repair, tmp_path) -> None:
+    """Saved as UTF-8: the declaration must say so, or umlauts are read garbled."""
+    from lxml import etree
+
+    xml = tmp_path / "env.xml"
+    xml.write_text("<?xml version='1.0' encoding='ISO-8859-1'?>\n<a>x</a>")
+    repair.openFile(xml)
+    text = repair.view.editor.text()
+    repair.view.editor.setText(text.replace("x</a>", "Prüfung</a>"))
+    assert repair.saveAndOpen()
+    assert etree.parse(xml).getroot().text == "Prüfung"
+
+
 def test_not_repairable_file(repair, tmp_path) -> None:
     file = tmp_path / "x.aasx"
     file.write_bytes(b"no zip")

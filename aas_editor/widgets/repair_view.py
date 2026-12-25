@@ -11,6 +11,7 @@
 part), checked against the schema while typing, then save and open it."""
 import itertools
 import os
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -139,15 +140,18 @@ class RepairView(QWidget):
     def saveAndOpen(self) -> bool:
         """Back up the original once, write the text, close and emit saved."""
         text = self.view.editor.text()
+        # Written as UTF-8, whatever an XML declaration said
+        data = re.sub(r"^(<\?xml[^>]*\sencoding\s*=\s*[\"'])(?!utf-8[\"'])[^\"']+",
+                      r"\1UTF-8", text, flags=re.I).encode()
         try:
             if self._backup is None:
                 backup = backupPath(self.file)
                 shutil.copy2(self.file, backup)
                 self._backup = backup
             if self.part is None:
-                self.file.write_bytes(text.encode())  # bytes: keep its line ends
+                self.file.write_bytes(data)  # bytes: keep its line ends
             else:
-                _replacePart(self.file, self.part, text.encode())
+                _replacePart(self.file, self.part, data)
         except UNREADABLE as e:
             QMessageBox.warning(self, "Not saved", f"The file could not be saved: {e}")
             return False
