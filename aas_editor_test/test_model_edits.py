@@ -849,3 +849,25 @@ def test_text_is_not_pasted_as_part_of_a_duration(packModel, submodel) -> None:
     assert not view.isPasteOk(view.currentIndex())
     view.onPaste()
     assert prop.value.years == 0
+
+
+def test_edit_that_hides_its_row_marks_the_file_changed(packModel, submodel) -> None:
+    """Else closing the file would not offer to save the edit."""
+    from aas_editor.settings.app_settings import NAME_ROLE, PACKAGE_ROLE
+    from aas_editor.treeviews.treeview_pack import PackTreeView
+
+    view = PackTreeView()
+    view.setModelWithProxy(packModel)
+    pack = packModel.index(0, 0).data(PACKAGE_ROLE)
+    column = packModel._columns.index("id_short")
+    view.model().search("sm1", [0], filter=True)
+    cell = view.model().mapFromSource(find(packModel, submodel)).siblingAtColumn(column)
+    view.setCurrentIndex(cell)
+    view.openPersistentEditor(cell)
+    editor = view.indexWidget(cell)
+    editor.setText("other")
+    pack.changed = False
+    view.commitData(editor)
+    assert submodel.id_short == "other"
+    assert view.currentIndex().data(NAME_ROLE) != "other"
+    assert pack.changed

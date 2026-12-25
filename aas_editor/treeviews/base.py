@@ -371,16 +371,6 @@ class BasicTreeView(QTreeView):
         else:
             window.setWindowModified(a0)
 
-    def markPackChanged(self) -> None:
-        """Mark the package of the current item as modified.
-
-        The window modified flag is shared by all packages and gets reset on any save/close,
-        so crash recovery relies on this per-package flag instead.
-        """
-        pack = self.currentIndex().data(PACKAGE_ROLE)
-        if pack is not None:
-            pack.changed = True
-
 
 class TreeView(BasicTreeView):
     openInCurrTabClicked = pyqtSignal(QModelIndex)
@@ -1017,11 +1007,14 @@ class TreeView(BasicTreeView):
 
     def commitData(self, editor: QWidget) -> None:
         last = history.undoSteps[-1] if history.undoSteps else None
+        # Asked before the change: the filter may hide the row then
+        pack = self.currentIndex().data(PACKAGE_ROLE)
         super(TreeView, self).commitData(editor)
         # A refused value records no step: the file is as it was
         if history.undoSteps and history.undoSteps[-1] is not last:
             self.setWindowModified(True)
-            self.markPackChanged()
+            if pack is not None:
+                pack.changed = True
 
     def itemDataChangeFailed(self, topLeft, bottomRight, roles):
         """Check dataChanged signal if data change failed and show Error dialog if failed"""
