@@ -63,7 +63,8 @@ class TestOnTemplateFileChosen:
         monkeypatch.setattr("aas_editor.treeviews.treeview_pack.QInputDialog.getItem",
                             lambda parent, title, label, items, current, editable:
                             (shown.extend(items) or items[-1], answer["ok"]))
-        probe = SimpleNamespace(pasteSubmodel=pasted.append)
+        probe = SimpleNamespace(
+            pasteSubmodel=lambda submodel, files: pasted.append(submodel))
         return (
             (lambda name: PackTreeView.onTemplateFileChosen(probe, Path(name))),
             tmp_path,
@@ -103,6 +104,66 @@ class TestOnTemplateFileChosen:
         writeTemplate(folder, "a.aasx")
         choose("a.json")
         assert [sm.id_short for sm in pasted] == ["sm1"]
+
+
+class TestTemplateWithFiles:
+    @pytest.fixture
+    def view(self, qapp: object, tmp_path: Path, monkeypatch):
+        """An open package, and a template with a file and a link in itself."""
+        import io
+
+        from basyx.aas.model import File, Key, KeyTypes, ModelReference, \
+            ReferenceElement
+
+        from aas_editor.package import Package
+        from aas_editor.settings.app_settings import NAME_ROLE
+        from aas_editor.treeviews import treeview_pack
+        from aas_editor_test.test_performance import newPackTreeView
+
+        monkeypatch.setattr(treeview_pack, "SUBMODEL_TEMPLATES_FOLDER", tmp_path)
+        template = Package()
+        template.fileStore.add_file("/logo.png", io.BytesIO(b"new"), "image/png")
+        keys = (Key(KeyTypes.SUBMODEL, "urn:sm1"), Key(KeyTypes.FILE, "Logo"))
+        template.add(Submodel("urn:sm1", id_short="sm1", submodel_element=[
+            File("Logo", "image/png", "/logo.png"),
+            ReferenceElement("Link", ModelReference(keys, File))]))
+        for name in ("t.json", "t.aasx"):
+            template.write(tmp_path / name)
+        pack = Package()
+        pack.file = tmp_path / "open.aasx"
+        pack.fileStore.add_file("/logo.png", io.BytesIO(b"old"), "image/png")
+        view = newPackTreeView()
+        view.add_pack_to_tree(pack)
+        view.setCurrentIndex(next(
+            view.model().index(row, 0, view.model().index(0, 0)) for row in range(4)
+            if view.model().index(row, 0, view.model().index(0, 0)).data(NAME_ROLE)
+            == "submodels"))
+        return view, pack
+
+    def test_files_and_links_come_along(self, view, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QDialog
+
+        from aas_editor.models.table_standard import history
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda dialog: dialog.accept()
+                            or QDialog.DialogCode.Accepted)
+        view.onTemplateFileChosen(Path("t.json"))  # its files are in t.aasx
+        [submodel] = pack.submodels
+        logo, link = (submodel.get_referable(name) for name in ("Logo", "Link"))
+        assert logo.value != "/logo.png" and pack.missingSupplementaryFiles() == []
+        assert link.value.resolve(pack.objStore) is logo
+        assert history.undo()  # one step
+        assert not list(pack.submodels) and list(pack.fileStore) == ["/logo.png"]
+
+    def test_cancel_leaves_no_files(self, view, monkeypatch) -> None:
+        from PyQt6.QtWidgets import QDialog
+
+        view, pack = view
+        monkeypatch.setattr(QDialog, "exec", lambda _: QDialog.DialogCode.Rejected)
+        view.onTemplateFileChosen(Path("t.aasx"))
+        assert not list(pack.submodels) and list(pack.fileStore) == ["/logo.png"]
+        assert not pack.changed
 
 
 def test_template_label_names_version() -> None:

@@ -35,6 +35,8 @@ from basyx.aas.adapter.json import read_aas_json_file, AASToJsonEncoder
 from basyx.aas.adapter.xml import read_aas_xml_file
 from basyx.aas.model import (
     File,
+    Key,
+    ModelReference,
     SetIdentifiableStore,
     Submodel,
     Referable,
@@ -127,6 +129,36 @@ def readTemplateSubmodels(smFile: Path) -> typing.List[Submodel]:
         logging.exception(f"Error while reading {smFile}: {e}. Submodels can not be read")
         return []
     return [obj for obj in objStore if isinstance(obj, Submodel)]
+
+
+def readTemplateFiles(smFile: Path, submodel: Submodel) -> dict[str, StoredFile]:
+    """The embedded files the submodel refers to, by name, from the template's AASX."""
+    aasx = smFile.with_suffix(".aasx")
+    names = {element.value for element in traversal.walk_submodel(submodel)
+             if isinstance(element, File) and element.value}
+    if not names or not aasx.exists():
+        return {}
+    files = DictSupplementaryFileContainer()
+    try:
+        with AASXReader(aasx.as_posix()) as reader:
+            reader.read_into(SetIdentifiableStore(), files)
+    except Exception:  # the submodel is usable without them
+        logging.exception(f"Embedded files of the template unreadable: {aasx}")
+    return {name: StoredFile(name, files) for name in names if name in files}
+
+
+def replaceSubmodelId(submodel: Submodel, newId: str) -> None:
+    """Set the id, also in the references of the submodel to its own elements."""
+    oldId, submodel.id = submodel.id, newId
+    for element in traversal.walk_submodel(submodel):
+        for attr in ("first", "second", "value"):  # relationships, ReferenceElement
+            ref = getattr(element, attr, None)
+            # One key only: the submodel itself, e.g. the template it is made from
+            if isinstance(ref, ModelReference) and len(ref.key) > 1 \
+                    and ref.key[0].value == oldId:
+                key = (Key(ref.key[0].type, newId), *ref.key[1:])
+                setattr(element, attr,
+                        ModelReference(key, ref.type, ref.referred_semantic_id))
 
 
 def templateMenuPath(filepath: Path) -> typing.List[str]:
@@ -339,14 +371,36 @@ class PackTreeView(TreeView):
                 return
             submodel = byLabel[label]
         # A new submodel of this asset, not the template itself
-        submodel.id = f"urn:uuid:{uuid.uuid4()}"
+        replaceSubmodelId(submodel, f"urn:uuid:{uuid.uuid4()}")
         submodel.kind = ModellingKind.INSTANCE
-        self.pasteSubmodel(submodel)
+        self.pasteSubmodel(submodel, readTemplateFiles(file, submodel))
 
-    def pasteSubmodel(self, submodel: Submodel):
-        self.treeClipboard.clear()
-        self.treeClipboard.append(submodel)
-        self.onPaste()
+    def pasteSubmodel(self, submodel: Submodel, files: dict[str, StoredFile]) -> None:
+        """Paste the submodel with its files; none of them stays if it is not added."""
+        submodels = self.currentIndex()
+        packIndex = submodels.parent()
+        package = packIndex.data(PACKAGE_ROLE)
+        changed, count = package.changed, package.numOfSubmodels
+        if package.file.suffix.lower() != ".aasx":
+            files = {}  # JSON and XML cannot hold them
+        with history.group():
+            if files:
+                group = next(index for row in range(self.model().rowCount(packIndex))
+                             if (index := self.model().index(row, 0, packIndex))
+                             .data(NAME_ROLE) == FILESTORE)
+                for name, stored in files.items():
+                    self.model().setData(group, stored, ADD_ITEM_ROLE)
+                    # Added under its (maybe renamed) name in the package
+                    for element in traversal.walk_submodel(submodel):
+                        if isinstance(element, File) and element.value == name:
+                            element.value = stored.name
+            self.setCurrentIndex(submodels)  # the view went to the added files
+            self.treeClipboard.clear()
+            self.treeClipboard.append(submodel)
+            self.onPaste()
+        if files and package.numOfSubmodels == count:
+            history.rollback()
+            package.changed = changed
 
     def onEditCreate(self, objVal=None, index=QModelIndex()) -> bool:
         """
