@@ -2,6 +2,8 @@
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import gc
 
+import pytest
+
 from PyQt6.QtCore import QModelIndex, Qt
 
 from aas_editor_test.test_deep_search import objectsOf, pack  # noqa: F401  fixture
@@ -413,3 +415,67 @@ def test_link_to_an_item_the_filter_hides(
     pane.attrsTreeView.openRef(
         rowOf(pane.attrsTreeView, "value").siblingAtColumn(VALUE_COLUMN))
     assert pane.packItemObj is o["email"]
+
+
+@pytest.fixture
+def paste(pane, pack, monkeypatch):  # noqa: F811
+    """Copy an attribute of the phone and paste it on another one of the email."""
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.widgets import messsageBoxes
+
+    errors = []  # an error box is modal: it would block
+    for box in (QMessageBox, messsageBoxes.ErrorMessageBox):
+        monkeypatch.setattr(box, "exec", lambda self: errors.append(self.text()))
+    ref = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),))
+    phone, email = objectsOf(pack)["phone"], objectsOf(pack)["email"]
+    phone.semantic_id = email.semantic_id = ref
+    phone.supplemental_semantic_id.append(ref)
+    phone.qualifier.add(model.Qualifier("q", model.datatypes.Int, 1))
+    phone.description = model.MultiLanguageTextType({"en": "Text"})
+
+    def paste(copied: str, target: str):
+        view = pane.attrsTreeView
+        pane.openItem(phoneIndex(pane, pack))
+        view.onOneItemCopy(rowOf(view, copied))
+        pane.openItem(emailIndex(pane, pack))
+        view.setCurrentIndex(rowOf(view, target))
+        view.onPaste()
+        assert not errors
+        return email
+    return paste
+
+
+def test_paste_of_qualifiers_and_semantic_ids(paste, pack) -> None:  # noqa: F811
+    email = paste("qualifier", "qualifier")
+    [qualifier] = email.qualifier
+    assert qualifier.type == "q" and qualifier.parent is email
+    assert qualifier not in objectsOf(pack)["phone"].qualifier
+    assert len(paste("supplemental_semantic_id",
+                     "supplemental_semantic_id").supplemental_semantic_id) == 1
+
+
+def test_paste_puts_no_object_where_text_goes(paste) -> None:
+    """A reference as value of a property could not be saved."""
+    email = paste("semantic_id", "value")
+    assert (email.value, email.value_type) == ("semantic_id", str)  # the copied text
+
+
+def test_paste_checks_the_items(paste, pane) -> None:  # noqa: F811
+    email = paste("description", "embedded_data_specifications")
+    assert email.embedded_data_specifications == []  # had the language codes
+    view = pane.attrsTreeView
+    view.onOneItemCopy(rowOf(view, "category"))
+    assert not view._textFits(str)  # an empty attribute is not the text "None"
+
+
+def test_adding_no_items_changes_nothing(pane, pack) -> None:  # noqa: F811
+    """The dialog of an iterable attribute can be accepted while empty."""
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    assert not view._setItemData(rowOf(view, "qualifier"), [], ADD_ITEM_ROLE)
+    assert not pack.changed

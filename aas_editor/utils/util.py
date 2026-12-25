@@ -31,7 +31,7 @@ from PyQt6.QtCore import (
     QUrl,
 )
 from PyQt6.QtWidgets import QApplication
-from basyx.aas.model import NamespaceSet, Namespace, Reference, LangStringSet
+from basyx.aas.model import ConstrainedList, NamespaceSet, Namespace, Reference, LangStringSet
 
 if typing.TYPE_CHECKING:  # QtWebEngine loads slowly: only for type checkers
     from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -285,7 +285,11 @@ def _actualizeParents(aasObj, parent=None):
                 _actualizeParents(element, aasObj)
 
 def copyWithoutParent(aasObj: Any) -> Any:
-    """Copy an object with what is in it; its parent would bring the whole file."""
+    """Copy an object with what is in it; its parent would bring the whole file.
+
+    basyx's containers work only in their parent: a copy is a list of the items."""
+    if isinstance(aasObj, (NamespaceSet, ConstrainedList)):
+        return [copyWithoutParent(item) for item in aasObj]
     parent = getattr(aasObj, "parent", None)
     aasObj = copy.deepcopy(aasObj, {} if parent is None else {id(parent): None})
     _actualizeParents(aasObj)

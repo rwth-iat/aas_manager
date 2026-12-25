@@ -94,7 +94,7 @@ from aas_editor.settings import (
 )
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable
 from aas_editor.utils.util_classes import ClassesInfo
-from aas_editor.utils.util_type import isIterable, checkType, isoftype
+from aas_editor.utils.util_type import isIterable, checkType, fitsType, isoftype
 
 EMPTY_VIEW_MSG = "There are no elements in this view"
 BASYX_RULE_ERRORS = ("KeyError", "ValueError")  # duplicate ids, bad values...
@@ -827,17 +827,22 @@ class TreeView(BasicTreeView):
 
         targetTypeHint = index.data(TYPE_HINT_ROLE)
         try:
-            if checkType(self.treeClipboard.objForPasteCheck, targetTypeHint):
+            if fitsType(self.treeClipboard.objForPasteCheck, targetTypeHint):
                 return True
             targetObj = index.data(OBJECT_ROLE)
             if isIterable(targetObj):
                 if checkType(self.treeClipboard.objForPasteCheck, getIterItemTypeHint(targetTypeHint)):
                     return True
-            if checkType(self.treeClipboard.objStrForPasteCheck, targetTypeHint):
+            if self._textFits(targetTypeHint):
                 return True
         except (AttributeError, TypeError) as e:
             logging.exception(e)
         return False
+
+    def _textFits(self, typeHint: Any) -> bool:
+        """The text of a copied object may go where the object may not."""
+        return (self.treeClipboard.objForPasteCheck is not None  # not "None"
+                and checkType(self.treeClipboard.objStrForPasteCheck, typeHint))
 
     def updateTreeClipboard(self):
         txtInSystemClipboard = QApplication.clipboard().text()
@@ -888,8 +893,11 @@ class TreeView(BasicTreeView):
         if isIterable(targetParentObj):
             for obj2paste in objs2paste:
                 self._onPasteAdd(index.parent(), obj2paste, withDialog=pasteWithDialog)
-        else:
+        elif fitsType(objs2paste[0], targetTypeHint):
             self._onPasteReplace(index, objs2paste[0], withDialog=pasteWithDialog)
+        elif self._textFits(targetTypeHint):
+            self._onPasteReplace(index, self.treeClipboard.objStrForPasteCheck,
+                                 withDialog=False)
 
     def _onPasteAdd(self, index, obj2paste, withDialog, **kwargs):
         obj2paste = copy.deepcopy(obj2paste)  # pasted again, it is another object
@@ -990,8 +998,8 @@ class TreeView(BasicTreeView):
                 result = any([self.model().setData(index, DictItem(k, v), ADD_ITEM_ROLE)
                               for k, v in value.items()])
             elif isSimpleIterable(value):
-                for i in value:
-                    result = self.model().setData(index, i, ADD_ITEM_ROLE)
+                result = any([self.model().setData(index, i, ADD_ITEM_ROLE)
+                              for i in value])
             else:
                 result = self.model().setData(index, value, ADD_ITEM_ROLE)
         elif role == CLEAR_ROW_ROLE:

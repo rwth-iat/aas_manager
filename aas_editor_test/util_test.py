@@ -86,6 +86,16 @@ class TestUtilFuncs(TestCase):
         self.assertFalse(isoftype("xsdgvfdv", Type[str]))
         self.assertFalse(isoftype(45.3, Type[Union[int, float, str]]))
 
+    def test_model_reference_fits_only_references(self):
+        key = aas.model.Key(aas.model.KeyTypes.SUBMODEL, "urn:x")
+        ref = ModelReference((key,), Submodel)
+        for hint in (Reference, ModelReference, ModelReference[Submodel],
+                     Optional[Reference]):
+            self.assertTrue(checkType(ref, hint), hint)
+        for hint in (str, Optional[str], aas.model.MultiLanguageTextType,
+                     typing.Tuple[Submodel], ModelReference[aas.model.Property]):
+            self.assertFalse(checkType(ref, hint), hint)
+
     def test_checkType(self):
         Nonetype = type(None)
         test_cases = [
