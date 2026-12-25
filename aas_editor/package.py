@@ -31,10 +31,12 @@ from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, A
     RELATIONSHIP_TYPE_AAS_SUPL
 from basyx.aas.adapter.json import AASToJsonEncoder, write_aas_json_file, \
     read_aas_json_file_into
-from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into
+from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into, \
+    xml_deserialization
 from basyx.aas.util import traversal
 from basyx.aas.model import AssetAdministrationShell, Submodel, ConceptDescription, \
-    Identifiable, SetIdentifiableStore, Key, ModelReference, File, ValueReferencePair
+    Identifiable, SetIdentifiableStore, Key, ModelReference, File, SpecificAssetId, \
+    ValueReferencePair
 
 from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
 from aas_editor.settings.app_settings import AppSettings
@@ -52,6 +54,26 @@ def _pairToJson(cls: type, pair: ValueReferencePair) -> dict:
 
 
 AASToJsonEncoder._value_reference_pair_to_json = classmethod(_pairToJson)
+
+_basyxAssetIdFromXml = \
+    xml_deserialization.AASFromXmlDecoder.construct_specific_asset_id.__func__
+
+
+def _assetIdFromXml(cls: type, element: object, **kwargs: object) -> SpecificAssetId:
+    """basyx skips the supplementalSemanticIds of a specificAssetId."""
+    assetId = _basyxAssetIdFromXml(cls, element, **kwargs)
+    ns = xml_deserialization.NS_AAS
+    supplementalIds = element.find(f"{ns}supplementalSemanticIds")
+    if supplementalIds is not None:
+        assetId.supplemental_semantic_id.extend(
+            xml_deserialization._child_construct_multiple(
+                supplementalIds, f"{ns}reference", cls.construct_reference,
+                cls.failsafe))
+    return assetId
+
+
+xml_deserialization.AASFromXmlDecoder.construct_specific_asset_id = \
+    classmethod(_assetIdFromXml)
 
 
 @dataclass
