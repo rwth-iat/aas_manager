@@ -265,6 +265,7 @@ class ItemPane(QWidget):
             self._watchedModels.add(id(model))
             model.rowsAboutToBeRemoved.connect(self._onRowsAboutToBeRemoved)
             model.rowsRemoved.connect(self._onRowsRemoved)
+            model.rowsInserted.connect(self._onRowsInserted)
             model.dataChanged.connect(self._onDataChanged)
 
         self.packItemObj = self.packItem.data(OBJECT_ROLE)
@@ -440,6 +441,14 @@ class ItemPane(QWidget):
             return
         self._showNames()  # it or an object above it may be renamed
         if self.viewTabs.currentWidget() is self.jsonPage:
+            self._showJson()
+
+    def _onRowsInserted(self) -> None:
+        """An object added below the shown one belongs in its JSON: Apply would
+        drop it otherwise."""
+        model = self.packItem.model()
+        if self.viewTabs.currentWidget() is self.jsonPage and model is not None \
+                and not _refreshing(model):  # rebuilt: _onDataChanged follows
             self._showJson()
 
     def _onReplayed(self, model: QObject) -> None:

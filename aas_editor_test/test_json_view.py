@@ -136,6 +136,21 @@ def test_json_follows_edits_elsewhere(pane, pack) -> None:  # noqa: F811
     assert json.loads(view.editor.text())["value"] == "changed"
 
 
+def test_json_shows_element_added_elsewhere(pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+
+    submodel = indexOf(pane, (pack, objectsOf(pack)["submodel"]))
+    view = openJson(pane, submodel)
+    fax = model.Property("Fax", model.datatypes.String)
+    assert pane.keep.model().setData(submodel, fax, ADD_ITEM_ROLE)
+    edited(view, lambda d: d.update(category="PARAMETER"))
+    assert view.apply()
+    elements = pane.packItem.data(OBJECT_ROLE()).submodel_element
+    assert "Fax" in [e.id_short for e in elements]
+
+
 def test_apply_on_object_with_children_asks_nothing(pane, pack,  # noqa: F811
                                                     monkeypatch) -> None:
     from PyQt6.QtWidgets import QMessageBox
