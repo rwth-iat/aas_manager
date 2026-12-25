@@ -20,6 +20,7 @@ from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QSize, \
     QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
+from basyx.aas.model import ConstrainedList, NamespaceSet
 
 from aas_editor.models import StandardItem
 from aas_editor.package import Package, StoredFile
@@ -192,6 +193,53 @@ def insertAt(
             for item in before:
                 container.add(item)
             raise
+
+
+def replaceAttr(obj: Any, name: str, value: Any) -> Any:
+    """Set an attribute of an AAS object; return what sets it back."""
+    oldValue = getattr(obj, name)
+    if isinstance(oldValue, (NamespaceSet, ConstrainedList)):
+        return replaceContent(oldValue, value)
+    if value == () and isinstance(oldValue, (list, set)):
+        value = type(oldValue)()  # basyx's default: nothing can be added to a tuple
+
+    # basyx takes an object with a new id_short, semantic_id... out of its sets and
+    # adds it at the end, or not at all if a rule refuses it
+    sets = getattr(getattr(obj, "parent", None), "namespace_element_sets", ())
+    places = [(set_, row) for set_ in sets
+              for row, item in enumerate(set_) if item is obj]
+    try:
+        setattr(obj, name, value)
+    except Exception:
+        for set_, row in places:
+            if obj not in set_:
+                setattr(obj, name, oldValue)
+                insertAt(set_, obj, row)
+        raise
+    for set_, row in places:
+        if row < len(set_) - 1 and list(set_)[row] is not obj:
+            set_.remove(obj)
+            insertAt(set_, obj, row)
+    return oldValue
+
+
+def replaceContent(container: Union[NamespaceSet, ConstrainedList],
+                   items: Iterable) -> list:
+    """Replace the items of a container basyx keeps; return the old ones."""
+    before, items = list(container), list(items)
+    if isinstance(container, ConstrainedList):
+        container[:] = items
+        return before
+    try:
+        container.clear()
+        for item in items:
+            container.add(item)
+    except Exception:
+        container.clear()
+        for item in before:
+            container.add(item)
+        raise
+    return before
 
 
 class StandardTable(QAbstractItemModel):
@@ -570,17 +618,17 @@ class StandardTable(QAbstractItemModel):
                 parentObj[newValue.key] = newValue.value
             item.obj = newValue
         else:
-            oldValue = getattr(parentObj, item.objName)
             try:
-                setattr(parentObj, item.objName, newValue)
+                oldValue = replaceAttr(parentObj, item.objName, newValue)
             except TypeError as e:
                 # FIXME: Warning:pyi40aas specific code part for setting Property.value
-                try:
-                    valueTypeItem = self.match(QModelIndex(), Qt.ItemDataRole.DisplayRole, "value_type", 1)[0]
-                    self.setData(valueTypeItem, type(newValue), Qt.ItemDataRole.EditRole)
-                except IndexError:
+                valueTypeRow = next((row for row, i in enumerate(item.parent().children())
+                                     if i.objName == "value_type"), None)
+                if valueTypeRow is None:
                     raise e
-                setattr(parentObj, item.objName, newValue)
+                self.setData(self.index(valueTypeRow, 0, index.parent()),
+                             type(newValue), Qt.ItemDataRole.EditRole)
+                oldValue = replaceAttr(parentObj, item.objName, newValue)
             item.obj = getattr(parentObj, item.objName)
         return newValue, oldValue
 
