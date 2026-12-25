@@ -402,12 +402,12 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuAppearance.addAction(self.setHOrientationAct)
         self.menuAppearance.addAction(self.setVOrientationAct)
         self.menuView.addAction(self.menuAppearance.menuAction())
-        self.menuView.addSection("AAS file view")
-        self.menuView.addAction(self.mainTreeView.zoomInAct)
-        self.menuView.addAction(self.mainTreeView.zoomOutAct)
-        self.menuView.addSection("Detailed view")
-        self.menuView.addAction(self.itemPane.attrsTreeView.zoomInAct)
-        self.menuView.addAction(self.itemPane.attrsTreeView.zoomOutAct)
+        # Sub-menus, not sections: styled and macOS menus do not show section titles
+        for title, view in (("Zoom Files", self.mainTreeView),
+                            ("Zoom Details", self.itemPane.attrsTreeView)):
+            zoomMenu = self.menuView.addMenu(title)
+            zoomMenu.addAction(view.zoomInAct)
+            zoomMenu.addAction(view.zoomOutAct)
 
         self.menuNavigate = QMenu("&Navigate", self.menubar)
         self.menuNavigate.addAction(self.findAct)
@@ -433,7 +433,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menubar.addAction(self.menuHelp.menuAction())
 
     def initToolbars(self):
-        settingsBtn = QToolButton(icon=SETTINGS_ICON)
+        settingsBtn = QToolButton(icon=SETTINGS_ICON, toolTip="View settings")
         settingsBtn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menuSettings = QMenu("Settings")
         menuSettings.addAction(self.mainTreeView.zoomInAct)
