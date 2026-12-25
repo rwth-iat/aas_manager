@@ -34,6 +34,26 @@ class TestPackageLoad:
         Package(json_file)
         assert all(ids.count(obj.id) == 1 for obj in pkg.objStore)
 
+    @pytest.mark.parametrize("suffix", ["json", "xml", "aasx"])
+    def test_objects_keep_the_order_of_the_file(self, qapp: object, tmp_path: Path,
+                                                suffix: str) -> None:
+        import copy
+
+        pkg = Package()
+        ids = [f"urn:cd{i:03}" for i in range(200)]
+        for id_ in ids:
+            pkg.add(ConceptDescription(id_))
+        file = tmp_path / f"many.{suffix}"
+        pkg.write(file)
+        pkg = Package(file)
+        assert [obj.id for obj in pkg.concept_descriptions] == ids
+        copied = copy.deepcopy(pkg)
+        assert [obj.id for obj in copied.concept_descriptions] == ids
+        first = next(iter(copied.objStore))
+        copied.discard(first)
+        copied.discard(first)
+        assert [obj.id for obj in copied.concept_descriptions] == ids[1:]
+
     def test_empty_package(self, qapp: object) -> None:
         pkg = Package()
         assert pkg.numOfShells == 0

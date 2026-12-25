@@ -33,7 +33,7 @@ from basyx.aas.adapter.json import write_aas_json_file, read_aas_json_file_into
 from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into
 from basyx.aas.util import traversal
 from basyx.aas.model import AssetAdministrationShell, Submodel, ConceptDescription, \
-    SetIdentifiableStore, Key, ModelReference, File
+    Identifiable, SetIdentifiableStore, Key, ModelReference, File
 
 from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
 from aas_editor.settings.app_settings import AppSettings
@@ -133,10 +133,24 @@ class PackageFiles(DictSupplementaryFileContainer):
         return super()._assign_unique_name(newName, sha, content_type)
 
 
+class _OrderedSet(dict):
+    """What basyx's SetIdentifiableStore needs of a set, in order of adding."""
+    def add(self, obj: Identifiable) -> None:
+        self[obj] = None
+
+    def discard(self, obj: Identifiable) -> None:
+        self.pop(obj, None)
+
+    remove = dict.__delitem__
+
+
 class Package:
     def __init__(self, file: Union[str, Path] = "", failsafe=False):
         """:raise TypeError if file has wrong file type"""
         self.objStore = SetIdentifiableStore()
+        # basyx's set iterates by memory address: other tree rows at each start
+        # shortcut: private attribute, until basyx has a store that keeps the order
+        self.objStore._backend = _OrderedSet()
         self.fileStore = PackageFiles()
         self.file = file
         self.failsafe = failsafe  # opened tolerantly
