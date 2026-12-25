@@ -388,3 +388,28 @@ def test_paste_on_an_element_that_takes_no_children(
     tree.onPaste()  # raised TypeError
     [(parent, copied)] = added
     assert parent == index.parent() and copied.id_short == "Op"
+
+
+def test_link_to_an_item_the_filter_hides(
+        pane, pack, monkeypatch) -> None:  # noqa: F811
+    """The item pane went blank."""
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+
+    told = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: told.append(args))
+    o = objectsOf(pack)
+    link = model.ReferenceElement("Link", model.ModelReference.from_referable(o["email"]))
+    o["submodel"].submodel_element.add(link)
+    pane.openItem(indexOf(pane, (pack, o["submodel"], link)))
+    pane.keep.model().search("Link", [0], filter=True)
+    pane.attrsTreeView.openRef(
+        rowOf(pane.attrsTreeView, "value").siblingAtColumn(VALUE_COLUMN))
+    assert pane.packItemObj is link
+    assert len(told) == 1
+    pane.keep.model().search("", [0])
+    pane.attrsTreeView.openRef(
+        rowOf(pane.attrsTreeView, "value").siblingAtColumn(VALUE_COLUMN))
+    assert pane.packItemObj is o["email"]
