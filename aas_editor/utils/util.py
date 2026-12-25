@@ -509,7 +509,11 @@ def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
     else:
         from PyQt6.QtWebEngineCore import QWebEngineSettings
 
-        # Content of an untrusted package: as a file it may read other local files
+        file = writeTempFile(name, data, contentType)
+        # Content of an untrusted package: as a file it may read other local files.
+        # Chromium's player page needs that to read the sound or video itself.
+        isMedia = (mimetypes.guess_type(file.name)[0] or "").startswith(
+            ("audio/", "video/"))
         view.settings().setAttribute(
-            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
-        view.load(QUrl.fromLocalFile(str(writeTempFile(name, data, contentType))))
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, isMedia)
+        view.load(QUrl.fromLocalFile(str(file)))

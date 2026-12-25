@@ -219,6 +219,25 @@ def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
     assert loaded[2].toLocalFile().endswith("binary.pdf")
 
 
+@pytest.mark.parametrize("name, contentType, allowed", [
+    ("a.mp3", "audio/mpeg", True),
+    ("Video", "video/webm", True),
+    ("a.html", "audio/mpeg", False),  # Chromium goes by the extension
+])
+def test_big_sound_and_video_can_be_played(qapp, monkeypatch, name, contentType,
+                                           allowed) -> None:
+    from PyQt6.QtWebEngineCore import QWebEngineSettings
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+    from aas_editor.utils.util import showInWebView
+
+    view = QWebEngineView()
+    monkeypatch.setattr(view, "load", lambda url: None)
+    showInWebView(view, b"x" * 3_000_000, contentType, name)
+    assert view.settings().testAttribute(
+        QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls) is allowed
+
+
 def test_big_media_cannot_read_other_local_files(qapp, monkeypatch) -> None:
     """An HTML of an untrusted package, shown from a file, must not read the
     user's files (Qt allows it for local pages by default)."""
