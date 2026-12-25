@@ -33,7 +33,7 @@ class RadioBtnsGroupBox(OptionGroupBox):
         if description:
             self.description = QLabel(description)
             self.description.setWordWrap(True)
-            layout.addWidget(self.description)
+            layout.addWidget(self.description, 1)  # options line up on the right
 
         self.radiobtns = []
         for optionName in self.options:
@@ -87,6 +87,8 @@ class SettingsDialog(QDialog):
             self.layout.addWidget(groupbox)
         self.layout.addWidget(self.buttonBox)
         self.setLayout(self.layout)
+        # Qt opens a dialog at 2/3 of the screen height at most, cutting texts off
+        self.resize(self.sizeHint())
 
     def accept(self) -> None:
         self.applySettings()
