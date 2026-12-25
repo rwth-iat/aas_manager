@@ -77,6 +77,17 @@ def test_finds_nested_fields_with_detail_tab_names(pack) -> None:
     assert result.objects[0].fields[0].text == "en: Office email address"
 
 
+def test_object_shared_by_two_fields_is_found_in_both(pack) -> None:
+    from basyx.aas import model
+
+    email = objectsOf(pack)["email"]
+    reference = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:shared"),))
+    email.semantic_id = email.value_id = reference
+    assert sorted(hitFields(search(pack, "urn:shared"), email)) == \
+        ["semantic_id › key › Key 0 › value", "value_id › key › Key 0 › value"]
+
+
 def test_child_objects_are_own_results_not_parent_fields(pack) -> None:
     # "Phone" is in the collection's value, but the phone is its own object
     result = search(pack, "Phone", matchCase=True)
