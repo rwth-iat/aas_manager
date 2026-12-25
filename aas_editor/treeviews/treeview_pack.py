@@ -50,7 +50,7 @@ from aas_editor.package import Package, StoredFile
 from aas_editor.settings import FILTER_AAS_FILES, AAS_FILE_TYPE_FILTERS, NOT_GIVEN, REFERABLE_INHERITORS_ATTRS, \
     AAS_FILE_TYPES, SUBMODELS, FILESTORE
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, PACKAGE_ROLE, \
-    MAX_RECENT_FILES, OPENED_PACKS_ROLE, OPENED_FILES_ROLE, ADD_ITEM_ROLE, \
+    MAX_RECENT_FILES, OPENED_PACKS_ROLE, ADD_ITEM_ROLE, \
     CLEAR_ROW_ROLE, AppSettings, COLUMN_NAME_ROLE, OBJECT_COLUMN_NAME, \
     OBJECT_VALUE_COLUMN_NAME, DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, COPY_ROLE, SUBMODEL_TEMPLATES_FOLDER, UPDATE_ROLE, \
     RECOVERY_DIR, SETTINGS
@@ -646,13 +646,19 @@ class PackTreeView(TreeView):
         absFile = Path(file).absolute()
         if absFile in self._loading:
             return
-        if absFile in self.model().data(QModelIndex(), OPENED_FILES_ROLE):
-            self.showOpenedFile(absFile)
+        opened = self._openedAs(absFile)
+        if opened is not None:
+            self.showOpenedFile(opened.file)
             return
         self._loading[absFile] = onOpened
         # str: session restore passes Path objects, the read signals carry str
         self._readPackInBackground(str(file), failsafe=failsafe)
         self._updateLoadProgress()
+
+    def _openedAs(self, file: Path) -> Optional[Package]:
+        """The package opened from this file, also through a link or other case."""
+        return next((pack for pack in self.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+                     if _isSameFile(pack.file, file)), None)
 
     def showOpenedFile(self, file: Path) -> None:
         """Select the row of an opened file: opening it again just shows it."""
@@ -792,10 +798,7 @@ class PackTreeView(TreeView):
             return False
         originalFile = pack.file  # write(file) changes pack.file on Save-As
         target = pack.file if file is None else Path(file).absolute()
-        overwrites = target == pack.file
-        if not overwrites and target in self.model().data(
-            QModelIndex(), OPENED_FILES_ROLE
-        ):
+        if self._openedAs(target) not in (None, pack):
             QMessageBox.warning(
                 self,
                 "Not saved",
@@ -805,7 +808,7 @@ class PackTreeView(TreeView):
             return False
         # Also after a Save As: the original still holds the dropped objects
         losesDropped = bool(pack.dropped) \
-            and target.resolve() == pack.droppedFrom.resolve()
+            and _isSameFile(target, pack.droppedFrom)
         if losesDropped:
             answer = self._askSaveWithoutDropped(pack)
             if answer == QMessageBox.StandardButton.Yes:
@@ -1217,6 +1220,14 @@ class PackTreeView(TreeView):
             return self.newPackWithDialog()
 
         return None
+
+
+def _isSameFile(a: Path, b: Path) -> bool:
+    """Also through links, and names in other case where the disk ignores it."""
+    try:
+        return a == b or a.samefile(b)
+    except OSError:  # one of them does not exist
+        return False
 
 
 def _sameObject(a: object, b: object) -> bool:
