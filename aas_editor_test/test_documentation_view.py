@@ -126,6 +126,18 @@ def test_web_file_is_a_link_not_loaded(example) -> None:
     assert "href" in view.message.text()
 
 
+def test_message_shows_name_with_special_characters(qapp) -> None:
+    from PyQt6.QtWidgets import QLabel
+
+    from aas_editor.views.documentation import DocumentationView
+
+    view = DocumentationView(None)
+    view._showMessage("File not in this package: /R&D's.pdf", "")
+    plain = QLabel("File not in this package: /R&D's.pdf")
+    view.message.setWordWrap(False)
+    assert view.message.sizeHint().width() <= plain.sizeHint().width() + 4
+
+
 def test_v1_documents(qapp) -> None:
     from basyx.aas import model
 
