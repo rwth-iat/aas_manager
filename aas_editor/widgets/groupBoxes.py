@@ -317,6 +317,11 @@ class IterableGroupBox(GroupBox):
         for widget in self.inputWidgets:
             listObj.append(widget.getPreObj())
         typ = typeHintToType(self.objTypeHint)
+        if typ is dict:  # it would keep only the last value of a key
+            keys = [item.init().key for item in listObj]
+            for key in keys:
+                if keys.count(key) > 1:
+                    raise ValueError(f"Key is given more than once: '{key}'")
         return PreObject(typ, (listObj,), {})
 
     def getObj2add(self):

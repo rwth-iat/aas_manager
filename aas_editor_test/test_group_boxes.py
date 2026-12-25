@@ -60,6 +60,25 @@ class TestJsonDialog:
         assert len(str(error.value)) < 200
 
 
+def test_same_language_twice_is_refused(qapp) -> None:
+    """A dict would keep the last text only."""
+    from basyx.aas import model
+
+    from aas_editor.widgets.widgetUtil import InputWidgetUtil
+
+    box = InputWidgetUtil.getInputWidget(
+        model.MultiLanguageTextType, objVal=model.MultiLanguageTextType({"en": "a"})
+    )
+    box._addInputWidget()
+    fields = box.inputWidgets[-1].paramWidgets
+    fields["key"].widget.setText("en")
+    fields["value"].widget.setText("b")
+    with pytest.raises(ValueError, match="en"):
+        box.getObj2add()
+    fields["key"].widget.setText("de")
+    assert dict(box.getObj2add()) == {"en": "a", "de": "b"}
+
+
 def test_ok_button_after_type_change(qapp) -> None:
     from basyx.aas import model
     from PyQt6.QtWidgets import QPushButton
