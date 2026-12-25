@@ -218,6 +218,19 @@ def test_failed_replace_keeps_changes_unapplied(pane, pack) -> None:  # noqa: F8
     assert view.errorLabel.text() == "Could not replace"
 
 
+def test_json_the_model_refuses_stays_in_the_editor(
+        pane, pack, monkeypatch) -> None:  # noqa: F811
+    from PyQt6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: None)
+    view = openJson(pane, emailIndex(pane, pack))
+    edited(view, lambda d: d.update(idShort="Info"))  # taken by its neighbour
+    typed = view.editor.text()
+    assert not view.apply()
+    assert view.editor.text() == typed
+    assert view.isDirty() and view.errorLabel.text()
+
+
 class TestFindReplace:
     @pytest.fixture
     def view(self, qapp):

@@ -439,8 +439,11 @@ class ItemPane(QWidget):
         self.jsonView.showObject(index.data(OBJECT_ROLE))
         self._openItem(index)  # rebuild Detail and Specific for the new object
 
-    def _onDataChanged(self, changed: QModelIndex) -> None:
+    def _onDataChanged(self, changed: QModelIndex, _: QModelIndex,
+                       roles: List[int]) -> None:
         """Edits elsewhere show in the open tab, unless its JSON has own changes."""
+        if DATA_CHANGE_FAILED_ROLE in roles:
+            return  # nothing changed: reloading would drop the JSON being applied
         if self._rebuilt is not None:
             self._openRebuilt()
         if (
