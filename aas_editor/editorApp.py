@@ -636,7 +636,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         for pkg in self.packTreeModel.openedPacks():
             # Per-package flag: the window modified flag is shared and gets reset
             # whenever any package is saved or closed
-            if pkg.changed and pkg.file and pkg.file.exists():
+            if pkg.changed:
                 try:
                     pkg.write_recovery(RECOVERY_DIR, writer=self._writer)
                 except Exception:
