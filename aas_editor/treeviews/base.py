@@ -882,10 +882,11 @@ class TreeView(BasicTreeView):
             try:
                 iterItemTypehint = getIterItemTypeHint(targetTypeHint)
             except TypeError:
-                iterItemTypehint = getIterItemTypeHint(type(targetObj))
+                iterItemTypehint = ClassesInfo.addType(type(targetObj))
             paste_was_done = False
             for obj2paste in objs2paste:
-                if checkType(obj2paste, iterItemTypehint):
+                # None: takes no children itself (a shell, an operation)
+                if iterItemTypehint and checkType(obj2paste, iterItemTypehint):
                     self._onPasteAdd(index, obj2paste, withDialog=pasteWithDialog)
                     paste_was_done = True
             if paste_was_done:

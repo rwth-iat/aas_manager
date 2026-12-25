@@ -368,3 +368,23 @@ def test_fold_recursively_from_the_value_column(pane, pack) -> None:  # noqa: F8
     view.collapseRecAct.trigger()
     view.expand(row)
     assert not view.isExpanded(child)
+
+
+def test_paste_on_an_element_that_takes_no_children(
+        pane, pack, monkeypatch) -> None:  # noqa: F811
+    """An operation holds variables only: a copy of it goes beside it."""
+    from basyx.aas import model
+
+    submodel = objectsOf(pack)["submodel"]
+    operation = model.Operation("Op")
+    submodel.submodel_element.add(operation)
+    tree = pane.keep
+    added = []
+    monkeypatch.setattr(tree, "addItemWithDialog",
+                        lambda parent, objVal, **kwargs: added.append((parent, objVal)))
+    index = indexOf(pane, (pack, submodel, operation))
+    tree.onOneItemCopy(index)
+    tree.setCurrentIndex(index)
+    tree.onPaste()  # raised TypeError
+    [(parent, copied)] = added
+    assert parent == index.parent() and copied.id_short == "Op"
