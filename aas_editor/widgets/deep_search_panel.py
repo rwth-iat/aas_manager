@@ -12,7 +12,7 @@ import html
 import logging
 import re
 import threading
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Tuple
 
 from PyQt6.QtCore import QModelIndex, QObject, QSize, Qt, QTimer, pyqtBoundSignal, \
     pyqtSignal

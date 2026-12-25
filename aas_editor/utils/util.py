@@ -27,7 +27,6 @@ from PyQt6.QtCore import (
     QByteArray,
     QFile,
     QTextStream,
-    QModelIndex,
     QIODevice,
     QUrl,
 )

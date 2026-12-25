@@ -216,12 +216,6 @@ class ItemPane(QWidget):
                                   triggered=lambda: self.openNextItem(),
                                   enabled=False)
 
-    def windowTitle(self) -> str:
-        return self.packItem.data(NAME_ROLE)
-
-    def windowIcon(self) -> QIcon:
-        return self.packItem.data(Qt.ItemDataRole.DecorationRole)
-
     @classmethod
     def openItemInNewWindow(cls, packItem: QModelIndex) -> "ItemPane":
         pane = cls(packItem)

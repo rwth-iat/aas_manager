@@ -16,7 +16,7 @@ import functools
 import re
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from typing import Callable, Iterable, Iterator, List, Optional, Tuple
+from typing import Callable, Iterable, Iterator, List, Tuple
 
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
 from basyx.aas.model import Referable

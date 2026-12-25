@@ -12,10 +12,9 @@ from PyQt6.QtWidgets import QPushButton, QToolButton
 
 
 class CreateOptionalParamBtn(QPushButton):
-    def __init__(self, title, paramName, objTypehint, **kwargs):
+    def __init__(self, title, paramName, **kwargs):
         super(CreateOptionalParamBtn, self).__init__(title, **kwargs)
         self.paramName = paramName
-        self.paramTypehint = objTypehint
 
 
 class CloseButton(QToolButton):
