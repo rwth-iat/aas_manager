@@ -139,6 +139,7 @@ class Package:
         self.objStore = SetIdentifiableStore()
         self.fileStore = PackageFiles()
         self.file = file
+        self.failsafe = failsafe  # opened tolerantly
         # What tolerant reading skipped: missing here, lost when saving over the file
         self.dropped: List[DroppedObject] = []
         self.droppedFrom: Path = self.file  # still holds them, also after a Save As

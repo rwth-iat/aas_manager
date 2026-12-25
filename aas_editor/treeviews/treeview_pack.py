@@ -952,7 +952,7 @@ class PackTreeView(TreeView):
         pack.delete_recovery()
         self.closeFile(packItem)
         # As it was opened (tolerantly or not); closing dropped its undo steps
-        self.openPack(str(pack.file), failsafe=bool(pack.dropped))
+        self.openPack(str(pack.file), failsafe=pack.failsafe or bool(pack.dropped))
 
     def closeAllFilesWithDialog(self):
         self.updateWindowModified()
