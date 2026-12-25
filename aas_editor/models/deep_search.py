@@ -97,7 +97,8 @@ def _regex(pattern: str, matchCase: bool, wholeWord: bool, regExp: bool) -> re.P
     if not regExp:
         pattern = re.escape(pattern)
     if wholeWord:
-        pattern = rf"\b(?:{pattern})\b"
+        # Not \b: after "%" or "+" it asks for a letter to follow
+        pattern = rf"(?<!\w)(?:{pattern})(?!\w)"
     try:
         return re.compile(pattern, 0 if matchCase else re.IGNORECASE)
     except re.error as e:

@@ -120,6 +120,12 @@ def test_case_whole_word_and_regex(pack) -> None:
     assert search(pack, r"\+49", regExp=False).count == 0
 
 
+@pytest.mark.parametrize("pattern, count", [("100%", 1), ("C++", 1), ("10", 0)])
+def test_whole_word_ending_in_a_sign(pack, pattern, count) -> None:
+    objectsOf(pack)["phone"].value = "100% C++"
+    assert search(pack, pattern, wholeWord=True, fields="value").count == count
+
+
 def test_invalid_regex_raises_value_error(pack) -> None:
     with pytest.raises(ValueError):
         search(pack, "(", regExp=True)
