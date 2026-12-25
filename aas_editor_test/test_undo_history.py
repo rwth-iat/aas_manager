@@ -253,3 +253,45 @@ def test_selected_row_takes_its_selected_grandchild(qapp, pack) -> None:  # noqa
     contact = tree.indexOfObjects((pack, o["submodel"]))
     phone = tree.indexOfObjects((pack, o["submodel"], o["info"], o["phone"]))
     assert tree.getTopLevelSameLevelIndexes([phone, contact]) == [contact]
+
+
+def test_delete_of_last_row_marks_file_changed(pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    phone = objectsOf(pack)["phone"]
+    phone.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    description = rowOf(view, "description")
+    view.onOneItemDelClear(view.model().index(1, 0, description))
+    assert dict(phone.description) == {"en": "A"}
+    assert pack.changed  # was asked of the row that is gone
+
+
+def rowOf(view, name: str) -> QModelIndex:
+    from aas_editor.settings.app_settings import NAME_ROLE
+
+    rows = (view.model().index(row, 0) for row in range(view.model().rowCount()))
+    return next(index for index in rows if index.data(NAME_ROLE) == name)
+
+
+def test_clear_that_changes_nothing(pane, pack, monkeypatch) -> None:  # noqa: F811
+    """Refused, or already empty: no step, no save question."""
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models.table_standard import history
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    phone = objectsOf(pack)["phone"]
+    ref = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),))
+    phone.semantic_id = ref
+    phone.supplemental_semantic_id.append(ref)
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    for name in ("semantic_id", "category", "qualifier"):
+        view.onOneItemDelClear(rowOf(view, name))
+        assert not pack.changed, name
+        assert not history.undoSteps, name
+    assert phone.semantic_id is ref

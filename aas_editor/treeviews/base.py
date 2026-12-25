@@ -370,15 +370,13 @@ class BasicTreeView(QTreeView):
         else:
             window.setWindowModified(a0)
 
-    def markPackChanged(self, index: QModelIndex = None) -> None:
-        """Mark the package behind the given index as modified.
+    def markPackChanged(self) -> None:
+        """Mark the package of the current item as modified.
 
         The window modified flag is shared by all packages and gets reset on any save/close,
         so crash recovery relies on this per-package flag instead.
         """
-        if index is None or not index.isValid():
-            index = self.currentIndex()
-        pack = index.data(PACKAGE_ROLE)
+        pack = self.currentIndex().data(PACKAGE_ROLE)
         if pack is not None:
             pack.changed = True
 
@@ -965,11 +963,14 @@ class TreeView(BasicTreeView):
         return dialog.getObj2add()
 
     def _setItemData(self, index: QModelIndex, value: Any, role: int = ...) -> bool:
+        # Asked before the change: a deleted row belongs to no package
+        pack = (index if index.isValid() else self.currentIndex()).data(PACKAGE_ROLE)
         with history.group():  # several items or a follow-up change: one step
             result = self._setModelData(index, value, role)
         if result:  # a failed or cancelled change leaves the file as it was
             self.setWindowModified(True)
-            self.markPackChanged(index)
+            if pack is not None:
+                pack.changed = True
         return result
 
     def _setModelData(self, index: QModelIndex, value: Any, role: int) -> bool:

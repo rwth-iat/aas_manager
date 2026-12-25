@@ -12,7 +12,7 @@ import copy
 import logging
 import traceback
 from collections import namedtuple, deque
-from collections.abc import MutableMapping, MutableSequence
+from collections.abc import Collection, MutableMapping, MutableSequence
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Union, AbstractSet, List, Optional
 
@@ -557,9 +557,9 @@ class StandardTable(QAbstractItemModel):
         elif role == CLEAR_ROW_ROLE:
             try:
                 parent = index.parent()
-                self.clearRow(index.row(), parent, value)
+                cleared = self.clearRow(index.row(), parent, value)
                 self.dataChanged.emit(parent, parent)
-                return True
+                return cleared
             except Exception as e:
                 tb = traceback.format_exc()
                 self.lastErrorMsg = f"{index.data(NAME_ROLE)} could not be deleted or set to default: {e}\n\n{tb}"
@@ -662,7 +662,9 @@ class StandardTable(QAbstractItemModel):
 
     def clearRows(self, row: int, count: int,
                   parent: QModelIndex = ..., defaultVal=NOT_GIVEN) -> bool:
-        """Delete rows if they are children of Iterable else set to Default"""
+        """Delete rows if they are children of Iterable else set to Default.
+
+        False if that changed nothing: it was refused, or was the default."""
         parentItem = self.objByIndex(parent)
         parentObj = parentItem.data(OBJECT_ROLE)
 
@@ -704,8 +706,13 @@ class StandardTable(QAbstractItemModel):
                                                  role=ADD_ITEM_ROLE))
             else:
                 if not defaultVal == NOT_GIVEN:
+                    if child.obj == defaultVal or (
+                            isinstance(child.obj, Collection)
+                            and not child.obj and not defaultVal):
+                        return False  # already cleared: no undo step
                     index = self.index(currRow, 0, parent)
-                    self.setData(index, defaultVal, Qt.ItemDataRole.EditRole)
+                    if not self.setData(index, defaultVal, Qt.ItemDataRole.EditRole):
+                        return False
                 elif isinstance(child.obj, Package):
                     # close package: not undone, and its changes neither
                     self.removeRow(currRow, parent)
