@@ -296,3 +296,11 @@ def test_text_of_a_file_is_no_html_in_tooltip_or_error_box(widgets) -> None:
         ErrorMessageBox.withDetailedText(None, HOSTILE),
     ):
         assert box.textFormat() == Qt.TextFormat.PlainText
+
+
+def test_dialog_entity_without_type(qapp) -> None:
+    """entityType is optional since metamodel 3.1; the constructor wants None."""
+    from basyx.aas import model
+
+    out = acceptedDialog(model.Entity, model.Entity("e", None))
+    assert (out.id_short, out.entity_type) == ("e", None)

@@ -159,23 +159,14 @@ class ObjGroupBox(GroupBox):
         return title
 
     def getPreObj(self):
-        kwargs = {}
+        # Optional but without a default in the constructor: not created is None
+        kwargs = {param: None for param in self.reqParamsDict
+                  if param not in self.defaultParams}
         for param, widget in self.paramWidgets.items():
             kwargs[param] = widget.getPreObj()
         for param, value in self.paramsToHide.items():
             value = delAASParent(value)
             kwargs[param] = value
-        try:
-            return PreObject(self.objTypeHint, (), kwargs)
-        except TypeError:
-            positional_arg_defaults = ClassesInfo.positionalArgDefaults(self.objTypeHint)
-            for arg in positional_arg_defaults:
-                kwargs[arg] = positional_arg_defaults[arg]
-            for arg in ClassesInfo.defaultParamsToHide(object):
-                try:
-                    kwargs.pop(arg)
-                except KeyError:
-                    continue
         return PreObject(self.objTypeHint, (), kwargs)
 
     def getObj2add(self):
