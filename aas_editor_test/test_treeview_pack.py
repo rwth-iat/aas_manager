@@ -217,6 +217,35 @@ class TestTemplateWithFiles:
                 for e in submodel.submodel_element] == names
 
 
+def test_only_files_are_pasted_on_the_files_group(
+        qapp: object, aasx_file: Path) -> None:
+    """Anything else would replace the package's file store."""
+    import io
+
+    from aas_editor.package import Package, StoredFile
+    from aas_editor.settings.app_settings import NAME_ROLE
+    from aas_editor_test.test_performance import newPackTreeView
+
+    pack = Package(aasx_file)
+    files = pack.fileStore
+    name = files.add_file("/a.png", io.BytesIO(b"a"), "image/png")
+    view = newPackTreeView()
+    view.add_pack_to_tree(pack)
+    pack_ = view.model().index(0, 0)
+    group = next(index for row in range(view.model().rowCount(pack_))
+                 if (index := view.model().index(row, 0, pack_)).data(NAME_ROLE)
+                 == "fileStore")
+    for copied in ([*pack.submodels], next(iter(pack.submodels)), "text",
+                   StoredFile(name, files)):
+        view.treeClipboard.clear()
+        view.treeClipboard.append(copied, objRepr="copied")
+        view.setCurrentIndex(group)
+        assert view.isPasteOk(group) == isinstance(copied, StoredFile)
+        view.onPaste()
+        assert pack.fileStore is files
+    assert list(files) == ["/a.png", "/a_0001.png"]
+
+
 def test_template_label_names_version() -> None:
     from aas_editor.treeviews.treeview_pack import templateMenuPath
 
