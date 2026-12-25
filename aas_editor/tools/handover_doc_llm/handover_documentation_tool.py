@@ -353,7 +353,8 @@ class HandoverDocumentationToolDialog(QDialog):
             file,
             self.providerLineEdit.currentText(),
             model_text,
-            self.apiKeyLineEdit.text(),
+            # A pasted space makes HTTP errors and log lines that quote the key
+            self.apiKeyLineEdit.text().strip(),
             pages_front=self.pagesFrontLineEdit.text(),
             pages_end=self.pagesEndLineEdit.text(),
         )

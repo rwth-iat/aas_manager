@@ -270,6 +270,18 @@ def test_same_pdf_name_from_two_folders_stays_apart(handover_dialog) -> None:
     assert dialog.pdfFiles() == {"manual.pdf": "/a/manual.pdf", name: "/b/manual.pdf"}
 
 
+def test_pasted_api_key_is_stripped(handover_dialog, monkeypatch) -> None:
+    # HTTP refuses such a header with an error, and a log line, naming the key
+    from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+    monkeypatch.setattr(tool.PdfProcessingThread, "start", lambda self: None)
+    handover_dialog.apiKeyLineEdit.setText(" sk-secret\u2028")
+    handover_dialog.processPdf("a.pdf")
+
+    assert handover_dialog.processingThread.api_key == "sk-secret"
+    handover_dialog.cleanup_thread()
+
+
 class TestCloseWhileProcessing:
     """The LLM call cannot be stopped: closing must not wait for it, and its
     late answer must not open a dialog."""
