@@ -806,6 +806,11 @@ class PackTreeView(TreeView):
                 f"{target.name}",
             )
             return False
+        if target.suffix.lower() not in (".aasx", ".json", ".xml"):
+            QMessageBox.warning(
+                self, "Not saved",
+                f"End the file name with .aasx, .json or .xml: {target.name}")
+            return False
         # Also after a Save As: the original still holds the dropped objects
         losesDropped = bool(pack.dropped) \
             and _isSameFile(target, pack.droppedFrom)
