@@ -34,8 +34,6 @@ from PyQt6.QtWidgets import (
     QMessageBox,
 )
 
-from basyx.aas.model.datatypes import Base64Binary, from_xsd, xsd_repr
-
 import aas_editor.dialogs as dialogs
 import aas_editor.settings as settings
 import aas_editor.widgets as widgets
@@ -94,7 +92,7 @@ from aas_editor.settings import (
     DATA_CHANGE_FAILED_ROLE,
 )
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable, \
-    plainTip
+    plainTip, toValueType, valueTypeOf
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import isIterable, checkType, fitsType, getTypeName, \
     isoftype
@@ -913,17 +911,12 @@ class TreeView(BasicTreeView):
 
         If it does not fit, the user is asked: basyx takes it only with another
         value_type. NOT_GIVEN if the type is to stay."""
-        valueType = getattr(index.data(PARENT_OBJ_ROLE), "value_type", None)
         name = index.data(NAME_ROLE)
-        if valueType is None or value is None or type(value) is valueType \
-                or name not in ("value", "min", "max"):
+        valueType = valueTypeOf(index.data(PARENT_OBJ_ROLE), name)
+        if valueType is None:
             return value
         try:
-            text = xsd_repr(value)
-            typed = from_xsd(text, valueType)
-            # Python skips what is not base64 instead of refusing it
-            if valueType is not Base64Binary or xsd_repr(typed) == text:
-                return typed
+            return toValueType(value, valueType)
         except (ValueError, TypeError):
             pass
         shown = str(value)
@@ -1007,6 +1000,19 @@ class TreeView(BasicTreeView):
         self.setFocus()
         self.setCurrentIndex(QModelIndex(row))
         return result
+
+    @staticmethod
+    def _valueForDialog(parentObj: Any, attribute: str, typeHint: Any,
+                        value: Any) -> tuple[Any, Any]:
+        """Type hint and value for the edit dialog: a value has the type its
+        object sets, so the dialog offers no other one."""
+        valueType = valueTypeOf(parentObj, attribute)
+        if valueType is None:
+            return typeHint, value
+        try:
+            return valueType, toValueType(value, valueType)
+        except (ValueError, TypeError):
+            return valueType, None
 
     def _getObjFromDialog(self, dialog):
         return dialog.getObj2add()

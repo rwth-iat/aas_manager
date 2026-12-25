@@ -151,3 +151,119 @@ def test_generated_id_short_of_a_list_item_is_not_taken_over(qapp) -> None:
     assert item.id_short == generated and item.parent is parent
     parent.value[0] = new  # edited in place: gets a name again
     assert new.id_short
+
+
+class TestOneTypeField:
+    """value_type alone decides which field value, min and max have."""
+
+    @pytest.fixture
+    def openBox(self, qapp):
+        from aas_editor.dialogs import EditObjDialog
+
+        dialogs = []
+
+        def openBox(obj):
+            dialog = EditObjDialog(type(obj), None, objVal=obj, rmDefParams=False)
+            dialogs.append(dialog)
+            dialog.show()
+            return dialog.inputWidget
+        yield openBox
+        for dialog in dialogs:
+            dialog.reject()
+
+    @staticmethod
+    def chooseType(box, valueType: type) -> None:
+        types = box.paramWidgets["value_type"].widget
+        types.setCurrentIndex(types.findData(valueType))
+
+    @staticmethod
+    def field(box, param: str = "value"):
+        """The text field, no second choice of the type."""
+        assert not hasattr(box.paramWidgets[param], "typeComboBox")
+        return box.paramWidgets[param].widget
+
+    @pytest.mark.parametrize("typeName", ["Property", "Qualifier", "Extension"])
+    def test_value_follows_the_type(self, openBox, typeName) -> None:
+        from basyx.aas import model
+        from basyx.aas.model import datatypes as dt
+
+        box = openBox(getattr(model, typeName)("a", dt.Integer, 5))
+        assert self.field(box).text() == "5"
+        self.chooseType(box, dt.String)
+        assert self.field(box).text() == "5"  # it fits: kept
+        obj = box.getObj2add()
+        assert (obj.value, obj.value_type) == ("5", dt.String)
+
+    def test_both_limits_of_a_range_follow(self, openBox) -> None:
+        from basyx.aas import model
+        from basyx.aas.model import datatypes as dt
+
+        box = openBox(model.Range("r", dt.Integer, 1, 9))
+        self.chooseType(box, dt.Double)
+        self.field(box, "max").setText("9.5")
+        obj = box.getObj2add()
+        assert (obj.min, obj.max, obj.value_type) == (1.0, 9.5, dt.Double)
+
+    def test_value_that_does_not_fit_comes_back(self, openBox) -> None:
+        from basyx.aas import model
+        from basyx.aas.model import datatypes as dt
+
+        box = openBox(model.Property("a", dt.String, "abc"))
+        for other in (dt.Integer, dt.Date, dt.GYear, dt.Base64Binary, dt.Boolean):
+            self.chooseType(box, other)
+        self.chooseType(box, dt.Integer)
+        assert self.field(box).text() == ""
+        self.chooseType(box, dt.String)
+        assert self.field(box).text() == "abc"
+        self.chooseType(box, dt.Integer)
+        self.field(box).setText("7")  # typed since: this one counts
+        self.chooseType(box, dt.String)
+        assert self.field(box).text() == "7"
+
+    def test_row_order_and_removed_value_stay(self, openBox) -> None:
+        from basyx.aas import model
+        from basyx.aas.model import datatypes as dt
+
+        box = openBox(model.Property("a", dt.Integer, 5))
+        row = box.findWidgetRow(box.paramWidgets["value"])
+        self.chooseType(box, dt.Boolean)
+        assert box.findWidgetRow(box.paramWidgets["value"]) == row
+        box.paramWidgets["value"].closeBtn.click()
+        self.chooseType(box, dt.Integer)
+        assert "value" not in box.paramWidgets
+        assert box.getObj2add().value is None
+
+    def test_new_value_has_the_type(self, openBox) -> None:
+        from basyx.aas import model
+        from basyx.aas.model import datatypes as dt
+        from aas_editor.widgets.buttons import CreateOptionalParamBtn
+
+        box = openBox(model.Property("a", dt.Boolean))
+        next(b for b in box.findChildren(CreateOptionalParamBtn)
+             if b.paramName == "value").click()
+        self.field(box).setChecked(True)
+        assert box.getObj2add().value is True
+
+    def test_value_of_an_extension_without_type(self, openBox) -> None:
+        """AAS: the type is string if none is given; basyx wants it with a value."""
+        from basyx.aas import model
+        from basyx.aas.model import datatypes as dt
+        from aas_editor.widgets.buttons import CreateOptionalParamBtn
+
+        box = openBox(model.Extension("a"))
+        next(b for b in box.findChildren(CreateOptionalParamBtn)
+             if b.paramName == "value").click()
+        self.field(box).setText("x")
+        obj = box.getObj2add()
+        assert (obj.value, obj.value_type) == ("x", dt.String)
+
+
+def test_handover_classes_are_no_choice(qapp) -> None:
+    """Once the handover tool was used, a property dialog offered its classes."""
+    from basyx.aas import model
+
+    import aas_editor.tools.handover_doc_llm.handover_submodel  # noqa: F401
+    from aas_editor.utils.util import inheritors
+
+    assert inheritors(model.Property) == set()
+    assert model.Property in inheritors(model.SubmodelElement)

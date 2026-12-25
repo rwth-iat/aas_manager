@@ -609,3 +609,46 @@ def test_paste_of_plain_text_is_no_binary_value(pasteOnValue) -> None:
     old = datatypes.Base64Binary(b"old")
     email, asked = pasteOnValue(datatypes.Base64Binary, old, "not base64!!")
     assert len(asked) == 1 and email.value == old
+
+
+@pytest.mark.parametrize("valueType, value, shown", [
+    ("Integer", 5, "5"),
+    ("Integer", None, ""),
+    ("String", 5, "5"),  # the type was changed on its row: the number stayed
+])
+def test_edit_of_a_value_row_offers_no_type(
+        pane, pack, monkeypatch, valueType, value, shown) -> None:  # noqa: F811
+    from basyx.aas.model import datatypes
+
+    from aas_editor.dialogs import EditObjDialog
+
+    dialogs = []
+
+    def accept(self):
+        dialogs.append((type(self.inputWidget).__name__,
+                        self.inputWidget.widget.text()))
+        self.inputWidget.widget.setText("7")
+        self.accept()
+        return self.DialogCode.Accepted
+
+    monkeypatch.setattr(EditObjDialog, "exec", accept)
+    email = objectsOf(pack)["email"]
+    email.value = None
+    email.value_type = datatypes.Integer
+    email.value = value
+    email.value_type = getattr(datatypes, valueType)
+    pane.openItem(emailIndex(pane, pack))
+    pane.attrsTreeView.onEditCreate(None, rowOf(pane.attrsTreeView, "value"))
+    assert dialogs == [("StandardInputWidget", shown)]
+    assert email.value == email.value_type("7")
+    assert email.value_type is getattr(datatypes, valueType)
+
+
+def test_type_base64_is_refused_for_plain_text() -> None:
+    from basyx.aas import model
+
+    from aas_editor.models.table_standard import RefusedEdit, checkValueType
+
+    prop = model.Property("p", model.datatypes.String, "not base64!!")
+    with pytest.raises(RefusedEdit):
+        checkValueType(prop, model.datatypes.Base64Binary)

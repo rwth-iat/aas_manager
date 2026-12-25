@@ -11,11 +11,13 @@ import logging
 import copy
 from enum import unique, Enum
 from inspect import isabstract
-from typing import List, Dict, Union, Iterable
+from typing import Any, List, Dict, Optional, Union, Iterable
 
 from PyQt6.QtCore import pyqtSignal, Qt, QTimer
-from PyQt6.QtWidgets import QGroupBox, QFormLayout, QWidget, QPushButton, QDialog
+from PyQt6.QtWidgets import QGroupBox, QFormLayout, QWidget, QPushButton, QDialog, \
+    QLineEdit
 from basyx.aas.model import LangStringSet, Referable, ModelReference
+from basyx.aas.model.datatypes import String
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.buttons
@@ -26,7 +28,7 @@ from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init,
 
 from aas_editor.utils.util_classes import ClassesInfo, PreObject
 from aas_editor.utils.util_type import isOptional, issubtype, getTypeName, typeHintToType, isoftype, isIterable, isIterableType, getArgs
-from aas_editor.utils.util import isValOk4Typehint
+from aas_editor.utils.util import isValOk4Typehint, toValueType
 from aas_editor.widgets.editWidgets import StandardInputWidget, updateOkButton
 from aas_editor.utils.json_check import fieldRule
 from aas_editor.widgets.messsageBoxes import ErrorMessageBox
@@ -96,6 +98,9 @@ class ObjGroupBox(GroupBox):
 
         self.inputWidgets: List[QWidget] = []
         self.paramWidgets: Dict[str, QWidget] = {}
+        # Of each field that follows value_type: the value it was made from and
+        # what it showed then. Left untouched, it gives that value to the next type
+        self._sources: Dict[str, tuple[Any, Any]] = {}
 
         reqInitParamsTypehints = getReqParams4init(self.objTypeHint, self.rmDefParams, self.paramsToHide,
                                                    delOptional=False)
@@ -136,8 +141,20 @@ class ObjGroupBox(GroupBox):
     def getInputWidget(self, param: str, val, **kwargs) -> QWidget:
         paramTypeHint = self.reqParamsDict[param]
         logging.debug(f"Getting widget for param: {param} of type: {paramTypeHint}")
+        source = val
+        if self._followsValueType(param):
+            valueType = self._valueType()
+            paramTypeHint = Optional[valueType]
+            try:
+                val = toValueType(val, valueType)
+            except (ValueError, TypeError):
+                val = None
         widget = InputWidgetUtil.getInputWidget(paramTypeHint, objVal=val, **kwargs)
         self.paramWidgets[param] = widget
+        if self._followsValueType(param):
+            self._sources[param] = source, self._shown(widget)
+        elif param == "value_type":
+            widget.widget.currentIndexChanged.connect(self._onValueTypeChanged)
         if isinstance(widget, StandardInputWidget) and issubtype(widget.objType, str):
             rule = fieldRule(getattr(self.objTypeHint, "__name__", ""), param)
             if rule is not None:
@@ -147,6 +164,39 @@ class ObjGroupBox(GroupBox):
             widget.setClosable(True)
             widget.closeClicked.connect(self.replaceOptionalParamWidgetWithCreateBtn)
         return widget
+
+    def _followsValueType(self, param: str) -> bool:
+        return param in ("value", "min", "max") and "value_type" in self.reqParamsDict
+
+    def _valueType(self) -> type:
+        widget = self.paramWidgets.get("value_type")
+        return widget.widget.currentData() if widget else String  # AAS default
+
+    @staticmethod
+    def _shown(widget: QWidget) -> Any:
+        """The text of a text field, even if it is no valid value; else the value."""
+        field = getattr(widget, "widget", None)
+        if isinstance(field, QLineEdit):
+            return field.text()
+        try:
+            return widget.getObj2add()
+        except (ValueError, TypeError):
+            return None
+
+    def _onValueTypeChanged(self) -> None:
+        """Give value, min and max the field of the new type."""
+        if self._valueType() is None:  # no type is chosen while one is typed
+            return
+        for param in [p for p in self.paramWidgets if self._followsValueType(p)]:
+            old = self.paramWidgets[param]
+            source, shownAtFirst = self._sources[param]
+            shown = self._shown(old)
+            if shown != shownAtFirst:
+                source = shown
+            row = self.findWidgetRow(old)
+            self.delInputWidget(old)
+            self.insertInputWidget(
+                self.getInputWidget(param, source, **self.kwargs), param, row)
 
     def insertInputWidget(self, widget: QWidget, param: str, row: int = -1):
         title = self.getWidgetTitle(param)
@@ -223,9 +273,21 @@ class ObjGroupBox(GroupBox):
                     widget = self.getInputWidget(createBtn.paramName, val=None, **kwargs)
                     layout.removeRow(row)
                     self.insertInputWidget(widget, createBtn.paramName, row)
+                    if self._followsValueType(createBtn.paramName) \
+                            and "value_type" not in self.paramWidgets:
+                        self._createValueType()
                     break
             except Exception as e:
                 ErrorMessageBox.withTraceback(self, str(e)).exec()
+
+    def _createValueType(self) -> None:
+        """basyx takes a value only together with its type."""
+        btn = next(btn for btn in self.findChildren(widgets.buttons.CreateOptionalParamBtn)
+                   if btn.paramName == "value_type")
+        row = self.findWidgetRow(btn)
+        widget = self.getInputWidget("value_type", String, **self.kwargs)
+        self.layout().removeRow(row)
+        self.insertInputWidget(widget, "value_type", row)
 
     def setVal(self, val):
         if val and isValOk4Typehint(val, self.objTypeHint):

@@ -101,6 +101,8 @@ class AttrsTreeView(TreeView):
                     attrTypeHint = type(objVal)
                 else:
                     raise KeyError("No typehint found for the given item", attribute)
+            attrTypeHint, objVal = self._valueForDialog(
+                parentObj, attribute, attrTypeHint, objVal)
             self.replItemWithDialog(index=index, objTypeHint=attrTypeHint, title=f"Edit/Create {attribute}",
                                     objVal=objVal)
 

@@ -20,7 +20,7 @@ import re
 import typing
 from abc import ABCMeta
 from enum import Enum
-from typing import List, Dict, Type, Set, Any
+from typing import List, Dict, Optional, Type, Set, Any
 
 from PyQt6.QtCore import (
     Qt,
@@ -32,6 +32,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtWidgets import QApplication
 from basyx.aas.model import ConstrainedList, NamespaceSet, Namespace, Reference, LangStringSet
+from basyx.aas.model.datatypes import Base64Binary, from_xsd, xsd_repr
 
 if typing.TYPE_CHECKING:  # QtWebEngine loads slowly: only for type checkers
     from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -342,13 +343,15 @@ def _parseAttrDoc(attr: str, doc: str) -> str:
 
 
 def inheritors(klass) -> set:
-    """Return all inheritors of the class"""
+    """Return all inheritors of the class, without those a tool builds a submodel
+    with: loaded once the tool is used, they are no types to choose from"""
     subclasses = set()
     work = [klass]
     while work:
         parent = work.pop()
         for child in parent.__subclasses__():
-            if child not in subclasses:
+            if child not in subclasses \
+                    and not child.__module__.startswith("aas_editor.tools."):
                 subclasses.add(child)
                 work.append(child)
     return subclasses
@@ -485,6 +488,25 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
 # QWebEngineView.setContent shows nothing above ~2 MB, counted percent-encoded: of a
 # PDF or an image most bytes take three
 MAX_WEB_CONTENT = 2_000_000
+
+
+def valueTypeOf(obj: Any, attr: str) -> Optional[type]:
+    """The type that value_type sets for attr, None if attr does not follow it."""
+    if attr in ("value", "min", "max"):
+        return getattr(obj, "value_type", None)
+    return None
+
+
+def toValueType(value: Any, valueType: type) -> Any:
+    """:raise ValueError or TypeError if value does not fit valueType"""
+    if value is None or type(value) is valueType:
+        return value
+    text = xsd_repr(value)
+    typed = from_xsd(text, valueType)
+    # Python skips what is not base64 instead of refusing it
+    if valueType is Base64Binary and xsd_repr(typed) != text:
+        raise ValueError(f"Not base64: {text}")
+    return typed
 
 
 def plainTip(text: str) -> str:

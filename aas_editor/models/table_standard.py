@@ -21,7 +21,6 @@ from PyQt6.QtGui import QFont
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
 from basyx.aas.model import AdministrativeInformation, ConstrainedList, \
     Identifiable, NamespaceSet, Reference
-from basyx.aas.model.datatypes import from_xsd, xsd_repr
 
 from aas_editor.models import StandardItem
 from aas_editor.package import Package
@@ -32,7 +31,7 @@ from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_C
     LINKED_ITEM_ROLE, COPY_ROLE
 from aas_editor.settings import DICT_TYPES, NOT_GIVEN
 from aas_editor.settings.colors import textColors
-from aas_editor.utils.util import copyWithoutParent
+from aas_editor.utils.util import copyWithoutParent, toValueType
 
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.additional.classes import DictItem
@@ -215,7 +214,7 @@ def checkValueType(obj: Any, valueType: Optional[type], ignore: str = "") -> Non
         if attr == ignore or value is None:
             continue
         try:
-            from_xsd(xsd_repr(value), valueType)
+            toValueType(value, valueType)
         except (ValueError, TypeError) as e:
             raise RefusedEdit(f"Change or clear the {attr} first, it does not fit "
                               f"the new value type: {value}") from e
