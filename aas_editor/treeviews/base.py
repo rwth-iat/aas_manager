@@ -109,6 +109,8 @@ def isUserError(message: str) -> bool:
     if error == "AttributeError" and (
             lines[-1].endswith("is immutable") or "has no setter" in lines[-1]):
         return True  # basyx allows it only when the object is created
+    if error == "TypeError" and "cannot be trivially casted into" in lines[-1]:
+        return True  # a value which is not of the value type
     # KeyError and ValueError only where basyx checks its rules, not from a bug here
     raisedIn = next((line for line in reversed(lines)
                      if line.lstrip().startswith("File ")), "")
@@ -370,16 +372,6 @@ class BasicTreeView(QTreeView):
             super().setWindowModified(a0)
         else:
             window.setWindowModified(a0)
-
-    def markPackChanged(self) -> None:
-        """Mark the package of the current item as modified.
-
-        The window modified flag is shared by all packages and gets reset on any save/close,
-        so crash recovery relies on this per-package flag instead.
-        """
-        pack = self.currentIndex().data(PACKAGE_ROLE)
-        if pack is not None:
-            pack.changed = True
 
 
 class TreeView(BasicTreeView):
@@ -825,7 +817,7 @@ class TreeView(BasicTreeView):
         if self.treeClipboard.isEmpty() or not index.isValid():
             return False
 
-        targetTypeHint = index.data(TYPE_HINT_ROLE)
+        targetTypeHint = self._pasteTypeHint(index)
         try:
             if fitsType(self.treeClipboard.objForPasteCheck, targetTypeHint):
                 return True
@@ -838,6 +830,12 @@ class TreeView(BasicTreeView):
         except (AttributeError, TypeError) as e:
             logging.exception(e)
         return False
+
+    @staticmethod
+    def _pasteTypeHint(index: QModelIndex) -> Any:
+        """Without an annotation (parts of a duration) the type of the value:
+        no type hint would let anything in."""
+        return index.data(TYPE_HINT_ROLE) or type(index.data(OBJECT_ROLE))
 
     def _textFits(self, typeHint: Any) -> bool:
         """The text of a copied object may go where the object may not."""
@@ -866,7 +864,7 @@ class TreeView(BasicTreeView):
             return
         targetParentObj = index.parent().data(OBJECT_ROLE)
         targetObj = index.data(OBJECT_ROLE)
-        targetTypeHint = index.data(TYPE_HINT_ROLE)
+        targetTypeHint = self._pasteTypeHint(index)
 
         objs2paste = self.treeClipboard.objects[-1]
         pasteWithDialog = False
@@ -1011,11 +1009,14 @@ class TreeView(BasicTreeView):
 
     def commitData(self, editor: QWidget) -> None:
         last = history.undoSteps[-1] if history.undoSteps else None
+        # Asked before the change: the filter may hide the row then
+        pack = self.currentIndex().data(PACKAGE_ROLE)
         super(TreeView, self).commitData(editor)
         # A refused value records no step: the file is as it was
         if history.undoSteps and history.undoSteps[-1] is not last:
             self.setWindowModified(True)
-            self.markPackChanged()
+            if pack is not None:
+                pack.changed = True
 
     def itemDataChangeFailed(self, topLeft, bottomRight, roles):
         """Check dataChanged signal if data change failed and show Error dialog if failed"""

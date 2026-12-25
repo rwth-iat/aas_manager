@@ -8,6 +8,7 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 from types import GeneratorType
+from typing import Iterable
 
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
 from basyx.aas.model import AbstractObjectStore
@@ -57,7 +58,11 @@ class PackTreeViewItem(StandardItem):
             for attr in ClassesInfo.packViewAttrs(type(self.obj)):
                 # set package objStore as obj, so that delete works
                 itemObj = getattr(self.obj, attr)
-                packItem = PackTreeViewItem(itemObj, name=attr, **kwargs)
+                # Also of the files group, which no annotation gives: without a
+                # type, anything pasted on it would replace the file store
+                packItem = PackTreeViewItem(
+                    itemObj, name=attr, **kwargs,
+                    typehint=Iterable[ClassesInfo.addType(type(self.obj), attr)])
                 if isinstance(itemObj, GeneratorType):
                     packItem.obj = self.obj.objStore
         elif isIterable(self.obj):

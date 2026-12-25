@@ -108,7 +108,8 @@ class PacksTable(StandardTable):
         if index.data(COLUMN_NAME_ROLE) not in DEFAULT_COLUMNS_IN_PACKS_TABLE:
             parentObj = index.data(OBJECT_ROLE)
             objName = index.data(COLUMN_NAME_ROLE)
-            return value, replaceAttr(parentObj, objName, value)
+            return value, replaceAttr(parentObj, objName, value,
+                                      index.data(PACKAGE_ROLE))
         else:
             return super().editItem(index, value)
 

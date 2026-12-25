@@ -19,10 +19,12 @@ from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QSize, \
     QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
-from basyx.aas.model import ConstrainedList, NamespaceSet, Reference
+from basyx.aas.model import AdministrativeInformation, ConstrainedList, \
+    Identifiable, NamespaceSet, Reference
+from basyx.aas.model.datatypes import from_xsd, xsd_repr
 
 from aas_editor.models import StandardItem
-from aas_editor.package import Package, StoredFile
+from aas_editor.package import Package
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_COLUMN, \
     VALUE_COLUMN, PACKAGE_ROLE, PACK_ITEM_ROLE, DEFAULT_FONT, ADD_ITEM_ROLE, CLEAR_ROW_ROLE, \
     DATA_CHANGE_FAILED_ROLE, IS_LINK_ROLE, TYPE_COLUMN, \
@@ -206,8 +208,38 @@ def insertAt(
             raise
 
 
-def replaceAttr(obj: Any, name: str, value: Any) -> Any:
-    """Set an attribute of an AAS object; return what sets it back."""
+def checkValueType(obj: Any, valueType: Optional[type], ignore: str = "") -> None:
+    """:raise RefusedEdit if a value of obj could not be read as valueType"""
+    for attr in ("value", "min", "max"):
+        value = getattr(obj, attr, None)
+        if attr == ignore or value is None:
+            continue
+        try:
+            from_xsd(xsd_repr(value), valueType)
+        except (ValueError, TypeError) as e:
+            raise RefusedEdit(f"Change or clear the {attr} first, it does not fit "
+                              f"the new value type: {value}") from e
+
+
+def checkReadable(obj: Any, name: str, value: Any, pack: Optional[Package]) -> None:
+    """:raise RefusedEdit if basyx sets the value, but could not open the saved file"""
+    if name == "version" and isinstance(obj, AdministrativeInformation) \
+            and not value and obj.revision:
+        raise RefusedEdit("Clear the revision first, it requires a version "
+                          "(Constraint AASd-005)")
+    if name == "supplemental_semantic_id" and value and obj.semantic_id is None:
+        raise RefusedEdit("Set the semantic_id first, supplemental ones require it "
+                          "(Constraint AASd-118)")
+    if name == "id" and isinstance(obj, Identifiable) and pack is not None \
+            and any(other.id == value for other in pack.objStore if other is not obj):
+        raise RefusedEdit(f"Another object of the file has this id: {value}")
+    if name == "value_type":
+        checkValueType(obj, value)
+
+
+def replaceAttr(obj: Any, name: str, value: Any, pack: Optional[Package] = None) -> Any:
+    """Set an attribute of an AAS object of pack; return what sets it back."""
+    checkReadable(obj, name, value, pack)
     oldValue = getattr(obj, name)
     if isinstance(oldValue, (NamespaceSet, ConstrainedList)):
         return replaceContent(oldValue, value)
@@ -626,16 +658,20 @@ class StandardTable(QAbstractItemModel):
             raise RefusedEdit("Edit the whole object instead of one entry")
         else:
             try:
-                oldValue = replaceAttr(parentObj, item.objName, newValue)
+                oldValue = replaceAttr(parentObj, item.objName, newValue,
+                                       index.data(PACKAGE_ROLE))
             except TypeError as e:
                 # FIXME: Warning:pyi40aas specific code part for setting Property.value
                 valueTypeRow = next((row for row, i in enumerate(item.parent().children())
                                      if i.objName == "value_type"), None)
                 if valueTypeRow is None:
                     raise e
+                checkValueType(parentObj, type(newValue), ignore=item.objName)
+                oldValue = getattr(parentObj, item.objName)
+                setattr(parentObj, item.objName, None)  # it fits only the old type
                 self.setData(self.index(valueTypeRow, 0, index.parent()),
                              type(newValue), Qt.ItemDataRole.EditRole)
-                oldValue = replaceAttr(parentObj, item.objName, newValue)
+                setattr(parentObj, item.objName, newValue)
             item.obj = getattr(parentObj, item.objName)
         return newValue, oldValue
 
@@ -689,11 +725,13 @@ class StandardTable(QAbstractItemModel):
             if isinstance(parentObj, (MutableSequence, *DICT_TYPES, AbstractSet,
                                       DictSupplementaryFileContainer)):
                 if isinstance(parentObj, DictSupplementaryFileContainer):
-                    # A copy outside the package: undo adds the file again
+                    # Kept outside the package: undo adds the file again, as the
+                    # same object: older steps (a rename) are of it
+                    oldValue, name = child.obj, child.obj.name
                     kept = DictSupplementaryFileContainer()
-                    oldValue = StoredFile(kept.add_file(
-                        child.obj.name, child.obj.file(), child.obj.mime_type), kept)
-                    parentObj.delete_file(child.obj.name)
+                    kept.add_file(name, oldValue.file(), oldValue.mime_type)
+                    parentObj.delete_file(name)
+                    oldValue.setFileStore(name, kept)
                 elif isinstance(parentObj, MutableSequence):
                     oldValue = parentObj.pop(currRow)
                 elif isinstance(parentObj, DICT_TYPES):

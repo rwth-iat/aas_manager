@@ -339,6 +339,16 @@ class TestUserError:
         assert isUserError(self.message(
             "/app/x.py", "basyx.aas.model.base.AASConstraintViolation"))
 
+    def test_value_of_wrong_type(self, packModel, submodel) -> None:
+        from aas_editor.treeviews.base import isUserError
+
+        prop = model.Property("n", model.datatypes.Int, 1)
+        submodel.submodel_element.add(prop)
+        cell = find(packModel, prop).siblingAtColumn(packModel._columns.index("value"))
+        assert not packModel.setData(cell, "text", Qt.ItemDataRole.EditRole)
+        assert prop.value == 1
+        assert isUserError(packModel.lastErrorMsg)
+
     def test_bug_in_app(self) -> None:
         from aas_editor.treeviews.base import isUserError
 
@@ -864,3 +874,144 @@ def test_element_named_like_an_attribute_has_an_element_type(
     index = find(packModel, element)
     assert index.data(TYPE_HINT_ROLE) is model.SubmodelElement
     assert index.data(TYPE_CHECK_ROLE)
+
+
+def test_version_is_kept_while_there_is_a_revision(qapp) -> None:
+    """basyx takes a revision without a version, but cannot read it back."""
+    from basyx.aas.model import AdministrativeInformation
+
+    from aas_editor.models.table_standard import RefusedEdit, replaceAttr
+
+    info = AdministrativeInformation("1", "0")
+    with pytest.raises(RefusedEdit):
+        replaceAttr(info, "version", None)
+    assert info.version == "1"
+    replaceAttr(info, "revision", None)
+    replaceAttr(info, "version", None)
+    assert info.version is None
+
+
+def test_text_is_not_pasted_as_part_of_a_duration(packModel, submodel) -> None:
+    """Its fields have no annotation: a text there made every save fail."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+    from aas_editor.treeviews.base import TreeView
+
+    duration = model.datatypes.Duration(days=1)
+    prop = model.Property("dur", model.datatypes.Duration, duration)
+    submodel.submodel_element.add(prop)
+    detail = DetailedInfoTable(find(packModel, prop))
+    view = TreeView()
+    view.setModel(detail)
+    value = attr(detail, "value")
+    [years] = [index for row in range(detail.rowCount(value))
+               if (index := detail.index(row, 0, value)).data() == "years"]
+    view.setCurrentIndex(years.siblingAtColumn(VALUE_COLUMN))
+    view.treeClipboard.append("text")
+    assert not view.isPasteOk(view.currentIndex())
+    view.onPaste()
+    assert prop.value.years == 0
+
+
+def test_edit_that_hides_its_row_marks_the_file_changed(packModel, submodel) -> None:
+    """Else closing the file would not offer to save the edit."""
+    from aas_editor.settings.app_settings import NAME_ROLE, PACKAGE_ROLE
+    from aas_editor.treeviews.treeview_pack import PackTreeView
+
+    view = PackTreeView()
+    view.setModelWithProxy(packModel)
+    pack = packModel.index(0, 0).data(PACKAGE_ROLE)
+    column = packModel._columns.index("id_short")
+    view.model().search("sm1", [0], filter=True)
+    cell = view.model().mapFromSource(find(packModel, submodel)).siblingAtColumn(column)
+    view.setCurrentIndex(cell)
+    view.openPersistentEditor(cell)
+    editor = view.indexWidget(cell)
+    editor.setText("other")
+    pack.changed = False
+    view.commitData(editor)
+    assert submodel.id_short == "other"
+    assert view.currentIndex().data(NAME_ROLE) != "other"
+    assert pack.changed
+
+
+class TestUnreadableEdits:
+    """basyx accepts these edits, but cannot open the saved file again."""
+
+    @staticmethod
+    def refused(m, obj, name: str, value: object) -> bool:
+        from aas_editor.models import DetailedInfoTable
+        from aas_editor.treeviews.base import isUserError
+
+        inTree = m.setData(find(m, obj).siblingAtColumn(m._columns.index(name)),
+                           value, Qt.ItemDataRole.EditRole)
+        detail = DetailedInfoTable(find(m, obj))
+        inPane = detail.setData(attr(detail, name), value, Qt.ItemDataRole.EditRole)
+        assert inTree == inPane
+        assert inTree or isUserError(m.lastErrorMsg) and isUserError(detail.lastErrorMsg)
+        return not inTree
+
+    def test_id_of_another_object(self, packModel, submodel) -> None:
+        from aas_editor.settings.app_settings import PACKAGE_ROLE
+
+        packModel.index(0, 0).data(PACKAGE_ROLE).add(model.ConceptDescription("urn:cd"))
+        assert self.refused(packModel, submodel, "id", "urn:cd")
+        assert submodel.id == "urn:sm1"
+        assert not self.refused(packModel, submodel, "id", "urn:new")
+
+    def test_supplemental_semantic_id_alone(self, packModel, submodel) -> None:
+        assert self.refused(
+            packModel, submodel, "supplemental_semantic_id", [ref("urn:a")])
+        submodel.semantic_id = ref("urn:s")
+        assert not self.refused(
+            packModel, submodel, "supplemental_semantic_id", [ref("urn:a")])
+
+    def test_value_type_the_value_does_not_fit(self, packModel, submodel) -> None:
+        prop = submodel.get_referable("p0")
+        assert self.refused(packModel, prop, "value_type", model.datatypes.Date)
+        assert prop.value_type is model.datatypes.String
+        prop.value = "5"
+        assert not self.refused(packModel, prop, "value_type", model.datatypes.Int)
+
+    def test_value_of_other_type_beside_the_other_limit(self, packModel, submodel
+                                                        ) -> None:
+        from aas_editor.models import DetailedInfoTable
+
+        limits = model.Range("r", model.datatypes.Int, 1, 2)
+        submodel.submodel_element.add(limits)
+        detail = DetailedInfoTable(find(packModel, limits))
+        assert not detail.setData(attr(detail, "min"), model.datatypes.Date(2026, 1, 1),
+                                  Qt.ItemDataRole.EditRole)
+        assert (limits.min, limits.value_type) == (1, model.datatypes.Int)
+
+
+def test_value_of_other_type_is_undone_and_redone(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+
+    prop = submodel.get_referable("p0")
+    detail = DetailedInfoTable(find(packModel, prop))
+    date = model.datatypes.Date(2026, 1, 1)
+    with history.group():
+        assert detail.setData(attr(detail, "value"), date, Qt.ItemDataRole.EditRole)
+    for _ in range(2):
+        assert (prop.value, prop.value_type) == (date, model.datatypes.Date)
+        assert history.undo()
+        assert (prop.value, prop.value_type) == ("v0", model.datatypes.String)
+        assert history.redo()
+
+
+def test_empty_element_does_not_clear_a_list(packModel, submodel) -> None:
+    """It is iterable, but no list of qualifiers."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.treeviews.base import TreeView
+
+    prop = submodel.get_referable("p0")
+    prop.qualifier.add(model.Qualifier("q", model.datatypes.String, "1"))
+    view = TreeView()
+    view.setModel(DetailedInfoTable(find(packModel, prop)))
+    view.setCurrentIndex(attr(view.model(), "qualifier"))
+    view.treeClipboard.append(model.SubmodelElementCollection("Empty"), objRepr="Empty")
+    assert not view.isPasteOk(view.currentIndex())
+    view.onPaste()
+    assert len(prop.qualifier) == 1

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
+from weakref import WeakSet
 from typing import List, Union, Iterable, Optional
 import mimetypes
 
@@ -151,11 +152,31 @@ class PackageFiles(DictSupplementaryFileContainer):
     def __init__(self) -> None:
         super().__init__()
         self._parts: dict[str, str] = {}  # normalized part name -> name
+        self.handles: WeakSet[StoredFile] = WeakSet()  # the objects of its files
 
     def nameOfPart(self, name: str) -> Optional[str]:
         """The stored name of an AASX part, however its name is written."""
         stored = self._parts.get(normalize_part_name(name))
         return stored if stored in self else None
+
+    def unusedName(self, name: str) -> str:
+        """The name, numbered if there is such a file, also with the same content:
+        basyx would merge both, and deleting one would delete the other."""
+        name = newName = validPartName(name)
+        number = 1
+        while self.nameOfPart(newName) is not None:
+            newName = self._append_counter(name, number)
+            number += 1
+        return newName
+
+    def rename_file(self, old_name: str, new_name: str) -> str:
+        if self.nameOfPart(validPartName(new_name)) not in (None, old_name):
+            new_name = self.unusedName(new_name)
+        new_name = super().rename_file(old_name, new_name)
+        for file in self.handles:  # a deleted one has left to another store
+            if file._fileStore is self and file._name == old_name:
+                file._name = new_name
+        return new_name
 
     def _assign_unique_name(self, name: str, sha: bytes, content_type: str) -> str:
         name = newName = validPartName(name)
@@ -542,7 +563,8 @@ class Package:
 
     def add(self, obj):
         if isinstance(obj, StoredFile):
-            newName = self.fileStore.add_file(name=obj.name, file=obj.file(), content_type=obj.mime_type)
+            newName = self.fileStore.add_file(self.fileStore.unusedName(obj.name),
+                                              obj.file(), obj.mime_type)
             obj.setFileStore(newName, self.fileStore)
         else:
             self.objStore.add(obj)
@@ -625,6 +647,8 @@ class StoredFile:
 
         if fileStore is None or isinstance(fileStore, DictSupplementaryFileContainer):
             self._fileStore = fileStore
+            if isinstance(fileStore, PackageFiles):
+                fileStore.handles.add(self)
         else:
             raise TypeError("arg 2 must be of type DictSupplementaryFileContainer or None")
 

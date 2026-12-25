@@ -467,6 +467,21 @@ class TestStoredFile:
             stored.name = "/"
         assert stored.value == b"%PDF"
 
+    def test_same_content_stays_two_files(self) -> None:
+        """Merged, deleting or renaming one of them back would take the other."""
+        pkg = Package()
+        for name in ("/a.pdf", "/b.pdf"):
+            pkg.fileStore.add_file(name, io.BytesIO(b"%PDF"), "application/pdf")
+        first, second = (StoredFile(name, pkg.fileStore) for name in ("/a.pdf", "/b.pdf"))
+        second.name = "/A.pdf"
+        assert second.name != first.name and len(pkg.fileStore) == 2
+        second.name = second.name  # its own name is free
+        first.name = "/A.PDF"
+        assert first.name == "/A.PDF" and len(pkg.fileStore) == 2
+        copy = StoredFile("/A.PDF", pkg.fileStore)
+        pkg.add(copy)
+        assert copy.name != first.name and len(pkg.fileStore) == 3
+
     def test_setfilestore_rejects_wrong_type(self) -> None:
         with pytest.raises(TypeError):
             StoredFile(name="test", fileStore="not-a-filestore")
@@ -481,3 +496,16 @@ def test_package_in_tree_can_be_copied(qapp: object, aasx_file: Path) -> None:
     newPackTreeView().add_pack_to_tree(pkg)  # hooks the model to the package
     copied = copy.deepcopy(pkg)
     assert copied.onChanged is None and pkg.onChanged is not None
+
+
+def test_rename_reaches_the_other_rows_of_the_file(qapp: object) -> None:
+    """Rebuilt rows have their own object: an undone rename is of the old one."""
+    pack = Package()
+    pack.fileStore.add_file("/a.txt", io.BytesIO(b"a"), "text/plain")
+    old, shown = (StoredFile("/a.txt", pack.fileStore) for _ in range(2))
+    deleted = StoredFile("/a.txt", pack.fileStore)
+    kept = DictSupplementaryFileContainer()
+    deleted.setFileStore(kept.add_file("/a.txt", io.BytesIO(b"d"), "text/plain"), kept)
+    old.name = "/b.txt"
+    assert deleted.value == b"d"
+    assert shown.name == "/b.txt" and shown.value == b"a"

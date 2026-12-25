@@ -127,7 +127,9 @@ def fitsType(obj: typing.Any, typeHint: typing.Any) -> bool:
     itemTypes = getArgs(removeOptional(typeHint))
     if isUnion(removeOptional(typeHint)) or not itemTypes or not isIterable(obj):
         return True
-    return all(checkType(item, itemTypes[0]) for item in obj)
+    # An element with children is iterable too, but no list of them
+    return not isinstance(obj, model.Namespace) \
+        and all(checkType(item, itemTypes[0]) for item in obj)
 
 
 def checkTypeModelRef(aasref, typehint):

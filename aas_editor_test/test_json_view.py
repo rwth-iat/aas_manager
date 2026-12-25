@@ -213,6 +213,25 @@ def test_typed_json_survives_a_replaced_object(pane, pack, monkeypatch,  # noqa:
     assert pane.packItem.data(OBJECT_ROLE()).value == "typed"
 
 
+@pytest.mark.parametrize("hidden", [False, True])
+def test_apply_that_moves_or_hides_the_row(pane, pack, hidden: bool) -> None:  # noqa: F811
+    """The new name moves the row in a sorted tree, or the filter hides it."""
+    from aas_editor.settings.app_settings import NAME_ROLE
+
+    view = openJson(pane, emailIndex(pane, pack))
+    if hidden:
+        pane.keep.model().search("Email", [0], filter=True)
+    else:
+        pane.keep.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+    edited(view, lambda d: d.update(idShort="Zmail"))
+    pack.changed = False
+    assert view.apply()
+    assert objectsOf(pack)["submodel"].get_referable("Zmail")
+    assert pack.changed and not view.isDirty()
+    assert pane.packItem.isValid() is not hidden
+    assert hidden or pane.packItem.data(NAME_ROLE) == "Zmail"
+
+
 def test_apply_on_object_with_children_asks_nothing(pane, pack,  # noqa: F811
                                                     monkeypatch) -> None:
     from PyQt6.QtWidgets import QMessageBox

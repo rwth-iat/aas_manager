@@ -436,17 +436,20 @@ class ItemPane(QWidget):
                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             self.jsonView.showError("Not applied: the object was changed elsewhere")
             return
-        model = index.model()
+        model, pack = index.model(), index.data(PACKAGE_ROLE)
         if not model.setData(index, obj, Qt.ItemDataRole.EditRole):
             source = model.sourceModel() if hasattr(model, "sourceModel") else model
             error = getattr(source, "lastErrorMsg", "") \
                 or "The object could not be replaced"
             self.jsonView.showError(error.splitlines()[0])
             return
-        pack = index.data(PACKAGE_ROLE)
         if pack is not None:
             pack.changed = True
         self.window().setWindowModified(True)
+        # Not index: a new name moves the row if sorted, or the filter hides it
+        index = QModelIndex(self.packItem)
+        if not index.isValid():
+            return
         self.jsonView.showObject(index.data(OBJECT_ROLE))
         self._openItem(index)  # rebuild Detail and Specific for the new object
 

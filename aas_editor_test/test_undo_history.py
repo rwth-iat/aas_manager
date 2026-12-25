@@ -506,3 +506,32 @@ def test_paste_of_qualifiers_in_a_file_tree_column(qapp, pack) -> None:  # noqa:
     assert qualifier.type == "q" and qualifier.parent is o["info"]
     tree.onUndo()
     assert not o["info"].qualifier
+
+
+def test_file_renamed_and_deleted_comes_back(qapp) -> None:
+    """The row brought back must show what the undone rename renames."""
+    import io
+
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+    from aas_editor.package import Package
+    from aas_editor.settings import NOT_GIVEN
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NAME_ROLE
+    from aas_editor_test.test_performance import newPackTreeView
+
+    pack = Package()
+    pack.fileStore.add_file("/a.txt", io.BytesIO(b"a"), "text/plain")
+    tree = newPackTreeView()
+    tree.add_pack_to_tree(pack)
+    model = tree.sourceModel()
+    pack_ = model.index(0, 0)
+    group = next(index for row in range(model.rowCount(pack_))
+                 if (index := model.index(row, 0, pack_)).data(NAME_ROLE) == "fileStore")
+    detail = DetailedInfoTable(model.index(0, 0, group))
+    name = next(index for row in range(detail.rowCount())
+                if (index := detail.index(row, 1)).data(NAME_ROLE) == "name")
+    assert detail.setData(name, "/b.txt", Qt.ItemDataRole.EditRole)
+    assert model.setData(model.index(0, 0, group), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert history.undo() and history.undo()
+    assert list(pack.fileStore) == ["/a.txt"]
+    assert model.index(0, 0, group).data(NAME_ROLE) == "/a.txt"
