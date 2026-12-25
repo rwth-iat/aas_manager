@@ -19,7 +19,8 @@ from jsonschema import validate, ValidationError
 from pypdf import PdfReader
 
 from PyQt6.QtWidgets import QDialog, QPushButton, QVBoxLayout, QFileDialog, QLineEdit, QComboBox, \
-    QHBoxLayout, QLabel, QMessageBox, QListWidgetItem, QListWidget, QGroupBox, QFormLayout, QWidget, QCheckBox
+    QHBoxLayout, QLabel, QMessageBox, QListWidgetItem, QListWidget, QGroupBox, QFormLayout, QWidget, QCheckBox, \
+    QFrame, QScrollArea
 from PyQt6.QtCore import pyqtSignal, QThread, QUrl
 from PyQt6.QtGui import QCloseEvent, QIntValidator, QDesktopServices
 from basyx.aas.adapter.json import AASToJsonEncoder, AASFromJsonDecoder
@@ -206,20 +207,21 @@ class HandoverDocumentationToolDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Handover Documentation Extractor")
-        self.setMinimumSize(600, 700)
+        self.setMinimumSize(600, 500)
+        # All of it if the screen is high enough, else the content scrolls
+        self.resize(700, min(930, int(self.screen().availableGeometry().height() * 0.9)))
 
         self.documentListLabel = QLabel("Processed Documents:", self)
         self.documentListLabel.setFixedHeight(20)
         self.documentList = QListWidget(self)
-        self.documentList.setMaximumHeight(150)
-        self.documentList.setMinimumHeight(50)
+        self.documentList.setFixedHeight(50)  # grows with the documents
         self.documentList.setToolTip("List of processed documents")
 
 
         self.html_renderer = DropFileQWebEngineView(self, emptyViewMsg="Drop PDF file here",
                              description="Drop a PDF file to extract Handover Documentation (VDI 2770).")
         self.html_renderer.fileDropped.connect(self.processPdf)
-        self.html_renderer.setMinimumHeight(200)
+        self.html_renderer.setMinimumHeight(100)
 
         self.apiKeyLineEdit = QLineEdit(self, toolTip="API Key for LLM service",
                                         placeholderText="Enter API Key here",
@@ -273,13 +275,20 @@ class HandoverDocumentationToolDialog(QDialog):
         return [item.data(DOCUMENT_ROLE) for item in document_items]
 
     def _initLayout(self):
-        layout = QVBoxLayout(self)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        scrollArea = QScrollArea(self, widgetResizable=True)
+        scrollArea.setFrameShape(QFrame.Shape.NoFrame)
+        scrollArea.setWidget(content)
 
-        layout.addWidget(QLabel(TOOL_DESCRIPTION, self))
+        layout.addWidget(QLabel(TOOL_DESCRIPTION, self, wordWrap=True))
+
+        # On macOS fields keep their narrow default width otherwise
+        growing = QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
 
         # LLM settings group (provider, model, model-info, api key)
         gb_llm = QGroupBox("LLM Settings")
-        llm_form = QFormLayout()
+        llm_form = QFormLayout(fieldGrowthPolicy=growing)
 
         llm_form.addRow(QLabel("AI Provider:"), self.providerLineEdit)
 
@@ -296,7 +305,7 @@ class HandoverDocumentationToolDialog(QDialog):
 
         # Pages selection group
         gb_pages = QGroupBox("Processing Settings")
-        pages_layout = QFormLayout()
+        pages_layout = QFormLayout(fieldGrowthPolicy=growing)
         pages_layout.addRow(QLabel("Front X pages to analyze:", self), self.pagesFrontLineEdit)
         pages_layout.addRow(QLabel("End Y pages to analyze:", self), self.pagesEndLineEdit)
         pages_layout.addWidget(self.openPdfCheckbox)
@@ -305,7 +314,7 @@ class HandoverDocumentationToolDialog(QDialog):
 
         # Submodel group
         gb_id = QGroupBox("Handover Submodel")
-        sm_form = QFormLayout()
+        sm_form = QFormLayout(fieldGrowthPolicy=growing)
         sm_form.addRow(QLabel("Submodel ID*:", self), self.idLineEdit)
         sm_form.addRow(self.documentListLabel, self.documentList)
         sm_form.addWidget(self.chooseButton)
@@ -313,8 +322,13 @@ class HandoverDocumentationToolDialog(QDialog):
         gb_id.setLayout(sm_form)
 
         layout.addWidget(gb_id)
-        layout.addWidget(self.finishButton)
-        self.setLayout(layout)
+        dialogLayout = QVBoxLayout(self)
+        dialogLayout.setContentsMargins(0, 0, 0, 0)
+        dialogLayout.addWidget(scrollArea)
+        buttonLayout = QVBoxLayout()
+        buttonLayout.setContentsMargins(10, 0, 10, 10)
+        buttonLayout.addWidget(self.finishButton)
+        dialogLayout.addLayout(buttonLayout)
 
     def chooseAndProcessPdf(self):
         file, _ = QFileDialog.getOpenFileName(self, "Open PDF file", filter="PDF Files (*.pdf)")
@@ -433,9 +447,6 @@ class HandoverDocumentationToolDialog(QDialog):
                 item.setToolTip(self.current_file)
                 self.documentList.addItem(item)
                 self._update_document_list_height()
-
-                self.adjustSize()
-                self.resize(max(self.width(), 600), max(self.height(), 650))
 
                 self.html_renderer.setHtml("""
                     <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;">

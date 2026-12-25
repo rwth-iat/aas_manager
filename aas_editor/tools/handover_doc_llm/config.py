@@ -44,7 +44,7 @@ Usage:
 - The extracted data will be emitted as a HandoverDocumentation Submodel.
 - The submodel will be added to the current or newly created AAS file.
 
-Please consider that the following properties will be not be extracted and have to be provided manually if required:
+Please consider that the following properties will not be extracted and have to be provided manually if required:
 - DocumentVersion: RefersToEntities, BasedOnReferences, TranslationOfEntities, PreviewFile
 """
 
