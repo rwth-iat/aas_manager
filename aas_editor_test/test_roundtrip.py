@@ -243,3 +243,31 @@ def test_undo_delete_keeps_element_position(qapp, tmp_path, editableSample) -> N
 
     saved = saveAndReload(pack, tmp_path, "aasx")
     assert savedPackage(saved, "aasx") == expectedPackage(editableSample, lambda p: None, "aasx")
+
+
+def test_value_pair_without_value_id_survives_json(qapp, tmp_path) -> None:
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    semanticId = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:iec61360"),)
+    )
+    content = model.DataSpecificationIEC61360(
+        model.PreferredNameTypeIEC61360({"en": "Color"}),
+        value_list={
+            model.ValueReferencePair("red", semanticId),
+            model.ValueReferencePair("blue"),
+        },
+    )
+    pack = Package()
+    pack.add(model.ConceptDescription(
+        "urn:cd",
+        embedded_data_specifications=[
+            model.EmbeddedDataSpecification(semanticId, content)
+        ],
+    ))
+    saved = saveAndReload(pack, tmp_path, "json")
+    [concept] = saved.objStore
+    pairs = concept.embedded_data_specifications[0].data_specification_content.value_list
+    assert {pair.value for pair in pairs} == {"red", "blue"}
