@@ -567,6 +567,30 @@ def test_cleared_references_can_be_filled_again(packModel, submodel, name, obj) 
     assert getattr(obj, name) == {reference}
 
 
+def test_rows_of_a_list_are_numbered_by_place(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, CLEAR_ROW_ROLE, \
+        NAME_ROLE, NOT_GIVEN
+
+    submodel.semantic_id = ref("urn:main")
+    submodel.supplemental_semantic_id.extend(ref(f"urn:{i}") for i in range(3))
+    detail = DetailedInfoTable(find(packModel, submodel))
+    parent = attr(detail, "supplemental_semantic_id")
+
+    def names() -> list:
+        return [detail.index(row, 0, parent).data(NAME_ROLE)
+                for row in range(detail.rowCount(parent))]
+
+    numbered = [f"ExternalReference {i}" for i in range(4)]
+    assert names() == numbered[:3]
+    assert detail.setData(detail.index(0, 0, parent), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert names() == numbered[:2]
+    assert history.undo() and names() == numbered[:3]
+    assert detail.setData(parent, ref("urn:3"), ADD_ITEM_ROLE)
+    assert names() == numbered
+
+
 def test_refused_set_content_keeps_the_old(packModel, submodel) -> None:
     from aas_editor.models import DetailedInfoTable
 
