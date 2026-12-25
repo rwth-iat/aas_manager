@@ -123,6 +123,32 @@ def test_links_follow_the_theme(theme: str, qapp) -> None:
     assert contrast(link, card.palette().color(QPalette.ColorRole.Base)) >= TEXT
 
 
+def test_links_on_screen_take_the_colour_of_a_new_theme(qapp) -> None:
+    from aas_editor.editorApp import EditorApp
+    from aas_editor.settings.colors import textColors
+    from aas_editor.update_check import Release
+    from aas_editor.views.card import Card
+
+    def hasLinkColour(widget) -> bool:
+        image = widget.grab().toImage()
+        wanted = textColors().link
+        return any(image.pixelColor(x, y) == wanted
+                   for x in range(image.width()) for y in range(image.height()))
+
+    window = EditorApp()
+    window.toggleTheme("dark")
+    card = Card(window)
+    card.setHtml("<h1><a href='https://example.com'>████</a></h1>")
+    card.resize(200, 100)
+    window.showUpdateResult(Release("99.0", "https://example.com"), manual=False)
+    label = window._updateLabel
+    label.setText("<h1><a href='https://example.com'>████</a></h1>")
+    for theme in ("dark", "light", "grey"):
+        window.toggleTheme(theme)
+        assert hasLinkColour(card) and hasLinkColour(label), theme
+    window.close()
+
+
 def test_long_type_shorts_fit_in_their_icon(qapp) -> None:
     from aas_editor.settings.icons import getCharsIcon
 

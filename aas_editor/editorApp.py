@@ -37,6 +37,7 @@ from aas_editor.utils.util import plainTip, toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
 from aas_editor.settings.shortcuts import SC_CHECK_FILES, SC_SEARCH, \
     SC_SEARCH_ALL_FIELDS
+from aas_editor.views.card import Card
 from aas_editor.widgets.search import searchBarAround
 from aas_editor.widgets.tab import ItemPane
 from aas_editor.widgets.notice_bar import NoticeBar
@@ -518,6 +519,14 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             self.currTheme = theme
             for act in self.themeActs:
                 act.setChecked(act.text() == theme)
+            # Links on screen keep the colour they were set with
+            for widget in QApplication.allWidgets():
+                if isinstance(widget, Card):
+                    widget.recolourLinks()
+                elif isinstance(widget, QLabel) and "<a " in widget.text():
+                    text = widget.text()
+                    widget.clear()
+                    widget.setText(text)
 
     def closeEvent(self, a0: QCloseEvent) -> None:
         pane = self.itemPane

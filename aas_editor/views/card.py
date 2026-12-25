@@ -25,6 +25,17 @@ class Card(QTextBrowser):
     def __init__(self, parent: Optional[QWidget]) -> None:
         super().__init__(parent, openExternalLinks=True)
         self.images: Dict[str, QImage] = {}
+        self._html = ""
+
+    def setHtml(self, html: str) -> None:
+        self._html = html
+        super().setHtml(html)
+
+    def recolourLinks(self) -> None:
+        """Links keep the colour of the theme they were set in."""
+        position = self.verticalScrollBar().value()
+        self.setHtml(self._html)
+        self.verticalScrollBar().setValue(position)
 
     def loadResource(self, type: int, url: QUrl) -> object:
         image = self.images.get(url.toString())
