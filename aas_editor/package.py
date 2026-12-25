@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
+from weakref import WeakSet
 from typing import List, Union, Iterable, Optional
 import mimetypes
 
@@ -129,6 +130,7 @@ class PackageFiles(DictSupplementaryFileContainer):
     def __init__(self) -> None:
         super().__init__()
         self._parts: dict[str, str] = {}  # normalized part name -> name
+        self.handles: WeakSet[StoredFile] = WeakSet()  # the objects of its files
 
     def nameOfPart(self, name: str) -> Optional[str]:
         """The stored name of an AASX part, however its name is written."""
@@ -148,7 +150,11 @@ class PackageFiles(DictSupplementaryFileContainer):
     def rename_file(self, old_name: str, new_name: str) -> str:
         if self.nameOfPart(validPartName(new_name)) not in (None, old_name):
             new_name = self.unusedName(new_name)
-        return super().rename_file(old_name, new_name)
+        new_name = super().rename_file(old_name, new_name)
+        for file in self.handles:  # a deleted one has left to another store
+            if file._fileStore is self and file._name == old_name:
+                file._name = new_name
+        return new_name
 
     def _assign_unique_name(self, name: str, sha: bytes, content_type: str) -> str:
         name = newName = validPartName(name)
@@ -619,6 +625,8 @@ class StoredFile:
 
         if fileStore is None or isinstance(fileStore, DictSupplementaryFileContainer):
             self._fileStore = fileStore
+            if isinstance(fileStore, PackageFiles):
+                fileStore.handles.add(self)
         else:
             raise TypeError("arg 2 must be of type DictSupplementaryFileContainer or None")
 

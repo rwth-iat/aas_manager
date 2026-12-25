@@ -496,3 +496,16 @@ def test_package_in_tree_can_be_copied(qapp: object, aasx_file: Path) -> None:
     newPackTreeView().add_pack_to_tree(pkg)  # hooks the model to the package
     copied = copy.deepcopy(pkg)
     assert copied.onChanged is None and pkg.onChanged is not None
+
+
+def test_rename_reaches_the_other_rows_of_the_file(qapp: object) -> None:
+    """Rebuilt rows have their own object: an undone rename is of the old one."""
+    pack = Package()
+    pack.fileStore.add_file("/a.txt", io.BytesIO(b"a"), "text/plain")
+    old, shown = (StoredFile("/a.txt", pack.fileStore) for _ in range(2))
+    deleted = StoredFile("/a.txt", pack.fileStore)
+    kept = DictSupplementaryFileContainer()
+    deleted.setFileStore(kept.add_file("/a.txt", io.BytesIO(b"d"), "text/plain"), kept)
+    old.name = "/b.txt"
+    assert deleted.value == b"d"
+    assert shown.name == "/b.txt" and shown.value == b"a"
