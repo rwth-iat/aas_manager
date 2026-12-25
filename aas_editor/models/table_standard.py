@@ -47,6 +47,10 @@ HistoryEntry = namedtuple("HistoryEntry",
 Step = List[HistoryEntry]
 
 
+class RefusedEdit(ValueError):
+    """The edit is not possible: the user is told why, it is no bug to report."""
+
+
 class History(QObject):
     """One undo/redo history for all models, in the order the changes were done.
 
@@ -171,11 +175,14 @@ def insertAt(
     if isinstance(container, MutableSequence):
         container.insert(len(container) if row is None else row, obj)
         return
+    if not isinstance(container, DICT_TYPES) and obj in container:
+        # The set would not change, but undo would take out its only entry
+        raise RefusedEdit(f"Entry already exists: {obj}")
     # Sets and dicts keep insertion order: re-add the items after row
     tail = [] if row is None else list(container)[row:]
     if isinstance(container, DICT_TYPES):
         if obj.key in container:  # the add would overwrite that entry's text
-            raise KeyError(f"Key already exists: {obj.key}")
+            raise RefusedEdit(f"Key already exists: {obj.key}")
         container[obj.key] = obj.value  # first: a language set must not get empty
         for key in tail:
             container[key] = container.pop(key)
@@ -373,8 +380,8 @@ class StandardTable(QAbstractItemModel):
         if isinstance(parentObj, (AbstractSet, MutableSequence, *DICT_TYPES)):
             insertAt(parentObj, obj, row)
         else:
-            raise AttributeError(
-                f"Object couldn't be added: parent obj type is not appendable: {type(parentObj)}")
+            raise RefusedEdit(
+                f"Nothing can be added to an object of type: {type(parentObj).__name__}")
 
     def _addItem(self, parent: QModelIndex, itemInitKwargs, row: Optional[int] = None):
         row = self.rowCount(parent) if row is None else row
@@ -617,6 +624,8 @@ class StandardTable(QAbstractItemModel):
             else:
                 parentObj[newValue.key] = newValue.value
             item.obj = newValue
+        elif isinstance(parentObj, tuple):
+            raise RefusedEdit("Edit the whole object instead of one entry")
         else:
             try:
                 oldValue = replaceAttr(parentObj, item.objName, newValue)
@@ -717,11 +726,10 @@ class StandardTable(QAbstractItemModel):
                     # close package: not undone, and its changes neither
                     self.removeRow(currRow, parent)
                     history.forget(child.obj)
+                elif isinstance(parentObj, tuple):
+                    raise RefusedEdit("Edit the whole object instead of one entry")
                 else:
-                    raise TypeError(
-                        f"Unknown parent object type: "
-                        f"object could not be deleted or set to default: "
-                        f"{type(parentObj)}")
+                    raise RefusedEdit(f"{child.objectName} is required")
         return True
 
     def clearRow(self, row: int, parent: QModelIndex = ..., defaultVal=NOT_GIVEN) -> bool:

@@ -103,8 +103,11 @@ def isUserError(message: str) -> bool:
     """The traceback message is of a broken AAS rule, not of a bug to report."""
     lines = message.strip().splitlines()
     error = lines[-1].split(":")[0] if lines else ""
-    if error.endswith("AASConstraintViolation"):
+    if error.endswith(("AASConstraintViolation", "RefusedEdit")):
         return True
+    if error == "AttributeError" and (
+            lines[-1].endswith("is immutable") or "has no setter" in lines[-1]):
+        return True  # basyx allows it only when the object is created
     # KeyError and ValueError only where basyx checks its rules, not from a bug here
     raisedIn = next((line for line in reversed(lines)
                      if line.lstrip().startswith("File ")), "")

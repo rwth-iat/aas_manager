@@ -614,3 +614,57 @@ def test_value_of_other_type_changes_its_own_value_type(packModel, submodel) -> 
     [q] = p0.qualifier
     assert (q.value, q.value_type) == ("text", str)
     assert (p0.value, p0.value_type) == (5, model.datatypes.Int)
+
+
+def test_equal_entry_of_a_set_is_refused(packModel) -> None:
+    """The set would not change, but undo would take out the only entry."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, OBJECT_ROLE
+    from aas_editor.treeviews.base import isUserError
+
+    cd = model.ConceptDescription("urn:cd", {ref("urn:a"), ref("urn:b")})
+    packModel.addItem(cd, groupOf(packModel, "concept_descriptions"))
+    detail = DetailedInfoTable(find(packModel, cd))
+    cases = attr(detail, "is_case_of")
+    assert not detail.setData(cases, ref("urn:a"), ADD_ITEM_ROLE)
+    assert isUserError(detail.lastErrorMsg)
+    first = detail.index(0, 0, cases)
+    second = detail.index(1, 0, cases)
+    same = ref(second.data(OBJECT_ROLE).key[0].value)
+    assert not detail.setData(first, same, Qt.ItemDataRole.EditRole)
+    assert detail.rowCount(cases) == 2
+    assert cd.is_case_of == {ref("urn:a"), ref("urn:b")}
+
+
+def groupOf(packModel, name: str) -> QModelIndex:
+    from aas_editor.settings.app_settings import NAME_ROLE
+
+    pack = packModel.index(0, 0)
+    return next(packModel.index(row, 0, pack) for row in range(packModel.rowCount(pack))
+                if packModel.index(row, 0, pack).data(NAME_ROLE) == name)
+
+
+def test_delete_of_required_attribute_is_no_bug_report(detail, submodel) -> None:
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+    from aas_editor.treeviews.base import isUserError
+
+    assert not detail.setData(attr(detail, "id"), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert submodel.id == "urn:sm1"
+    assert "id is required" in detail.lastErrorMsg
+    assert isUserError(detail.lastErrorMsg)
+
+
+def test_edit_of_immutable_object_is_no_bug_report(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+    from aas_editor.treeviews.base import isUserError
+
+    submodel.semantic_id = ref("urn:sem")
+    detail = DetailedInfoTable(find(packModel, submodel))
+    keys = detail.index(0, 0, attr(detail, "semantic_id"))
+    value = detail.index(1, 0, detail.index(0, 0, keys))
+    assert not detail.setData(value, "urn:x", Qt.ItemDataRole.EditRole)
+    assert isUserError(detail.lastErrorMsg), detail.lastErrorMsg
+    key = model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:y")
+    assert not detail.setData(keys, key, ADD_ITEM_ROLE)
+    assert isUserError(detail.lastErrorMsg), detail.lastErrorMsg
