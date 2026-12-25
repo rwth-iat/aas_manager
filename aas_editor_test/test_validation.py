@@ -249,6 +249,17 @@ def test_no_check_again_offer_before_a_check(qapp, panel) -> None:
     assert panel.outdatedBtn.isHidden()
 
 
+def test_edit_during_the_first_check_offers_check_again(qapp, panel) -> None:
+    from aas_editor_test.test_open_async import waitUntil
+
+    done = []
+    panel.checkFinished.connect(lambda: done.append(True))
+    panel.check()
+    panel.markOutdated()
+    assert waitUntil(qapp, lambda: done, timeout=10)
+    assert not panel.outdatedBtn.isHidden()
+
+
 def test_dropped_entry_comes_before_schema_problems(qapp, panel, tmp_path) -> None:
     from aas_editor.package import DroppedObject
     from aas_editor.utils.file_check import FileCheck

@@ -48,7 +48,7 @@ class ProblemsPanel(QWidget):
         self._generation = 0
         self._worker = _Worker(self)
         self._worker.finished.connect(self._showResult)
-        self._checked = False  # whether open files were checked
+        self._checked = False  # whether a check of the open files was started
         # Files that could not be opened or lost objects:
         # (file, kind) -> title, rows, number of problems
         self._fileEntries: Dict[Tuple[Path, str], Tuple[str, List[str], int]] = {}
@@ -95,6 +95,7 @@ class ProblemsPanel(QWidget):
         """Check in a thread; a newer check makes an older one stale."""
         self._generation += 1
         generation = self._generation
+        self._checked = True
         self.outdatedBtn.hide()
         self.summaryLabel.setText("Checking…")
         packs = list(self.packs())
@@ -117,7 +118,6 @@ class ProblemsPanel(QWidget):
         packs = list(self.packs())
         if generation != self._generation:
             return
-        self._checked = True
         model: QStandardItemModel = self.resultsView.model()
         model.clear()
         self._addFileChecks()
