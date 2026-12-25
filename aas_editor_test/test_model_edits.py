@@ -801,3 +801,14 @@ def test_unchanged_name_is_accepted(packModel, submodel) -> None:
         if same is not None:
             assert detail.setData(index, same, Qt.ItemDataRole.EditRole), (
                 detail.lastErrorMsg)
+
+
+def test_element_named_like_an_attribute_has_an_element_type(
+        packModel, submodel) -> None:
+    from aas_editor.settings.app_settings import TYPE_CHECK_ROLE, TYPE_HINT_ROLE
+
+    element = model.Property("description", model.datatypes.String)
+    submodel.submodel_element.add(element)
+    index = find(packModel, element)
+    assert index.data(TYPE_HINT_ROLE) is model.SubmodelElement
+    assert index.data(TYPE_CHECK_ROLE)

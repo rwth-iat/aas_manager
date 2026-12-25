@@ -295,14 +295,14 @@ class StandardItem(QObject):
 
     def getTypeHint(self):
         attrTypehint = None
-        attrName = self.data(settings.NAME_ROLE)
 
-        try:
-            attrTypehint = getAttrTypeHint(type(self.parentObj), attrName, delOptional=False)
-            return attrTypehint
-        except KeyError as e:
-            # Expected for items in iterables; resolved by the fallback below
-            logging.debug(e)
+        if self.objName:  # not an element: its idShort may equal an attribute's name
+            try:
+                return getAttrTypeHint(type(self.parentObj), self.objName,
+                                       delOptional=False)
+            except KeyError as e:
+                # Expected for items in iterables; resolved by the fallback below
+                logging.debug(e)
 
         if isIterable(self.parentObj):
             attrTypehint = ClassesInfo.addType(type(self.parentObj))
