@@ -164,6 +164,20 @@ def test_removed_object_empties_pane(pane, pack) -> None:  # noqa: F811
     assert pane.pathBar.segments == []  # the pane shows nothing, not a stale object
 
 
+def test_path_shows_new_name_after_rename(pane, pack) -> None:  # noqa: F811
+    from PyQt6.QtCore import Qt
+
+    from aas_editor.settings.app_settings import NAME_ROLE, VALUE_COLUMN
+
+    pane.openItem(phoneIndex(pane, pack))
+    attrs = pane.attrsTreeView.model()
+    [row] = [r for r in range(attrs.rowCount())
+             if attrs.index(r, 0).data(NAME_ROLE) == "id_short"]
+    assert attrs.setData(attrs.index(row, VALUE_COLUMN), "Tel",
+                         Qt.ItemDataRole.EditRole)
+    assert pane.pathBar.segments[-1].toolTip() == "Tel"
+
+
 def deleteRow(pane, index) -> None:
     from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
 

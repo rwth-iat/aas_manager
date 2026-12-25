@@ -264,18 +264,21 @@ class ItemPane(QWidget):
 
         self.packItemObj = self.packItem.data(OBJECT_ROLE)
         self.updateMediaWidget()
-        self.pathBar.setIndex(QModelIndex(self.packItem))
+        self._showNames()
         self.objTypeLine.setText(getTypeName(type(self.packItemObj))
                                  if self.packItem.isValid() else "")
 
         icon = self.packItem.data(Qt.ItemDataRole.DecorationRole)
         if icon:
             self.setWindowIcon(icon)
-        self.setWindowTitle(self.packItem.data(Qt.ItemDataRole.DisplayRole))
         self.attrsTreeView.newPackItem(self.packItem)
         self._updateViews()
         self.currItemChanged.emit(QModelIndex(self.packItem))
         self._updateNavActs()
+
+    def _showNames(self) -> None:
+        self.pathBar.setIndex(QModelIndex(self.packItem))
+        self.setWindowTitle(self.packItem.data(Qt.ItemDataRole.DisplayRole))
 
     def _updateNavActs(self) -> None:
         self.forwardAct.setEnabled(bool(self.nextItems))
@@ -430,6 +433,7 @@ class ItemPane(QWidget):
             # Replaced (dialog, JSON, paste): show and edit the new object
             self._openItem(QModelIndex(self.packItem))
             return
+        self._showNames()  # it or an object above it may be renamed
         if self.viewTabs.currentWidget() is self.jsonPage:
             self._showJson()
 
