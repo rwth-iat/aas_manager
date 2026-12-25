@@ -423,6 +423,19 @@ class TestCompleteAndFix:
         view.editor.userListActivated.emit(1, "xs:string")
         assert json.loads(view.editor.text())["valueType"] == "xs:string"
 
+    @pytest.mark.parametrize("text, choice, expected", [
+        ('{"idShor|": "x"}', "idShort", '{"idShort": "x"}'),
+        ('{"id|Shor" : "x"}', "idShort", '{"idShort" : "x"}'),
+        ('{"valueType": "xs|:strin"}', "xs:string", '{"valueType": "xs:string"}'),
+    ])
+    def test_completion_replaces_existing_name(self, view, text, choice,
+                                               expected) -> None:
+        view.rootType = "Property"
+        self.cursorAt(view, text)
+        view.showCompletions()
+        view.editor.userListActivated.emit(1, choice)
+        assert view.editor.text() == expected
+
     def test_typing_a_quote_opens_the_list(self, view) -> None:
         self.cursorAt(view, '{"modelType": "Property", "idShort": "x", "valueType": "|')
         view.editor.SCN_CHARADDED.emit(ord('"'))

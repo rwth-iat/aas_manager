@@ -247,11 +247,13 @@ class JsonView(QWidget):
             return
         text = self.editor.text()
         end = self._cursorOffset()
-        inString = text[completion.start:completion.start + 1] == '"'
-        if inString and text[end:end + 1] == '"':
-            end += 1  # the closing quote of the string being typed
-        replacement = f'"{choice}": ' if completion.kind == "key" \
-            else json.dumps(choice)
+        if text[completion.start:completion.start + 1] == '"':
+            # The rest of the string being typed, with its closing quote
+            rest = re.compile(r'[\w:]*"').match(text, end)
+            end = rest.end() if rest else end
+        replacement = json.dumps(choice)
+        if completion.kind == "key" and not re.compile(r"\s*:").match(text, end):
+            replacement = f"{replacement}: "
         self._replace(completion.start, end, replacement)
         self._completion = None
 
