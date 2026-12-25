@@ -14,6 +14,7 @@ import functools
 import posixpath
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
@@ -29,6 +30,8 @@ XSD_ID_SHORT_RELAXED = 'value="[a-zA-Z]([a-zA-Z0-9_-]*[a-zA-Z0-9_])?"'
 AAS_3_0 = b"https://admin-shell.io/aas/3/0"
 AAS_3_1 = b"https://admin-shell.io/aas/3/1"
 ELEMENT = r"Element '(?:\{[^}]*\})?(?P<name>[\w-]+)'(?:, attribute '[^']*')?: "
+# What reading a missing, damaged or encrypted package raises
+UNREADABLE = (OSError, zipfile.BadZipFile, zlib.error, KeyError, RuntimeError)
 
 
 @dataclass
@@ -65,7 +68,7 @@ def checkFile(file: Path) -> FileCheck:
             _checkAasx(file, result)
         else:
             result.error = f"{suffix or 'This'} files cannot be checked"
-    except (OSError, zipfile.BadZipFile, KeyError) as e:
+    except UNREADABLE as e:
         result.error = f"The file could not be read: {e}"
     except _OtherVersion as e:
         result.error = str(e)
@@ -143,8 +146,7 @@ def _xmlLocation(document: etree._Element, path: str) -> str:
     steps = []
     for element in [*reversed(list(found[0].iterancestors())), found[0]][1:]:
         name = etree.QName(element).localname
-        idShort = next((c.text for c in element
-                        if etree.QName(c).localname == "idShort" and c.text), None)
+        idShort = element.findtext("{*}idShort")
         steps.append(f"{name} '{idShort}'" if idShort and element is not found[0]
                      else name)
     return " › ".join(steps)
@@ -205,11 +207,23 @@ def _checkAasx(file: Path, result: FileCheck) -> None:
             return
         for part in parts:
             result.part = part
-            data = package.read(part)
-            if part.lower().endswith(".json"):
-                result.problems += _checkJson(data)
-            else:
-                result.problems += _checkXml(data)
+            result.problems += _checkPart(package, part)
+
+
+def _checkPart(package: zipfile.ZipFile, part: str) -> List[FileProblem]:
+    check = _checkJson if part.lower().endswith(".json") else _checkXml
+    return check(package.read(part))
+
+
+def partToRepair(package: zipfile.ZipFile, parts: List[str]) -> str:
+    """The first AAS part with problems, else the last one."""
+    for part in parts[:-1]:
+        try:
+            if _checkPart(package, part):
+                return part
+        except _OtherVersion:
+            return part
+    return parts[-1]
 
 
 def aasSpecParts(package: zipfile.ZipFile) -> List[str]:

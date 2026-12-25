@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
 from basyx.aas.model import AssetAdministrationShell, AssetInformation, AssetKind, ConceptDescription, \
-    ModelReference, Submodel
+    File, ModelReference, Submodel
 
 from aas_editor.package import Package, StoredFile
 
@@ -33,6 +33,26 @@ class TestPackageLoad:
         pkg = Package(json_file)
         Package(json_file)
         assert all(ids.count(obj.id) == 1 for obj in pkg.objStore)
+
+    @pytest.mark.parametrize("suffix", ["json", "xml", "aasx"])
+    def test_objects_keep_the_order_of_the_file(self, qapp: object, tmp_path: Path,
+                                                suffix: str) -> None:
+        import copy
+
+        pkg = Package()
+        ids = [f"urn:cd{i:03}" for i in range(200)]
+        for id_ in ids:
+            pkg.add(ConceptDescription(id_))
+        file = tmp_path / f"many.{suffix}"
+        pkg.write(file)
+        pkg = Package(file)
+        assert [obj.id for obj in pkg.concept_descriptions] == ids
+        copied = copy.deepcopy(pkg)
+        assert [obj.id for obj in copied.concept_descriptions] == ids
+        first = next(iter(copied.objStore))
+        copied.discard(first)
+        copied.discard(first)
+        assert [obj.id for obj in copied.concept_descriptions] == ids[1:]
 
     def test_empty_package(self, qapp: object) -> None:
         pkg = Package()
@@ -280,6 +300,85 @@ class TestPackageWrite:
         with AASXReader(out.as_posix()) as reader:
             assert reader.get_thumbnail() == b"\x89PNG"
 
+    def test_file_with_odd_name_can_be_saved(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
+        for name in ("Prüf ü.pdf", "a#b[1].pdf", "dot."):
+            local = tmp_path / name
+            local.write_bytes(name.encode())
+            pkg, stored = Package(), StoredFile(filePath=str(local))
+            pkg.add(stored)
+            pkg.add(self._submodelWithFiles(stored.name))
+            out = tmp_path / "out.aasx"
+            pkg.write(out)
+            reopened = Package(out)
+            [element] = next(iter(reopened.submodels)).submodel_element
+            assert StoredFile(element.value, reopened.fileStore).value == name.encode()
+
+    def test_aasx_with_umlaut_part_can_be_saved(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
+        import zipfile
+
+        pkg = Package()
+        pkg.fileStore.add_file("/pruef.pdf", io.BytesIO(b"%PDF"), "application/pdf")
+        pkg.add(self._submodelWithFiles("/pruef.pdf"))
+        pkg.write(tmp_path / "ascii.aasx")
+        src = tmp_path / "umlaut.aasx"  # as other tools write it
+        with zipfile.ZipFile(tmp_path / "ascii.aasx") as old, \
+                zipfile.ZipFile(src, "w") as new:
+            for info in old.infolist():
+                new.writestr(info.filename.replace("pruef", "prüf"),
+                             old.read(info).replace(b"pruef", "prüf".encode()))
+        pkg = Package(src)
+        pkg.write()
+        reopened = Package(src)
+        [element] = next(iter(reopened.submodels)).submodel_element
+        assert StoredFile(element.value, reopened.fileStore).value == b"%PDF"
+
+    def test_names_differing_in_case_keep_their_contents(
+        self, qapp: object, tmp_path: Path
+    ) -> None:
+        # Part names are case-insensitive: the second would replace the first
+        pkg = Package()
+        names = [pkg.fileStore.add_file(name, io.BytesIO(name.encode()), "text/plain")
+                 for name in ("/A.txt", "/a.txt")]
+        pkg.add(self._submodelWithFiles(*names))
+        out = tmp_path / "out.aasx"
+        pkg.write(out)
+        reopened = Package(out)
+        assert {element.id_short: StoredFile(element.value, reopened.fileStore).value
+                for element in next(iter(reopened.submodels)).submodel_element} \
+            == {"File0": b"/A.txt", "File1": b"/a.txt"}
+
+    def test_unreferenced_files_are_kept(self, qapp: object, tmp_path: Path) -> None:
+        # Added under Files, or only related in a package of another tool
+        import zipfile
+
+        pkg = Package()
+        pkg.add(self._submodelWithFiles("/used.txt"))
+        for name in ("/used.txt", "/My manual.txt"):
+            pkg.fileStore.add_file(name, io.BytesIO(name.encode()), "text/plain")
+        pkg.thumbnail = ("/my%20manual.txt", b"old", "text/plain")
+        out = tmp_path / "out.aasx"
+        pkg.write(out)
+        for _ in range(2):
+            pkg = Package(out)
+            for name in ("/used.txt", "/My manual.txt"):
+                stored = pkg.fileStore.nameOfPart(name)
+                assert StoredFile(stored, pkg.fileStore).value == name.encode()
+            assert len(pkg.fileStore) == 2
+            with zipfile.ZipFile(out) as package:
+                parts = [name.lower() for name in package.namelist()]
+            assert len(parts) == len(set(parts))
+            pkg.write()
+
+    @staticmethod
+    def _submodelWithFiles(*names: str) -> Submodel:
+        return Submodel("urn:files", submodel_element=[
+            File(f"File{i}", content_type="application/pdf", value=name)
+            for i, name in enumerate(names)])
+
     @staticmethod
     def _shell(id_: str) -> AssetAdministrationShell:
         return AssetAdministrationShell(AssetInformation(AssetKind.INSTANCE, global_asset_id=f"{id_}:asset"),
@@ -355,6 +454,18 @@ class TestStoredFile:
         with pytest.raises(ValueError):
             sf.name = "renamed.png"
         assert dummy.exists() and not (tmp_path / "renamed.png").exists()
+
+    def test_rename_gives_a_name_that_can_be_saved(self) -> None:
+        pkg = Package()
+        name = pkg.fileStore.add_file("/a.pdf", io.BytesIO(b"%PDF"), "application/pdf")
+        stored = StoredFile(name, pkg.fileStore)
+        stored.name = "docs/Prüf.pdf"
+        assert stored.name == "/docs/Pr%C3%BCf.pdf" and stored.value == b"%PDF"
+        stored.name = "/docs/pr%C3%BCf.pdf"  # its own name in other case
+        assert stored.name == "/docs/pr%C3%BCf.pdf"
+        with pytest.raises(TypeError):
+            stored.name = "/"
+        assert stored.value == b"%PDF"
 
     def test_setfilestore_rejects_wrong_type(self) -> None:
         with pytest.raises(TypeError):

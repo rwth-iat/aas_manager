@@ -9,6 +9,8 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Repair an AAS file that cannot be opened: edit its text (for an AASX, its AAS
 part), checked against the schema while typing, then save and open it."""
+import itertools
+import os
 import shutil
 import zipfile
 from pathlib import Path
@@ -19,7 +21,8 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, \
     QVBoxLayout, QWidget
 
-from aas_editor.utils.file_check import aasSpecParts, checkXmlText
+from aas_editor.utils.file_check import UNREADABLE, aasSpecParts, checkXmlText, \
+    partToRepair
 from aas_editor.utils.json_check import Problem, checkEnvironment
 from aas_editor.widgets.json_view import JsonView
 
@@ -37,10 +40,11 @@ def backupPath(file: Path) -> Path:
 def xmlProblems(text: str) -> List[Problem]:
     """XML schema problems, each spanning its line (XML errors have no column)."""
     lines = text.split("\n")
+    starts = [0, *itertools.accumulate(len(line) + 1 for line in lines)]
     problems = []
     for found in checkXmlText(text):
         line = min(found.line or 1, len(lines))
-        start = sum(len(lines[i]) + 1 for i in range(line - 1))
+        start = starts[line - 1]
         content = lines[line - 1].rstrip("\r")
         start += len(content) - len(content.lstrip())
         end = max(start + 1, start + len(content.strip()))
@@ -98,12 +102,12 @@ class RepairView(QWidget):
                     parts = aasSpecParts(package)
                     if not parts:
                         raise ValueError("No AAS part found in the package")
-                    part = parts[0]
+                    part = partToRepair(package, parts)
                     data = package.read(part)
             else:
                 data = file.read_bytes()
             text = data.decode("utf-8-sig")
-        except (OSError, zipfile.BadZipFile, KeyError) as e:
+        except UNREADABLE as e:
             raise ValueError(f"The file could not be read: {e}") from e
         except UnicodeDecodeError as e:
             raise ValueError(f"The file is not UTF-8 text: {e}") from e
@@ -144,7 +148,7 @@ class RepairView(QWidget):
                 self.file.write_bytes(text.encode())  # bytes: keep its line ends
             else:
                 _replacePart(self.file, self.part, text.encode())
-        except (OSError, zipfile.BadZipFile) as e:
+        except UNREADABLE as e:
             QMessageBox.warning(self, "Not saved", f"The file could not be saved: {e}")
             return False
         file = self.file
@@ -176,6 +180,9 @@ class RepairView(QWidget):
 
 def _replacePart(file: Path, part: str, data: bytes) -> None:
     """Rewrite the package with the part replaced, other entries as they are."""
+    file = file.resolve()  # through a link: replace the file, keep the link
+    if not os.access(file, os.W_OK):
+        raise PermissionError(f"File is read-only: {file}")
     with zipfile.ZipFile(file) as package:
         entries = [(info, data if info.filename == part else package.read(info))
                    for info in package.infolist()]
@@ -184,6 +191,7 @@ def _replacePart(file: Path, part: str, data: bytes) -> None:
         with zipfile.ZipFile(written, "w") as package:
             for info, content in entries:
                 package.writestr(info, content)
+        shutil.copymode(file, written)
         written.replace(file)
     except Exception:
         written.unlink(missing_ok=True)

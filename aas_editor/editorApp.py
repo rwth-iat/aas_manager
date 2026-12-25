@@ -625,7 +625,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # stale .meta.json and leftover .tmp writes. Keeps the dir from growing forever.
         cleanup_recovery_dir(RECOVERY_DIR, keptRecoveries, skipWriters=running)
 
-    def _save_recovery_files(self):
+    def _save_recovery_files(self) -> bool:
+        """False if unsaved changes could not be backed up."""
         # Persist open-file list before crash exits — closeEvent won't run. Restore
         # matches recovery files against this list, so it must stay current for a native
         # crash to offer them. Sync only when it changed to keep it off the disk on
@@ -639,7 +640,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         for pkg in self.packTreeModel.openedPacks():
             # Per-package flag: the window modified flag is shared and gets reset
             # whenever any package is saved or closed
-            if pkg.changed and pkg.file and pkg.file.exists():
+            if pkg.changed:
                 try:
                     pkg.write_recovery(RECOVERY_DIR, writer=self._writer)
                 except Exception:
@@ -649,6 +650,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                     writeFailed = True
                     logging.exception("Failed to write recovery file for %s", pkg.file)
         self._reportRecoveryWriteStatus(writeFailed)
+        return not writeFailed
 
     def _reportRecoveryWriteStatus(self, writeFailed: bool):
         """Show a non-blocking status-bar warning while recovery writes are failing.

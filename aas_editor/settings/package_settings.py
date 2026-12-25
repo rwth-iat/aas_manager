@@ -30,6 +30,7 @@ CLASSES_INFO[Package] = {
         "writePrettyJson",
         "sortKeysInJson",
         "allSubmodelRefsToAas",
+        "failsafe",
         "dropped",
         "droppedFrom",
         "recoveries",

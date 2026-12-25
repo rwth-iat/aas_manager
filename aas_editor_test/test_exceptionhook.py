@@ -21,7 +21,7 @@ class FakeMessageBox:
         pass
 
     def setInformativeText(self, text: str) -> None:
-        pass
+        self.informativeText = text
 
     def setDetailedText(self, text: str) -> None:
         self.detailedText = text
@@ -79,3 +79,13 @@ def test_user_can_continue_working(hook) -> None:
     handle()  # no SystemExit
     assert set(FakeMessageBox.instances[-1].buttons) == {"Continue", "Quit"}
     assert exceptionhook._handling_exception is False
+
+
+@pytest.mark.parametrize("backedUp", [True, False])
+def test_box_says_whether_changes_were_backed_up(hook, backedUp) -> None:
+    handle, exceptionhook = hook
+    exceptionhook.set_crash_callback(lambda: backedUp)
+    handle()
+    text = FakeMessageBox.instances[-1].informativeText
+    assert ("Unsaved changes were backed up." in text) is backedUp
+    assert ("could not be backed up" in text) is not backedUp

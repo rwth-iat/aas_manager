@@ -35,6 +35,8 @@ from basyx.aas.adapter.json import read_aas_json_file, AASToJsonEncoder
 from basyx.aas.adapter.xml import read_aas_xml_file
 from basyx.aas.model import (
     File,
+    Key,
+    ModelReference,
     SetIdentifiableStore,
     Submodel,
     Referable,
@@ -50,7 +52,7 @@ from aas_editor.package import Package, StoredFile
 from aas_editor.settings import FILTER_AAS_FILES, AAS_FILE_TYPE_FILTERS, NOT_GIVEN, REFERABLE_INHERITORS_ATTRS, \
     AAS_FILE_TYPES, SUBMODELS, FILESTORE
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, PACKAGE_ROLE, \
-    MAX_RECENT_FILES, OPENED_PACKS_ROLE, OPENED_FILES_ROLE, ADD_ITEM_ROLE, \
+    MAX_RECENT_FILES, OPENED_PACKS_ROLE, ADD_ITEM_ROLE, \
     CLEAR_ROW_ROLE, AppSettings, COLUMN_NAME_ROLE, OBJECT_COLUMN_NAME, \
     OBJECT_VALUE_COLUMN_NAME, DEFAULT_COLUMNS_IN_PACKS_TABLE_TO_SHOW, COPY_ROLE, SUBMODEL_TEMPLATES_FOLDER, UPDATE_ROLE, \
     RECOVERY_DIR, SETTINGS
@@ -127,6 +129,36 @@ def readTemplateSubmodels(smFile: Path) -> typing.List[Submodel]:
         logging.exception(f"Error while reading {smFile}: {e}. Submodels can not be read")
         return []
     return [obj for obj in objStore if isinstance(obj, Submodel)]
+
+
+def readTemplateFiles(smFile: Path, submodel: Submodel) -> dict[str, StoredFile]:
+    """The embedded files the submodel refers to, by name, from the template's AASX."""
+    aasx = smFile.with_suffix(".aasx")
+    names = {element.value for element in traversal.walk_submodel(submodel)
+             if isinstance(element, File) and element.value}
+    if not names or not aasx.exists():
+        return {}
+    files = DictSupplementaryFileContainer()
+    try:
+        with AASXReader(aasx.as_posix()) as reader:
+            reader.read_into(SetIdentifiableStore(), files)
+    except Exception:  # the submodel is usable without them
+        logging.exception(f"Embedded files of the template unreadable: {aasx}")
+    return {name: StoredFile(name, files) for name in names if name in files}
+
+
+def replaceSubmodelId(submodel: Submodel, newId: str) -> None:
+    """Set the id, also in the references of the submodel to its own elements."""
+    oldId, submodel.id = submodel.id, newId
+    for element in traversal.walk_submodel(submodel):
+        for attr in ("first", "second", "value"):  # relationships, ReferenceElement
+            ref = getattr(element, attr, None)
+            # One key only: the submodel itself, e.g. the template it is made from
+            if isinstance(ref, ModelReference) and len(ref.key) > 1 \
+                    and ref.key[0].value == oldId:
+                key = (Key(ref.key[0].type, newId), *ref.key[1:])
+                setattr(element, attr,
+                        ModelReference(key, ref.type, ref.referred_semantic_id))
 
 
 def templateMenuPath(filepath: Path) -> typing.List[str]:
@@ -339,14 +371,36 @@ class PackTreeView(TreeView):
                 return
             submodel = byLabel[label]
         # A new submodel of this asset, not the template itself
-        submodel.id = f"urn:uuid:{uuid.uuid4()}"
+        replaceSubmodelId(submodel, f"urn:uuid:{uuid.uuid4()}")
         submodel.kind = ModellingKind.INSTANCE
-        self.pasteSubmodel(submodel)
+        self.pasteSubmodel(submodel, readTemplateFiles(file, submodel))
 
-    def pasteSubmodel(self, submodel: Submodel):
-        self.treeClipboard.clear()
-        self.treeClipboard.append(submodel)
-        self.onPaste()
+    def pasteSubmodel(self, submodel: Submodel, files: dict[str, StoredFile]) -> None:
+        """Paste the submodel with its files; none of them stays if it is not added."""
+        submodels = self.currentIndex()
+        packIndex = submodels.parent()
+        package = packIndex.data(PACKAGE_ROLE)
+        changed, count = package.changed, package.numOfSubmodels
+        if package.file.suffix.lower() != ".aasx":
+            files = {}  # JSON and XML cannot hold them
+        with history.group():
+            if files:
+                group = next(index for row in range(self.model().rowCount(packIndex))
+                             if (index := self.model().index(row, 0, packIndex))
+                             .data(NAME_ROLE) == FILESTORE)
+                for name, stored in files.items():
+                    self.model().setData(group, stored, ADD_ITEM_ROLE)
+                    # Added under its (maybe renamed) name in the package
+                    for element in traversal.walk_submodel(submodel):
+                        if isinstance(element, File) and element.value == name:
+                            element.value = stored.name
+            self.setCurrentIndex(submodels)  # the view went to the added files
+            self.treeClipboard.clear()
+            self.treeClipboard.append(submodel)
+            self.onPaste()
+        if files and package.numOfSubmodels == count:
+            history.rollback()
+            package.changed = changed
 
     def onEditCreate(self, objVal=None, index=QModelIndex()) -> bool:
         """
@@ -647,13 +701,19 @@ class PackTreeView(TreeView):
         absFile = Path(file).absolute()
         if absFile in self._loading:
             return
-        if absFile in self.model().data(QModelIndex(), OPENED_FILES_ROLE):
-            self.showOpenedFile(absFile)
+        opened = self._openedAs(absFile)
+        if opened is not None:
+            self.showOpenedFile(opened.file)
             return
         self._loading[absFile] = onOpened
         # str: session restore passes Path objects, the read signals carry str
         self._readPackInBackground(str(file), failsafe=failsafe)
         self._updateLoadProgress()
+
+    def _openedAs(self, file: Path) -> Optional[Package]:
+        """The package opened from this file, also through a link or other case."""
+        return next((pack for pack in self.model().data(QModelIndex(), OPENED_PACKS_ROLE)
+                     if _isSameFile(pack.file, file)), None)
 
     def showOpenedFile(self, file: Path) -> None:
         """Select the row of an opened file: opening it again just shows it."""
@@ -793,10 +853,7 @@ class PackTreeView(TreeView):
             return False
         originalFile = pack.file  # write(file) changes pack.file on Save-As
         target = pack.file if file is None else Path(file).absolute()
-        overwrites = target == pack.file
-        if not overwrites and target in self.model().data(
-            QModelIndex(), OPENED_FILES_ROLE
-        ):
+        if self._openedAs(target) not in (None, pack):
             QMessageBox.warning(
                 self,
                 "Not saved",
@@ -804,9 +861,14 @@ class PackTreeView(TreeView):
                 f"{target.name}",
             )
             return False
+        if target.suffix.lower() not in (".aasx", ".json", ".xml"):
+            QMessageBox.warning(
+                self, "Not saved",
+                f"End the file name with .aasx, .json or .xml: {target.name}")
+            return False
         # Also after a Save As: the original still holds the dropped objects
         losesDropped = bool(pack.dropped) \
-            and target.resolve() == pack.droppedFrom.resolve()
+            and _isSameFile(target, pack.droppedFrom)
         if losesDropped:
             answer = self._askSaveWithoutDropped(pack)
             if answer == QMessageBox.StandardButton.Yes:
@@ -884,8 +946,8 @@ class PackTreeView(TreeView):
         self.updateWindowModified()
         return all(saved)
 
-    def closeFileWithDialog(self):
-        pack = self.currentIndex().data(PACKAGE_ROLE)
+    def closeFileWithDialog(self, pack: Optional[Package] = None) -> None:
+        pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
         try:
             packItem, = self.model().match(QModelIndex(), OBJECT_ROLE, pack, hits=1)
         except ValueError:
@@ -911,7 +973,7 @@ class PackTreeView(TreeView):
                     )
                     res = dialog.exec()
                     if res == QMessageBox.StandardButton.Save:
-                        if not self.savePack():
+                        if not self.savePack(pack):
                             return
                     elif res == QMessageBox.StandardButton.Cancel:
                         return
@@ -945,7 +1007,7 @@ class PackTreeView(TreeView):
         pack.delete_recovery()
         self.closeFile(packItem)
         # As it was opened (tolerantly or not); closing dropped its undo steps
-        self.openPack(str(pack.file), failsafe=bool(pack.dropped))
+        self.openPack(str(pack.file), failsafe=pack.failsafe or bool(pack.dropped))
 
     def closeAllFilesWithDialog(self):
         self.updateWindowModified()
@@ -1098,7 +1160,7 @@ class PackTreeView(TreeView):
     def onOneItemDelClear(self, index: QModelIndex):
         attribute = index.data(COLUMN_NAME_ROLE)
         if isinstance(index.data(OBJECT_ROLE), Package):
-            self.closeAct.trigger()
+            self.closeFileWithDialog(index.data(OBJECT_ROLE))
         elif attribute in (OBJECT_COLUMN_NAME, OBJECT_VALUE_COLUMN_NAME):
             super(PackTreeView, self).onOneItemDelClear(index)
         else:
@@ -1224,6 +1286,14 @@ class PackTreeView(TreeView):
             return self.newPackWithDialog()
 
         return None
+
+
+def _isSameFile(a: Path, b: Path) -> bool:
+    """Also through links, and names in other case where the disk ignores it."""
+    try:
+        return a == b or a.samefile(b)
+    except OSError:  # one of them does not exist
+        return False
 
 
 def _sameObject(a: object, b: object) -> bool:
