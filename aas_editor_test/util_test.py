@@ -45,6 +45,8 @@ class TestUtilFuncs(TestCase):
 
         self.assertTrue(issubtype(int, (int, str)))
         self.assertTrue(issubtype(list, (set, List[int])))
+        # The value of a Property: None or one of many types
+        self.assertFalse(issubtype(Optional[Union[int, float, str]], typing.Iterable))
         self.assertTrue(issubtype(list, Optional[List[int]]))
         self.assertTrue(issubtype(str, typing.Type[typing.Union[
             dateutil.relativedelta.relativedelta, datetime.datetime, aas.model.datatypes.Date,

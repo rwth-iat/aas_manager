@@ -223,9 +223,7 @@ def issubtype(typ, types: Union[type, Tuple[Union[type, tuple], ...]]) -> bool:
 
 
 def _issubtype(typ1, typ2: type) -> bool:
-    if isOptional(typ1):
-        typA, typB = typ1.__args__
-        typ1 = typA if typB is type(None) else typB
+    typ1 = removeOptional(typ1)
 
     if isUnion(typ1):
         if isUnion(typ2):
