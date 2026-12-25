@@ -883,8 +883,8 @@ class PackTreeView(TreeView):
         self.updateWindowModified()
         return all(saved)
 
-    def closeFileWithDialog(self):
-        pack = self.currentIndex().data(PACKAGE_ROLE)
+    def closeFileWithDialog(self, pack: Optional[Package] = None) -> None:
+        pack = self.currentIndex().data(PACKAGE_ROLE) if pack is None else pack
         try:
             packItem, = self.model().match(QModelIndex(), OBJECT_ROLE, pack, hits=1)
         except ValueError:
@@ -910,7 +910,7 @@ class PackTreeView(TreeView):
                     )
                     res = dialog.exec()
                     if res == QMessageBox.StandardButton.Save:
-                        if not self.savePack():
+                        if not self.savePack(pack):
                             return
                     elif res == QMessageBox.StandardButton.Cancel:
                         return
@@ -1095,7 +1095,7 @@ class PackTreeView(TreeView):
     def onOneItemDelClear(self, index: QModelIndex):
         attribute = index.data(COLUMN_NAME_ROLE)
         if isinstance(index.data(OBJECT_ROLE), Package):
-            self.closeAct.trigger()
+            self.closeFileWithDialog(index.data(OBJECT_ROLE))
         elif attribute in (OBJECT_COLUMN_NAME, OBJECT_VALUE_COLUMN_NAME):
             super(PackTreeView, self).onOneItemDelClear(index)
         else:
