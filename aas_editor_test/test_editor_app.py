@@ -39,6 +39,8 @@ def opened(qapp: object, tmp_path: Path, json_file: Path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question",
                         lambda *a, **k: QMessageBox.StandardButton.Discard)
     win.close()
+    # Left unapplied, it asks (modal: hangs offscreen) on an undo of a later test
+    win.itemPane.jsonView.revert()
 
 
 def firstItem(win):
