@@ -164,6 +164,40 @@ def test_removed_object_empties_pane(pane, pack) -> None:  # noqa: F811
     assert pane.pathBar.segments == []  # the pane shows nothing, not a stale object
 
 
+def test_failed_media_save_asks_for_another_file(
+        pane, pack, monkeypatch, tmp_path) -> None:  # noqa: F811
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+    o = objectsOf(pack)
+    blob = model.Blob("Data", "text/plain", value=b"content")
+    o["submodel"].submodel_element.add(blob)
+    pane.openItem(indexOf(pane, (pack, o["submodel"], blob)))
+    bad, good = tmp_path / "missing" / "a.txt", tmp_path / "a.txt"
+    answers, offered, errors = [str(bad), str(good)], [], []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a: errors.append(a))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda _, title, file:
+                        offered.append(file) or (answers.pop(0), ""))
+    pane.saveMediaAsWithDialog(str(tmp_path))
+    assert len(errors) == 1
+    assert offered == [f"{tmp_path}/Data", str(bad)]
+    assert good.read_bytes() == b"content"
+
+
+def test_media_without_content_keeps_the_chosen_file(
+        pane, monkeypatch, tmp_path) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models.item_standard import MediaContent
+
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a: None)
+    file = tmp_path / "old.txt"
+    file.write_text("old")
+    link = MediaContent("https://example.com/a.pdf", "application/pdf")
+    assert not pane.saveMedia(link, str(file))
+    assert file.read_text() == "old"
+
+
 def test_path_shows_new_name_after_rename(pane, pack) -> None:  # noqa: F811
     from PyQt6.QtCore import Qt
 

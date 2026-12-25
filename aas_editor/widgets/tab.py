@@ -562,12 +562,11 @@ class ItemPane(QWidget):
 
     def saveMediaAsWithDialog(self, directory="") -> bool:
         mediaContent = self.packItem.data(MEDIA_CONTENT_ROLE)
-        file = self.packItem.data(NAME_ROLE)
+        file = f"{directory}/{self.packItem.data(NAME_ROLE).strip('/')}"
         saved = False
         while not saved:
             try:
-                file, _ = QFileDialog.getSaveFileName(self, 'Save media File',
-                                                   directory+"/"+file.strip("/"))
+                file, _ = QFileDialog.getSaveFileName(self, "Save media File", file)
             except AttributeError as e:
                 QMessageBox.critical(self, "Error", f"{e}")
             else:
@@ -579,10 +578,10 @@ class ItemPane(QWidget):
 
     def saveMedia(self, media = None, file: str = None) -> bool:
         try:
-            with open(file, "wb") as f:
-                f.write(media.value)
+            # Takes the bytes before it opens (and empties) the file
+            Path(file).write_bytes(media.value)
             return True
-        except (TypeError, ValueError) as e:
+        except (OSError, TypeError, ValueError) as e:
             QMessageBox.critical(self, "Error", f"Media couldn't be saved: {file}: {e}")
         except AttributeError as e:
             QMessageBox.critical(self, "Error", f"No chosen media to save: {e}")
