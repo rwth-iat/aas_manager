@@ -20,10 +20,12 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 from typing import List, Union, Iterable, Optional
 import mimetypes
 
 import pyecma376_2
+from pyecma376_2.package_model import normalize_part_name
 
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter
 from basyx.aas.adapter.json import write_aas_json_file, read_aas_json_file_into
@@ -91,11 +93,50 @@ class _DroppedCollector(logging.Handler):
         return reason.splitlines()[0][:300] if reason else "unknown reason"
 
 
+def validPartName(name: str) -> str:
+    """The name as an AASX part name allows it; a valid name stays as it is.
+
+    pyecma376_2 refuses to write others: umlauts, '#', '[', a dot at the end...
+    """
+    name = re.sub("%(?=2f|5c)", "%25", name, flags=re.I)
+    name = quote(name, safe="/-._~%:@!$&'()*+,;= ")
+    name = re.sub(r"\.(?=/|$)", "%2E", name)
+    return "/" + "/".join(part for part in name.split("/") if part)
+
+
+class PackageFiles(DictSupplementaryFileContainer):
+    """Embedded files under names that can be written into an AASX.
+
+    Part names are case-insensitive there: a file whose name differs only in case
+    gets a new name, else one of both would be lost on saving.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._parts: dict[str, str] = {}  # normalized part name -> name
+
+    def nameOfPart(self, name: str) -> Optional[str]:
+        """The stored name of an AASX part, however its name is written."""
+        stored = self._parts.get(normalize_part_name(name))
+        return stored if stored in self else None
+
+    def _assign_unique_name(self, name: str, sha: bytes, content_type: str) -> str:
+        name = newName = validPartName(name)
+        number = 1
+        while (taken := self.nameOfPart(newName)) is not None:
+            if self._name_map[taken] == (sha, content_type):
+                return taken
+            newName = self._append_counter(name, number)
+            number += 1
+        self._parts[normalize_part_name(newName)] = newName
+        return super()._assign_unique_name(newName, sha, content_type)
+
+
 class Package:
     def __init__(self, file: Union[str, Path] = "", failsafe=False):
         """:raise TypeError if file has wrong file type"""
         self.objStore = SetIdentifiableStore()
-        self.fileStore = DictSupplementaryFileContainer()
+        self.fileStore = PackageFiles()
         self.file = file
         # What tolerant reading skipped: missing here, lost when saving over the file
         self.dropped: List[DroppedObject] = []
@@ -446,7 +487,7 @@ class StoredFile:
 
     @name.setter
     def name(self, new_name: str):
-        if not isinstance(new_name, str) or new_name.strip() == "":
+        if not isinstance(new_name, str) or new_name.strip("/ ") == "":
             raise TypeError("new name must be a non-empty string")
 
         if not self.savedInStore():  # never rename the user's own file on disk
