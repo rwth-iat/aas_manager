@@ -10,6 +10,7 @@
 import ast
 import datetime
 import decimal
+import html
 from abc import abstractmethod
 from collections import namedtuple
 from enum import Enum
@@ -39,8 +40,6 @@ def intValidator() -> QRegularExpressionValidator:
 
 
 class LineEdit(QLineEdit):
-    clicked = pyqtSignal()
-
     def __init__(self, parent=None, **kwargs):
         super(LineEdit, self).__init__(parent, **kwargs)
         self.setMaxLength(2**31 - 1)  # by default Qt cuts text at 32767
@@ -48,13 +47,9 @@ class LineEdit(QLineEdit):
         self.textChanged.connect(self.onTextChanged)
 
     def onTextChanged(self, text):
-        self.setToolTip(text)
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit()
-        else:
-            super(LineEdit, self).mouseReleaseEvent(event)
+        # Text of a file must not become HTML: Qt would load its images
+        self.setToolTip(f"<qt>{html.escape(text)}</qt>"
+                        if Qt.mightBeRichText(text) else text)
 
 
 class ComboBox(QComboBox):

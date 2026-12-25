@@ -272,3 +272,27 @@ def test_datetime_in_the_hour_local_time_skips(berlin, widgets) -> None:
 def test_long_text_is_not_cut(widgets) -> None:
     text = "x" * 40_000  # QLineEdit's own limit is 32767
     assert widgets.StandardInputWidget(str, objVal=text).getObj2add() == text
+
+
+HOSTILE = '<img src="file://host/share/a.png">'  # Qt would load it
+
+
+def test_text_of_a_file_is_no_html_in_tooltip_or_error_box(widgets) -> None:
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QTextDocument
+
+    from aas_editor.widgets.messsageBoxes import ErrorMessageBox
+
+    edit = widgets.LineEdit()
+    edit.setText(HOSTILE)
+    shown = QTextDocument()
+    shown.setHtml(edit.toolTip())
+    assert shown.toPlainText() == HOSTILE
+    edit.setText("a & b")
+    assert edit.toolTip() == "a & b"
+    for box in (
+        ErrorMessageBox(None),
+        ErrorMessageBox.withTraceback(None, HOSTILE),
+        ErrorMessageBox.withDetailedText(None, HOSTILE),
+    ):
+        assert box.textFormat() == Qt.TextFormat.PlainText
