@@ -61,7 +61,7 @@ class PathBar(QWidget):
                 index = index.parent()  # group like "submodels": skip, unless open
                 continue
             name = index.data(Qt.ItemDataRole.DisplayRole)
-            button = QToolButton(self, text=name, toolTip=name, autoRaise=True,
+            button = QToolButton(self, toolTip=name, autoRaise=True,
                                  icon=index.data(Qt.ItemDataRole.DecorationRole) or QIcon())
             item = QPersistentModelIndex(index)
             button.clicked.connect(lambda _, item=item: self.itemClicked.emit(QModelIndex(item)))
@@ -80,7 +80,7 @@ class PathBar(QWidget):
     def _fit(self) -> None:
         """Show names; if too narrow, show leading segments as icons only"""
         for button in self.segments:
-            button.setText(button.toolTip())
+            button.setText(_label(button.toolTip()))
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for button in self.segments[:-1]:
             if self.layout().sizeHint().width() <= self.width():
@@ -93,10 +93,15 @@ class PathBar(QWidget):
         if self.segments and overflow > 0:
             last = self.segments[-1]
             metrics = last.fontMetrics()
-            last.setText(metrics.elidedText(last.text(), Qt.TextElideMode.ElideRight,
-                                            metrics.horizontalAdvance(last.text()) - overflow))
+            name = last.toolTip()
+            last.setText(_label(metrics.elidedText(
+                name, Qt.TextElideMode.ElideRight,
+                metrics.horizontalAdvance(name) - overflow)))
 
 
+def _label(name: str) -> str:
+    """Button text showing the name: a single & would underline the next letter."""
+    return name.replace("&", "&&")
 
 
 class ItemPane(QWidget):
