@@ -40,6 +40,7 @@ class JSONEditor(QsciScintilla):
         # We tell it to display numbers in the first margin
         self.setMarginType(0, QsciScintilla.MarginType.NumberMargin)
         self.setMarginWidth(0, "0000") # Initial width for 4 digits
+        self.linesChanged.connect(self._fitLineNumbers)
         self.setMarginsForegroundColor(QColor("#888888"))
 
         # 3. Indentation & Tabs
@@ -59,6 +60,8 @@ class JSONEditor(QsciScintilla):
 
         self.apply_dark_theme()
 
+    def _fitLineNumbers(self) -> None:
+        self.setMarginWidth(0, "0" * max(4, len(str(self.lines()))))
 
     def apply_dark_theme(self):
         # 1. Set Main Editor Colors

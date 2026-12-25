@@ -442,3 +442,16 @@ def test_broken_rels_cannot_be_repaired(repair, tmp_path) -> None:
         package.writestr("_rels/.rels", "<not xml")
     with pytest.raises(ValueError, match="No AAS part"):
         repair.openFile(file)  # a message for the user, not a crash
+
+
+def test_line_numbers_of_long_files_are_not_cut(qapp) -> None:
+    from PyQt6.Qsci import QsciScintilla
+
+    from aas_editor.widgets.jsonEditor import JSONEditor
+
+    editor = JSONEditor()
+    editor.setText("\n" * 123_456)
+    needed = editor.SendScintilla(
+        QsciScintilla.SCI_TEXTWIDTH, QsciScintilla.STYLE_LINENUMBER, b"123456"
+    )
+    assert editor.marginWidth(0) >= needed
