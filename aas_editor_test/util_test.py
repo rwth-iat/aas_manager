@@ -45,6 +45,8 @@ class TestUtilFuncs(TestCase):
 
         self.assertTrue(issubtype(int, (int, str)))
         self.assertTrue(issubtype(list, (set, List[int])))
+        # The value of a Property: None or one of many types
+        self.assertFalse(issubtype(Optional[Union[int, float, str]], typing.Iterable))
         self.assertTrue(issubtype(list, Optional[List[int]]))
         self.assertTrue(issubtype(str, typing.Type[typing.Union[
             dateutil.relativedelta.relativedelta, datetime.datetime, aas.model.datatypes.Date,
@@ -83,6 +85,16 @@ class TestUtilFuncs(TestCase):
         self.assertFalse(isoftype({1,2}, Union[int, float, str]))
         self.assertFalse(isoftype("xsdgvfdv", Type[str]))
         self.assertFalse(isoftype(45.3, Type[Union[int, float, str]]))
+
+    def test_model_reference_fits_only_references(self):
+        key = aas.model.Key(aas.model.KeyTypes.SUBMODEL, "urn:x")
+        ref = ModelReference((key,), Submodel)
+        for hint in (Reference, ModelReference, ModelReference[Submodel],
+                     Optional[Reference]):
+            self.assertTrue(checkType(ref, hint), hint)
+        for hint in (str, Optional[str], aas.model.MultiLanguageTextType,
+                     typing.Tuple[Submodel], ModelReference[aas.model.Property]):
+            self.assertFalse(checkType(ref, hint), hint)
 
     def test_checkType(self):
         Nonetype = type(None)

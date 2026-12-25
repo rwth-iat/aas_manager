@@ -8,6 +8,7 @@
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 
+import copy
 import functools
 import hashlib
 import mimetypes
@@ -30,7 +31,7 @@ from PyQt6.QtCore import (
     QUrl,
 )
 from PyQt6.QtWidgets import QApplication
-from basyx.aas.model import NamespaceSet, Namespace, Reference, LangStringSet
+from basyx.aas.model import ConstrainedList, NamespaceSet, Namespace, Reference, LangStringSet
 
 if typing.TYPE_CHECKING:  # QtWebEngine loads slowly: only for type checkers
     from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -118,7 +119,9 @@ def removeHiddenAttrs(attrs: List[str], cls) -> List[str]:
     return attrs
 
 
-def simplifyInfo(obj, attrName: str = "") -> str:
+def simplifyInfo(obj) -> str:
+    if isinstance(obj, bytes):  # a big blob: its text would be built at every paint
+        obj = obj[:settings.MAX_SIGNS_TO_SHOW + 1]
     res = str(obj)
     try:
         if isinstance(obj, settings.ATTR_INFOS_TO_SIMPLIFY):
@@ -133,8 +136,6 @@ def simplifyInfo(obj, attrName: str = "") -> str:
             res = util_type.getTypeName(obj)
         elif isinstance(obj, Enum):
             res = obj.name
-        elif isinstance(obj, dict) and attrName == "description":
-            res = getDescription(obj)
         elif res.startswith("<") and res.endswith(">"):  # if no repr for obj
             return ""
     except Exception:
@@ -149,14 +150,6 @@ def getLimitStr(obj, max_sgns=settings.MAX_SIGNS_TO_SHOW) -> str:
     except Exception as e:
         logging.exception(e)
     return str(obj)
-
-
-def getDescription(descriptions: dict) -> str:
-    if descriptions:
-        for lang in settings.PREFERRED_LANGS_ORDER:
-            if lang in descriptions:
-                return descriptions.get(lang)
-        return tuple(descriptions.values())[0]
 
 
 def getDefaultVal(objType: Type, param: str, default=settings.NOT_GIVEN):
@@ -291,8 +284,16 @@ def _actualizeParents(aasObj, parent=None):
             for element in namespaceset:
                 _actualizeParents(element, aasObj)
 
-def actualizeAASParents(aasObj):  # TODO change if aas changes
+def copyWithoutParent(aasObj: Any) -> Any:
+    """Copy an object with what is in it; its parent would bring the whole file.
+
+    basyx's containers work only in their parent: a copy is a list of the items."""
+    if isinstance(aasObj, (NamespaceSet, ConstrainedList)):
+        return [copyWithoutParent(item) for item in aasObj]
+    parent = getattr(aasObj, "parent", None)
+    aasObj = copy.deepcopy(aasObj, {} if parent is None else {id(parent): None})
     _actualizeParents(aasObj)
+    return aasObj
 
 def delAASParent(aasObj):  # TODO change if aas changes
     if hasattr(aasObj, "parent"):

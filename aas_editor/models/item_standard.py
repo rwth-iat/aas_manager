@@ -57,7 +57,7 @@ class StandardItem(QObject):
 
     @property
     def displayValue(self):
-        return simplifyInfo(self.obj, self.objectName)
+        return simplifyInfo(self.obj)
 
     @property
     def obj(self):
@@ -121,11 +121,10 @@ class StandardItem(QObject):
 
     def updateIcon(self):
         if isinstance(self.obj, StoredFile):
-            self.obj: StoredFile
-            mimeType: str = self.obj.mime_type
-            icons = settings.MIME_TYPE_ICON_DICT  # "image" stands for "image/..."
-            self.icon = QIcon(icons.get(mimeType) or icons.get(
-                mimeType.split("/")[0], settings.FILE_ICON))
+            mimeType = self.obj.mime_type
+            icons = settings.MIME_TYPE_ICON_DICT
+            self.icon = QIcon(icons.get(
+                mimeType, icons.get(mimeType.partition("/")[0], settings.FILE_ICON)))
         else:
             try:
                 self.icon = settings.getCharsIcon(settings.TYPE_SHORTS_DICT[type(self.obj)])
@@ -296,14 +295,14 @@ class StandardItem(QObject):
 
     def getTypeHint(self):
         attrTypehint = None
-        attrName = self.data(settings.NAME_ROLE)
 
-        try:
-            attrTypehint = getAttrTypeHint(type(self.parentObj), attrName, delOptional=False)
-            return attrTypehint
-        except KeyError as e:
-            # Expected for items in iterables; resolved by the fallback below
-            logging.debug(e)
+        if self.objName:  # not an element: its idShort may equal an attribute's name
+            try:
+                return getAttrTypeHint(type(self.parentObj), self.objName,
+                                       delOptional=False)
+            except KeyError as e:
+                # Expected for items in iterables; resolved by the fallback below
+                logging.debug(e)
 
         if isIterable(self.parentObj):
             attrTypehint = ClassesInfo.addType(type(self.parentObj))

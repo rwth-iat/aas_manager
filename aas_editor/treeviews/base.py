@@ -7,6 +7,7 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import copy
 import logging
 from pathlib import Path
 from typing import Optional, List, Any
@@ -93,7 +94,7 @@ from aas_editor.settings import (
 )
 from aas_editor.utils.util import getDefaultVal, getReqParams4init, getIterItemTypeHint, isSimpleIterable
 from aas_editor.utils.util_classes import ClassesInfo
-from aas_editor.utils.util_type import isIterable, checkType, isoftype
+from aas_editor.utils.util_type import isIterable, checkType, fitsType, isoftype
 
 EMPTY_VIEW_MSG = "There are no elements in this view"
 BASYX_RULE_ERRORS = ("KeyError", "ValueError")  # duplicate ids, bad values...
@@ -103,8 +104,11 @@ def isUserError(message: str) -> bool:
     """The traceback message is of a broken AAS rule, not of a bug to report."""
     lines = message.strip().splitlines()
     error = lines[-1].split(":")[0] if lines else ""
-    if error.endswith("AASConstraintViolation"):
+    if error.endswith(("AASConstraintViolation", "RefusedEdit")):
         return True
+    if error == "AttributeError" and (
+            lines[-1].endswith("is immutable") or "has no setter" in lines[-1]):
+        return True  # basyx allows it only when the object is created
     # KeyError and ValueError only where basyx checks its rules, not from a bug here
     raisedIn = next((line for line in reversed(lines)
                      if line.lstrip().startswith("File ")), "")
@@ -185,13 +189,6 @@ class HeaderView(QHeaderView):
         """Hide all section except first"""
         for i in range(1, self.count()):
             self.hideSection(i)
-
-    def hideSectionWithName(self, name: str):
-        for i in range(1, self.count()):
-            if self.text(i) == name:
-                self.hideSection(i)
-                return True
-        return False
 
     def showSectionWithNames(self, names: typing.List[str], only=False):
         if only:
@@ -303,6 +300,7 @@ class BasicTreeView(QTreeView):
 
     def collapseRecursively(self, index: QModelIndex) -> None:
         """Collapse the item and all items below it, so expanding shows one level."""
+        index = index.siblingAtColumn(0)
         model = self.model()
         for row in range(model.rowCount(index) if self.isExpanded(index) else 0):
             self.collapseRecursively(model.index(row, 0, index))
@@ -327,6 +325,9 @@ class BasicTreeView(QTreeView):
     def expand(self, index: QtCore.QModelIndex) -> None:
         newIndex = index.siblingAtColumn(0)
         super(BasicTreeView, self).expand(newIndex)
+
+    def expandRecursively(self, index: QModelIndex, depth: int = -1) -> None:
+        super().expandRecursively(index.siblingAtColumn(0), depth)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.MiddleButton:
@@ -370,15 +371,13 @@ class BasicTreeView(QTreeView):
         else:
             window.setWindowModified(a0)
 
-    def markPackChanged(self, index: QModelIndex = None) -> None:
-        """Mark the package behind the given index as modified.
+    def markPackChanged(self) -> None:
+        """Mark the package of the current item as modified.
 
         The window modified flag is shared by all packages and gets reset on any save/close,
         so crash recovery relies on this per-package flag instead.
         """
-        if index is None or not index.isValid():
-            index = self.currentIndex()
-        pack = index.data(PACKAGE_ROLE)
+        pack = self.currentIndex().data(PACKAGE_ROLE)
         if pack is not None:
             pack.changed = True
 
@@ -760,9 +759,10 @@ class TreeView(BasicTreeView):
 
     def onMultipleDelClear(self, indexes: List[QModelIndex]):
         with history.group():
-            # reverse to avoid shifting rows
-            for index in sorted(indexes, key=lambda x: x.row(), reverse=True):
-                self.onOneItemDelClear(index)
+            # reverse to avoid shifting rows; persistent: a sorted view moves them
+            for index in [QPersistentModelIndex(i) for i in
+                          sorted(indexes, key=lambda x: x.row(), reverse=True)]:
+                self.onOneItemDelClear(QModelIndex(index))
 
     def onCopy(self):
         indexes = self.oneIndexPerRow(self.selectedIndexes())
@@ -775,7 +775,8 @@ class TreeView(BasicTreeView):
         data2copy = index.data(COPY_ROLE)
         text2copy = index.data(Qt.ItemDataRole.DisplayRole)
         self.treeClipboard.clear()
-        self.treeClipboard.append(data2copy, objRepr=text2copy)
+        if data2copy != []:  # a list is several objects: none, only the text
+            self.treeClipboard.append(data2copy, objRepr=text2copy)
         clipboard = QApplication.clipboard()
         clipboard.setText(text2copy, QClipboard.Mode.Clipboard)
         self.pasteAct.setEnabled(self.isPasteOk(index))
@@ -783,7 +784,8 @@ class TreeView(BasicTreeView):
     def onMultipleItemsCopy(self, indexes: List[QModelIndex]):
         # Get top level indexes
         top_same_level_indexes = self.getTopLevelSameLevelIndexes(indexes)
-        data2copy = [i.data(COPY_ROLE) for i in top_same_level_indexes if i.data(COPY_ROLE) is not None]
+        copies = [i.data(COPY_ROLE) for i in top_same_level_indexes]
+        data2copy = [obj for obj in copies if obj is not None]
         text2copy = "\n".join([i.data(Qt.ItemDataRole.DisplayRole) for i in indexes if i.isValid()])
         self.treeClipboard.clear()
         if data2copy:  # rows without a value: only their text is copied
@@ -825,17 +827,22 @@ class TreeView(BasicTreeView):
 
         targetTypeHint = index.data(TYPE_HINT_ROLE)
         try:
-            if checkType(self.treeClipboard.objForPasteCheck, targetTypeHint):
+            if fitsType(self.treeClipboard.objForPasteCheck, targetTypeHint):
                 return True
             targetObj = index.data(OBJECT_ROLE)
             if isIterable(targetObj):
                 if checkType(self.treeClipboard.objForPasteCheck, getIterItemTypeHint(targetTypeHint)):
                     return True
-            if checkType(self.treeClipboard.objStrForPasteCheck, targetTypeHint):
+            if self._textFits(targetTypeHint):
                 return True
         except (AttributeError, TypeError) as e:
             logging.exception(e)
         return False
+
+    def _textFits(self, typeHint: Any) -> bool:
+        """The text of a copied object may go where the object may not."""
+        return (self.treeClipboard.objForPasteCheck is not None  # not "None"
+                and checkType(self.treeClipboard.objStrForPasteCheck, typeHint))
 
     def updateTreeClipboard(self):
         txtInSystemClipboard = QApplication.clipboard().text()
@@ -874,10 +881,11 @@ class TreeView(BasicTreeView):
             try:
                 iterItemTypehint = getIterItemTypeHint(targetTypeHint)
             except TypeError:
-                iterItemTypehint = getIterItemTypeHint(type(targetObj))
+                iterItemTypehint = ClassesInfo.addType(type(targetObj))
             paste_was_done = False
             for obj2paste in objs2paste:
-                if checkType(obj2paste, iterItemTypehint):
+                # None: takes no children itself (a shell, an operation)
+                if iterItemTypehint and checkType(obj2paste, iterItemTypehint):
                     self._onPasteAdd(index, obj2paste, withDialog=pasteWithDialog)
                     paste_was_done = True
             if paste_was_done:
@@ -885,10 +893,14 @@ class TreeView(BasicTreeView):
         if isIterable(targetParentObj):
             for obj2paste in objs2paste:
                 self._onPasteAdd(index.parent(), obj2paste, withDialog=pasteWithDialog)
-        else:
+        elif fitsType(objs2paste[0], targetTypeHint):
             self._onPasteReplace(index, objs2paste[0], withDialog=pasteWithDialog)
+        elif self._textFits(targetTypeHint):
+            self._onPasteReplace(index, self.treeClipboard.objStrForPasteCheck,
+                                 withDialog=False)
 
     def _onPasteAdd(self, index, obj2paste, withDialog, **kwargs):
+        obj2paste = copy.deepcopy(obj2paste)  # pasted again, it is another object
         if withDialog:
             self.addItemWithDialog(parent=index, objTypeHint=type(obj2paste), objVal=obj2paste,
                                    title=f"Paste element", **kwargs)
@@ -896,6 +908,7 @@ class TreeView(BasicTreeView):
             self._setItemData(index, obj2paste, ADD_ITEM_ROLE)
 
     def _onPasteReplace(self, index, obj2paste, withDialog, **kwargs):
+        obj2paste = copy.deepcopy(obj2paste)
         if withDialog:
             self.replItemWithDialog(index=index, objTypeHint=type(obj2paste), objVal=obj2paste,
                                     title=f"Paste element", **kwargs)
@@ -941,6 +954,7 @@ class TreeView(BasicTreeView):
         kwargs["objTypeHint"] = objTypeHint
         kwargs["objVal"] = objVal
         kwargs["rmDefParams"] = rmDefParams
+        row = QPersistentModelIndex(index)  # the new value may move it when sorted
         try:
             dialog = editDialogType(**kwargs)
         except Exception as e:
@@ -958,18 +972,21 @@ class TreeView(BasicTreeView):
             logging.debug("Item editing cancelled")
         dialog.deleteLater()
         self.setFocus()
-        self.setCurrentIndex(index)
+        self.setCurrentIndex(QModelIndex(row))
         return result
 
     def _getObjFromDialog(self, dialog):
         return dialog.getObj2add()
 
     def _setItemData(self, index: QModelIndex, value: Any, role: int = ...) -> bool:
+        # Asked before the change: a deleted row belongs to no package
+        pack = (index if index.isValid() else self.currentIndex()).data(PACKAGE_ROLE)
         with history.group():  # several items or a follow-up change: one step
             result = self._setModelData(index, value, role)
         if result:  # a failed or cancelled change leaves the file as it was
             self.setWindowModified(True)
-            self.markPackChanged(index)
+            if pack is not None:
+                pack.changed = True
         return result
 
     def _setModelData(self, index: QModelIndex, value: Any, role: int) -> bool:
@@ -981,8 +998,8 @@ class TreeView(BasicTreeView):
                 result = any([self.model().setData(index, DictItem(k, v), ADD_ITEM_ROLE)
                               for k, v in value.items()])
             elif isSimpleIterable(value):
-                for i in value:
-                    result = self.model().setData(index, i, ADD_ITEM_ROLE)
+                result = any([self.model().setData(index, i, ADD_ITEM_ROLE)
+                              for i in value])
             else:
                 result = self.model().setData(index, value, ADD_ITEM_ROLE)
         elif role == CLEAR_ROW_ROLE:

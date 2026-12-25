@@ -388,3 +388,427 @@ class TestCommitData:
         commit("renamed")
         assert submodel.id_short == "renamed"
         assert detail.package.changed
+
+
+def test_dialog_edit_replaces_rows_in_view(packModel, submodel) -> None:
+    """Edits come from the value column: rows hang below column 0 only."""
+    from PyQt6.QtCore import QPersistentModelIndex
+
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.search_proxy_model import SearchProxyModel
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+
+    submodel.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    proxy = SearchProxyModel(detail)
+    description = proxy.mapFromSource(attr(detail, "description"))
+    assert proxy.rowCount(description) == 2
+    oldRow = QPersistentModelIndex(detail.index(0, 0, attr(detail, "description")))
+    assert proxy.setData(
+        description.siblingAtColumn(VALUE_COLUMN),
+        model.MultiLanguageTextType({"en": "C"}), Qt.ItemDataRole.EditRole
+    )
+    assert proxy.rowCount(description) == 1
+    assert not oldRow.isValid()  # its item is deleted: used again, it may crash
+
+
+def test_edit_of_row_never_shown_adds_no_empty_rows(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.search_proxy_model import SearchProxyModel
+
+    submodel.description = model.MultiLanguageTextType({"en": "A"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    proxy = SearchProxyModel(detail)
+    proxy.rowCount()  # the proxy knows the top rows, not those of description
+    index = attr(detail, "description")
+    value = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    assert detail.setData(index, value, Qt.ItemDataRole.EditRole)
+    assert proxy.rowCount(proxy.mapFromSource(index)) == 2
+
+
+@pytest.fixture
+def languages(packModel, submodel):
+    """(model, index of the description) of a submodel with two languages."""
+    from aas_editor.models import DetailedInfoTable
+
+    submodel.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    detail = DetailedInfoTable(find(packModel, submodel))
+    return detail, attr(detail, "description")
+
+
+def test_undo_delete_of_first_of_two_languages(languages, submodel) -> None:
+    """The set must never be empty, not even while the row is put back."""
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+
+    detail, description = languages
+    assert detail.setData(detail.index(0, 0, description), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert dict(submodel.description) == {"de": "B"}
+    assert history.undo()
+    assert list(submodel.description.items()) == [("en", "A"), ("de", "B")]
+
+
+def test_renamed_language_keeps_its_place(languages, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+
+    detail, description = languages
+    row = detail.index(0, 0, description)
+    assert detail.setData(row, DictItem("fr", "A"), Qt.ItemDataRole.EditRole)
+    assert list(submodel.description.items()) == [("fr", "A"), ("de", "B")]
+
+
+def test_only_language_can_be_renamed(languages, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+
+    detail, description = languages
+    del submodel.description["de"]
+    row = detail.index(0, 0, description)
+    assert detail.setData(row, DictItem("fr", "A"), Qt.ItemDataRole.EditRole), (
+        detail.lastErrorMsg)
+    assert dict(submodel.description) == {"fr": "A"}
+
+
+def test_refused_language_keeps_the_old_text(languages, submodel) -> None:
+    from aas_editor.additional.classes import DictItem
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    detail, description = languages
+    row = detail.index(0, 0, description)
+    for refused in (DictItem("not a tag", "A"), DictItem("en", "")):
+        assert not detail.setData(row, refused, Qt.ItemDataRole.EditRole)
+        assert dict(submodel.description) == {"en": "A", "de": "B"}
+        assert row.data(OBJECT_ROLE) == ("en", "A")
+
+
+def values(refs) -> list:
+    return [r.key[0].value for r in refs]
+
+
+@pytest.mark.parametrize("column", ["file tree", "item pane"])
+def test_undo_of_cleared_supplemental_semantic_ids(packModel, submodel,
+                                                   column: str) -> None:
+    """basyx keeps the list object and changes its content."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+
+    submodel.semantic_id = ref("urn:sem")
+    submodel.supplemental_semantic_id.extend([ref("urn:a"), ref("urn:b")])
+    if column == "file tree":
+        m = packModel
+        index = find(m, submodel).siblingAtColumn(
+            m._columns.index("supplemental_semantic_id"))
+    else:
+        m = DetailedInfoTable(find(packModel, submodel))
+        index = attr(m, "supplemental_semantic_id")
+    assert m.setData(index, (), Qt.ItemDataRole.EditRole), m.lastErrorMsg
+    assert values(submodel.supplemental_semantic_id) == []
+    assert history.undo()
+    assert values(submodel.supplemental_semantic_id) == ["urn:a", "urn:b"]
+    assert history.redo()
+    assert values(submodel.supplemental_semantic_id) == []
+
+
+def test_cleared_containers_can_be_filled_again(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, CLEAR_ROW_ROLE
+
+    def qualifier(type_: str) -> model.Qualifier:
+        return model.Qualifier(type_, model.datatypes.String, "x")
+
+    old = [qualifier("a"), qualifier("b")]
+    for q in old:
+        submodel.qualifier.add(q)
+    eds = model.EmbeddedDataSpecification(
+        ref("urn:ds"),
+        model.DataSpecificationIEC61360(model.PreferredNameTypeIEC61360({"en": "x"})),
+    )
+    submodel.embedded_data_specifications.append(eds)
+    detail = DetailedInfoTable(find(packModel, submodel))
+    for name, new in (("qualifier", qualifier("a")),
+                      ("embedded_data_specifications", eds)):
+        assert detail.setData(attr(detail, name), (), CLEAR_ROW_ROLE)
+        assert len(getattr(submodel, name)) == 0
+        assert detail.setData(attr(detail, name), new, ADD_ITEM_ROLE), (
+            detail.lastErrorMsg)
+        assert list(getattr(submodel, name)) == [new]
+    assert submodel.qualifier in submodel.namespace_element_sets
+    while history.undo():
+        pass
+    assert list(submodel.qualifier) == old
+    assert submodel.embedded_data_specifications == [eds]
+
+
+def test_refused_set_content_keeps_the_old(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+
+    old = model.Qualifier("a", model.datatypes.String, "x")
+    submodel.qualifier.add(old)
+    detail = DetailedInfoTable(find(packModel, submodel))
+    twice = [model.Qualifier("b", model.datatypes.String, v) for v in "xy"]
+    assert not detail.setData(
+        attr(detail, "qualifier"), twice, Qt.ItemDataRole.EditRole)
+    assert list(submodel.qualifier) == [old]
+
+
+@pytest.fixture
+def elementList(packModel, submodel) -> model.SubmodelElementList:
+    sml = model.SubmodelElementList(
+        "list", model.Property, value_type_list_element=model.datatypes.String,
+        value=[model.Property(None, model.datatypes.String, v,
+                              semantic_id=ref("urn:sem")) for v in "abc"])
+    submodel.submodel_element.add(sml)
+    return sml
+
+
+@pytest.mark.parametrize("semanticId", [None, "urn:other"])
+def test_semantic_id_edit_keeps_list_order(packModel, elementList,
+                                           semanticId: str) -> None:
+    """basyx takes the element out and adds it at the end, or, if a rule refuses
+    the new semantic id (all in a list have the same), not at all."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+
+    first = elementList.value[0]
+    detail = DetailedInfoTable(find(packModel, first))
+    done = detail.setData(attr(detail, "semantic_id"),
+                          semanticId and ref(semanticId), Qt.ItemDataRole.EditRole)
+    assert done == (semanticId is None)
+    assert [e.value for e in elementList.value] == ["a", "b", "c"]
+    assert first.parent is elementList
+    if done:
+        assert history.undo()
+        assert [e.value for e in elementList.value] == ["a", "b", "c"]
+    assert first.semantic_id == ref("urn:sem")
+
+
+@pytest.mark.parametrize("view", ["file tree", "item pane"])
+def test_renamed_element_keeps_its_place(packModel, submodel, view: str) -> None:
+    from aas_editor.models import DetailedInfoTable
+
+    p0 = submodel.get_referable("p0")
+    if view == "file tree":
+        m = packModel
+        index = find(m, p0).siblingAtColumn(m._columns.index("id_short"))
+    else:
+        m = DetailedInfoTable(find(packModel, p0))
+        index = attr(m, "id_short")
+    assert m.setData(index, "renamed", Qt.ItemDataRole.EditRole), m.lastErrorMsg
+    assert [e.id_short for e in submodel.submodel_element] == [
+        "renamed", "p1", "p2", "p3"]
+
+
+def test_value_of_other_type_changes_its_own_value_type(packModel, submodel) -> None:
+    """Not that of the element which has the qualifier."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import NAME_ROLE
+
+    p0 = model.Property("num", model.datatypes.Int, 5, qualifier=[
+        model.Qualifier("q", model.datatypes.Int, 1)])
+    submodel.submodel_element.add(p0)
+    detail = DetailedInfoTable(find(packModel, p0))
+    qualifier = detail.index(0, 0, attr(detail, "qualifier"))
+    [value] = [detail.index(r, 0, qualifier) for r in range(detail.rowCount(qualifier))
+               if detail.index(r, 0, qualifier).data(NAME_ROLE) == "value"]
+    assert detail.setData(value, "text", Qt.ItemDataRole.EditRole), detail.lastErrorMsg
+    [q] = p0.qualifier
+    assert (q.value, q.value_type) == ("text", str)
+    assert (p0.value, p0.value_type) == (5, model.datatypes.Int)
+
+
+def test_equal_entry_of_a_set_is_refused(packModel) -> None:
+    """The set would not change, but undo would take out the only entry."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, OBJECT_ROLE
+    from aas_editor.treeviews.base import isUserError
+
+    cd = model.ConceptDescription("urn:cd", {ref("urn:a"), ref("urn:b")})
+    packModel.addItem(cd, groupOf(packModel, "concept_descriptions"))
+    detail = DetailedInfoTable(find(packModel, cd))
+    cases = attr(detail, "is_case_of")
+    assert not detail.setData(cases, ref("urn:a"), ADD_ITEM_ROLE)
+    assert isUserError(detail.lastErrorMsg)
+    first = detail.index(0, 0, cases)
+    second = detail.index(1, 0, cases)
+    same = ref(second.data(OBJECT_ROLE).key[0].value)
+    assert not detail.setData(first, same, Qt.ItemDataRole.EditRole)
+    assert detail.rowCount(cases) == 2
+    assert cd.is_case_of == {ref("urn:a"), ref("urn:b")}
+
+
+def groupOf(packModel, name: str) -> QModelIndex:
+    from aas_editor.settings.app_settings import NAME_ROLE
+
+    pack = packModel.index(0, 0)
+    return next(packModel.index(row, 0, pack) for row in range(packModel.rowCount(pack))
+                if packModel.index(row, 0, pack).data(NAME_ROLE) == name)
+
+
+def test_delete_of_required_attribute_is_no_bug_report(detail, submodel) -> None:
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+    from aas_editor.treeviews.base import isUserError
+
+    assert not detail.setData(attr(detail, "id"), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert submodel.id == "urn:sm1"
+    assert "id is required" in detail.lastErrorMsg
+    assert isUserError(detail.lastErrorMsg)
+
+
+def test_edit_of_immutable_object_is_no_bug_report(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+    from aas_editor.treeviews.base import isUserError
+
+    submodel.semantic_id = ref("urn:sem")
+    detail = DetailedInfoTable(find(packModel, submodel))
+    keys = detail.index(0, 0, attr(detail, "semantic_id"))
+    value = detail.index(1, 0, detail.index(0, 0, keys))
+    assert not detail.setData(value, "urn:x", Qt.ItemDataRole.EditRole)
+    assert isUserError(detail.lastErrorMsg), detail.lastErrorMsg
+    key = model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:y")
+    assert not detail.setData(keys, key, ADD_ITEM_ROLE)
+    assert isUserError(detail.lastErrorMsg), detail.lastErrorMsg
+
+
+def test_reload_of_a_group_lists_only_its_type(packModel, submodel) -> None:
+    from aas_editor.settings.app_settings import NOT_GIVEN, OBJECT_ROLE, UPDATE_ROLE
+
+    packModel.addItem(model.ConceptDescription("urn:cd"),
+                      groupOf(packModel, "concept_descriptions"))
+    group = groupOf(packModel, "submodels")
+    packModel.setData(group, NOT_GIVEN, UPDATE_ROLE)
+    assert [packModel.index(row, 0, group).data(OBJECT_ROLE)
+            for row in range(packModel.rowCount(group))] == [submodel]
+
+
+def test_undo_after_reload_changes_the_same_submodel(packModel) -> None:
+    """A set may list its objects in another order than they were added."""
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import NOT_GIVEN, UPDATE_ROLE
+
+    added = [model.Submodel(f"urn:n{i}", id_short=f"N{i}") for i in range(8)]
+    for sm in added:
+        packModel.addItem(sm, groupOf(packModel, "submodels"))
+    column = packModel._columns.index("id_short")
+    for sm in added:
+        assert packModel.setData(
+            find(packModel, sm).siblingAtColumn(column), f"{sm.id_short}x",
+            Qt.ItemDataRole.EditRole)
+    packModel.setData(packModel.index(0, 0), NOT_GIVEN, UPDATE_ROLE)
+    for sm in added:
+        assert history.undo()
+    assert [sm.id_short for sm in added] == [f"N{i}" for i in range(8)]
+
+
+class TestCellEditor:
+    """Opening a cell's editor and leaving it changes nothing."""
+
+    @pytest.fixture
+    def cell(self, packModel, submodel):
+        from PyQt6.QtWidgets import QStyleOptionViewItem
+
+        from aas_editor.settings.app_settings import VALUE_COLUMN
+        from aas_editor.treeviews import AttrsTreeView
+
+        self.view = AttrsTreeView()
+        self.packModel = packModel
+        self.submodel = submodel
+
+        def cell(element, *names: str):
+            if element.parent is None:
+                submodel.submodel_element.add(element)
+            self.view.newPackItem(find(packModel, element))
+            m = self.view.model()
+            index = QModelIndex()
+            for name in names:
+                index = next(m.index(row, 0, index) for row in range(m.rowCount(index))
+                             if m.index(row, 0, index).data() == name)
+            index = index.siblingAtColumn(VALUE_COLUMN)
+            delegate = self.view.itemDelegate()
+            editor = delegate.createEditor(
+                self.view.viewport(), QStyleOptionViewItem(), index)
+            delegate.setEditorData(editor, index)
+            return editor, lambda: delegate.setModelData(editor, m, index)
+        return cell
+
+    @pytest.fixture
+    def content(self):
+        types = model.DataTypeIEC61360
+        content = model.DataSpecificationIEC61360(
+            model.PreferredNameTypeIEC61360({"en": "x"}), data_type=types.STRING)
+        return content, model.Property(
+            "typed", model.datatypes.String, embedded_data_specifications=[
+                model.EmbeddedDataSpecification(ref("urn:ds"), content)])
+
+    PATH = ("embedded_data_specifications", "EmbeddedDataSpecification 0",
+            "data_specification_content", "data_type")
+
+    def test_enum_with_many_members(self, cell, content) -> None:
+        from aas_editor.models.table_standard import history
+
+        content, element = content
+        editor, commit = cell(element, *self.PATH)
+        commit()
+        assert content.data_type is model.DataTypeIEC61360.STRING
+        assert not history.undoSteps
+        editor.setEditText("no such type")
+        commit()
+        assert content.data_type is model.DataTypeIEC61360.STRING
+        editor.setEditText("boolean")
+        commit()
+        assert content.data_type is model.DataTypeIEC61360.BOOLEAN
+
+    @pytest.mark.parametrize("type_, value", [
+        (model.datatypes.Byte, 5), (model.datatypes.Int, 5),
+        (model.datatypes.AnyURI, "urn:x")])
+    def test_value_of_a_datatype_class(self, cell, type_: type, value) -> None:
+        from aas_editor.models.table_standard import history
+
+        _, commit = cell(model.Property("typed", type_, type_(value)), "value")
+        commit()
+        assert not history.undoSteps
+
+
+def test_set_stays_a_set(packModel, submodel) -> None:
+    """The dialog hands over a list for an Iterable attribute."""
+    from aas_editor.models import DetailedInfoTable
+
+    target = model.ModelReference(
+        (model.Key(model.KeyTypes.SUBMODEL, "urn:x"),), model.Submodel)
+    extension = model.Extension("e")
+    submodel.extension.add(extension)
+    detail = DetailedInfoTable(find(packModel, submodel))
+    row = detail.index(0, 0, attr(detail, "extension"))
+    [refersTo] = [detail.index(r, 0, row) for r in range(detail.rowCount(row))
+                  if detail.index(r, 0, row).data() == "refers_to"]
+    extension.refers_to = set()
+    assert detail.setData(refersTo, [target, target], Qt.ItemDataRole.EditRole)
+    assert extension.refers_to == {target}
+    assert detail.rowCount(refersTo) == 1
+
+
+def test_unchanged_name_is_accepted(packModel, submodel) -> None:
+    """OK in the dialog without a change is no name conflict with itself."""
+    from aas_editor.models import DetailedInfoTable
+
+    submodel.qualifier.add(model.Qualifier(
+        "q", model.datatypes.Int, 1, semantic_id=ref("urn:q")))
+    detail = DetailedInfoTable(find(packModel, submodel))
+    row = detail.index(0, 0, attr(detail, "qualifier"))
+    for r in range(detail.rowCount(row)):
+        index = detail.index(r, 0, row)
+        same = {"type": "q", "semantic_id": ref("urn:q")}.get(index.data())
+        if same is not None:
+            assert detail.setData(index, same, Qt.ItemDataRole.EditRole), (
+                detail.lastErrorMsg)
+
+
+def test_element_named_like_an_attribute_has_an_element_type(
+        packModel, submodel) -> None:
+    from aas_editor.settings.app_settings import TYPE_CHECK_ROLE, TYPE_HINT_ROLE
+
+    element = model.Property("description", model.datatypes.String)
+    submodel.submodel_element.add(element)
+    index = find(packModel, element)
+    assert index.data(TYPE_HINT_ROLE) is model.SubmodelElement
+    assert index.data(TYPE_CHECK_ROLE)

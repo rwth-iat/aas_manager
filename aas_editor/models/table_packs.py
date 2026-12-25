@@ -14,7 +14,7 @@ from PyQt6.QtCore import QModelIndex, Qt
 from PyQt6.QtGui import QFont
 
 from aas_editor.models import StandardTable, PackTreeViewItem
-from aas_editor.models.table_standard import insertAt
+from aas_editor.models.table_standard import insertAt, replaceAttr
 from aas_editor.package import Package
 from aas_editor.settings.app_settings import (
     PACKAGE_ROLE,
@@ -108,9 +108,7 @@ class PacksTable(StandardTable):
         if index.data(COLUMN_NAME_ROLE) not in DEFAULT_COLUMNS_IN_PACKS_TABLE:
             parentObj = index.data(OBJECT_ROLE)
             objName = index.data(COLUMN_NAME_ROLE)
-            oldValue = getattr(parentObj, objName)
-            setattr(parentObj, objName, value)
-            return value, oldValue
+            return value, replaceAttr(parentObj, objName, value)
         else:
             return super().editItem(index, value)
 

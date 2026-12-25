@@ -2,6 +2,8 @@
 from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import gc
 
+import pytest
+
 from PyQt6.QtCore import QModelIndex, Qt
 
 from aas_editor_test.test_deep_search import objectsOf, pack  # noqa: F401  fixture
@@ -253,3 +255,254 @@ def test_selected_row_takes_its_selected_grandchild(qapp, pack) -> None:  # noqa
     contact = tree.indexOfObjects((pack, o["submodel"]))
     phone = tree.indexOfObjects((pack, o["submodel"], o["info"], o["phone"]))
     assert tree.getTopLevelSameLevelIndexes([phone, contact]) == [contact]
+
+
+def test_delete_of_last_row_marks_file_changed(pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    phone = objectsOf(pack)["phone"]
+    phone.description = model.MultiLanguageTextType({"en": "A", "de": "B"})
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    description = rowOf(view, "description")
+    view.onOneItemDelClear(view.model().index(1, 0, description))
+    assert dict(phone.description) == {"en": "A"}
+    assert pack.changed  # was asked of the row that is gone
+
+
+def rowOf(view, name: str) -> QModelIndex:
+    from aas_editor.settings.app_settings import NAME_ROLE
+
+    rows = (view.model().index(row, 0) for row in range(view.model().rowCount()))
+    return next(index for index in rows if index.data(NAME_ROLE) == name)
+
+
+def test_clear_that_changes_nothing(pane, pack, monkeypatch) -> None:  # noqa: F811
+    """Refused, or already empty: no step, no save question."""
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models.table_standard import history
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    phone = objectsOf(pack)["phone"]
+    ref = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),))
+    phone.semantic_id = ref
+    phone.supplemental_semantic_id.append(ref)
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    for name in ("semantic_id", "category", "qualifier"):
+        view.onOneItemDelClear(rowOf(view, name))
+        assert not pack.changed, name
+        assert not history.undoSteps, name
+    assert phone.semantic_id is ref
+
+
+def test_multiple_clear_in_sorted_view(pane, pack) -> None:  # noqa: F811
+    """Each cleared value sorts the rows anew: the next index was another row."""
+    from basyx.aas import model
+
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+
+    phone = objectsOf(pack)["phone"]
+    phone.category = "CONSTANT"
+    phone.display_name = model.MultiLanguageNameType({"en": "n"})
+    phone.description = model.MultiLanguageTextType({"en": "e"})
+    phone.qualifier.add(model.Qualifier("q", model.datatypes.Int, 1))
+    phone.extension.add(model.Extension("x"))
+    names = ("category", "display_name", "description")
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    for order in Qt.SortOrder:
+        view.sortByColumn(VALUE_COLUMN, order)
+        view.onMultipleDelClear([rowOf(view, name) for name in names])
+        assert [getattr(phone, name) for name in names] == [None] * 3
+        assert phone.value == PHONE and phone.qualifier and phone.extension
+        view.undoAct.trigger()
+        assert None not in [getattr(phone, name) for name in names]
+
+
+def test_copy_of_an_empty_list(pane, pack) -> None:  # noqa: F811
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    view.onOneItemCopy(rowOf(view, "embedded_data_specifications"))  # IndexError
+    view.isPasteOk(rowOf(view, "category"))
+    assert [] not in view.treeClipboard.objects
+
+
+def test_each_paste_is_an_own_object(pane, pack) -> None:  # noqa: F811
+    """Editing one of them must not change the other."""
+    from basyx.aas import model
+
+    o = objectsOf(pack)
+    eds = model.EmbeddedDataSpecification(
+        model.ExternalReference(
+            (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:ds"),)),
+        model.DataSpecificationIEC61360(model.PreferredNameTypeIEC61360({"en": "x"})),
+    )
+    o["phone"].embedded_data_specifications.append(eds)
+    view = pane.attrsTreeView
+    pane.openItem(phoneIndex(pane, pack))
+    specs = "embedded_data_specifications"
+    view.onOneItemCopy(rowOf(view, specs))
+    for _ in range(2):
+        view.setCurrentIndex(rowOf(view, specs))
+        view.onPaste()
+    assert len({id(e) for e in o["phone"].embedded_data_specifications}) == 3
+    assert len({id(e.data_specification_content)
+                for e in o["phone"].embedded_data_specifications}) == 3
+
+
+def test_fold_recursively_from_the_value_column(pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    phone = objectsOf(pack)["phone"]
+    phone.semantic_id = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),))
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    row = rowOf(view, "semantic_id")
+    view.setCurrentIndex(row)  # current is always its value cell
+    child = view.model().index(0, 0, row)
+    view.expandRecAct.trigger()
+    assert view.isExpanded(row) and view.isExpanded(child)
+    view.collapseRecAct.trigger()
+    view.expand(row)
+    assert not view.isExpanded(child)
+
+
+def test_paste_on_an_element_that_takes_no_children(
+        pane, pack, monkeypatch) -> None:  # noqa: F811
+    """An operation holds variables only: a copy of it goes beside it."""
+    from basyx.aas import model
+
+    submodel = objectsOf(pack)["submodel"]
+    operation = model.Operation("Op")
+    submodel.submodel_element.add(operation)
+    tree = pane.keep
+    added = []
+    monkeypatch.setattr(tree, "addItemWithDialog",
+                        lambda parent, objVal, **kwargs: added.append((parent, objVal)))
+    index = indexOf(pane, (pack, submodel, operation))
+    tree.onOneItemCopy(index)
+    tree.setCurrentIndex(index)
+    tree.onPaste()  # raised TypeError
+    [(parent, copied)] = added
+    assert parent == index.parent() and copied.id_short == "Op"
+
+
+def test_link_to_an_item_the_filter_hides(
+        pane, pack, monkeypatch) -> None:  # noqa: F811
+    """The item pane went blank."""
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.settings.app_settings import VALUE_COLUMN
+
+    told = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: told.append(args))
+    o = objectsOf(pack)
+    link = model.ReferenceElement("Link", model.ModelReference.from_referable(o["email"]))
+    o["submodel"].submodel_element.add(link)
+    pane.openItem(indexOf(pane, (pack, o["submodel"], link)))
+    pane.keep.model().search("Link", [0], filter=True)
+    pane.attrsTreeView.openRef(
+        rowOf(pane.attrsTreeView, "value").siblingAtColumn(VALUE_COLUMN))
+    assert pane.packItemObj is link
+    assert len(told) == 1
+    pane.keep.model().search("", [0])
+    pane.attrsTreeView.openRef(
+        rowOf(pane.attrsTreeView, "value").siblingAtColumn(VALUE_COLUMN))
+    assert pane.packItemObj is o["email"]
+
+
+@pytest.fixture
+def paste(pane, pack, monkeypatch):  # noqa: F811
+    """Copy an attribute of the phone and paste it on another one of the email."""
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.widgets import messsageBoxes
+
+    errors = []  # an error box is modal: it would block
+    for box in (QMessageBox, messsageBoxes.ErrorMessageBox):
+        monkeypatch.setattr(box, "exec", lambda self: errors.append(self.text()))
+    ref = model.ExternalReference(
+        (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x"),))
+    phone, email = objectsOf(pack)["phone"], objectsOf(pack)["email"]
+    phone.semantic_id = email.semantic_id = ref
+    phone.supplemental_semantic_id.append(ref)
+    phone.qualifier.add(model.Qualifier("q", model.datatypes.Int, 1))
+    phone.description = model.MultiLanguageTextType({"en": "Text"})
+
+    def paste(copied: str, target: str):
+        view = pane.attrsTreeView
+        pane.openItem(phoneIndex(pane, pack))
+        view.onOneItemCopy(rowOf(view, copied))
+        pane.openItem(emailIndex(pane, pack))
+        view.setCurrentIndex(rowOf(view, target))
+        view.onPaste()
+        assert not errors
+        return email
+    return paste
+
+
+def test_paste_of_qualifiers_and_semantic_ids(paste, pack) -> None:  # noqa: F811
+    email = paste("qualifier", "qualifier")
+    [qualifier] = email.qualifier
+    assert qualifier.type == "q" and qualifier.parent is email
+    assert qualifier not in objectsOf(pack)["phone"].qualifier
+    assert len(paste("supplemental_semantic_id",
+                     "supplemental_semantic_id").supplemental_semantic_id) == 1
+
+
+def test_paste_puts_no_object_where_text_goes(paste) -> None:
+    """A reference as value of a property could not be saved."""
+    email = paste("semantic_id", "value")
+    assert (email.value, email.value_type) == ("semantic_id", str)  # the copied text
+
+
+def test_paste_checks_the_items(paste, pane) -> None:  # noqa: F811
+    email = paste("description", "embedded_data_specifications")
+    assert email.embedded_data_specifications == []  # had the language codes
+    view = pane.attrsTreeView
+    view.onOneItemCopy(rowOf(view, "category"))
+    assert not view._textFits(str)  # an empty attribute is not the text "None"
+
+
+def test_adding_no_items_changes_nothing(pane, pack) -> None:  # noqa: F811
+    """The dialog of an iterable attribute can be accepted while empty."""
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE
+
+    pane.openItem(phoneIndex(pane, pack))
+    view = pane.attrsTreeView
+    assert not view._setItemData(rowOf(view, "qualifier"), [], ADD_ITEM_ROLE)
+    assert not pack.changed
+
+
+def test_paste_of_qualifiers_in_a_file_tree_column(qapp, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    from aas_editor.models import PacksTable, PackTreeViewItem
+    from aas_editor.settings.app_settings import DEFAULT_COLUMNS_IN_PACKS_TABLE
+    from aas_editor.treeviews.treeview_pack import PackTreeView
+
+    columns = [*DEFAULT_COLUMNS_IN_PACKS_TABLE, "qualifier", "description"]
+    tree = PackTreeView()
+    tree.setModelWithProxy(PacksTable(columns, PackTreeViewItem(None, None)))
+    tree.add_pack_to_tree(pack)
+    o = objectsOf(pack)
+    o["submodel"].qualifier.add(model.Qualifier("q", model.datatypes.Int, 1))
+    source = tree.indexOfObjects((pack, o["submodel"]))
+    target = tree.indexOfObjects((pack, o["submodel"], o["info"]))
+    tree.onOneItemCopy(source.siblingAtColumn(columns.index("qualifier")))
+    tree.setCurrentIndex(target.siblingAtColumn(columns.index("description")))
+    assert not tree.isPasteOk(tree.currentIndex())
+    tree.setCurrentIndex(target.siblingAtColumn(columns.index("qualifier")))
+    assert tree.isPasteOk(tree.currentIndex())
+    tree.onPaste()
+    [qualifier] = o["info"].qualifier
+    assert qualifier.type == "q" and qualifier.parent is o["info"]
+    tree.onUndo()
+    assert not o["info"].qualifier

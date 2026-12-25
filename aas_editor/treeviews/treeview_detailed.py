@@ -10,7 +10,7 @@
 
 from PyQt6 import QtCore
 from PyQt6.QtCore import Qt, QModelIndex
-from PyQt6.QtWidgets import QAbstractScrollArea
+from PyQt6.QtWidgets import QAbstractScrollArea, QMessageBox
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.messsageBoxes
@@ -92,13 +92,13 @@ class AttrsTreeView(TreeView):
         if not index.isValid():
             index = self.currentIndex()
         if index.isValid():
-            objVal = objVal if objVal else index.siblingAtColumn(VALUE_COLUMN).data(Qt.ItemDataRole.EditRole)
+            objVal = objVal if objVal is not None else index.siblingAtColumn(VALUE_COLUMN).data(Qt.ItemDataRole.EditRole)
             attribute = index.data(NAME_ROLE)
             parentObj = index.data(PARENT_OBJ_ROLE)
             try:
                 attrTypeHint = getAttrTypeHint(type(parentObj), attribute)
             except KeyError as e:
-                if objVal:
+                if objVal is not None:  # e.g. 0 hours of a duration
                     attrTypeHint = type(objVal)
                 else:
                     raise KeyError("No typehint found for the given item", attribute)
@@ -116,7 +116,12 @@ class AttrsTreeView(TreeView):
         """Open referenced item if clicked on Reference and item is saved locally"""
         if detailInfoItem.column() == VALUE_COLUMN and detailInfoItem.data(IS_LINK_ROLE):
             linkedPackItem = detailInfoItem.data(LINKED_ITEM_ROLE)
-            if newWindow:
+            if not linkedPackItem.isValid():
+                QMessageBox.information(
+                    self, "Link not opened",
+                    "The search filter hides the linked element in the file tree. "
+                    "Clear the filter to open it.")
+            elif newWindow:
                 self.openInNewWindowClicked.emit(linkedPackItem)
             else:
                 self.openInCurrTabClicked.emit(linkedPackItem)

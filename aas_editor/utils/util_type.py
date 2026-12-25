@@ -120,28 +120,36 @@ def checkType(obj, typeHint):
     return isinstance(obj, origin)
 
 
+def fitsType(obj: typing.Any, typeHint: typing.Any) -> bool:
+    """checkType() takes any iterable for Iterable[X]: check its items too."""
+    if not checkType(obj, typeHint):
+        return False
+    itemTypes = getArgs(removeOptional(typeHint))
+    if isUnion(removeOptional(typeHint)) or not itemTypes or not isIterable(obj):
+        return True
+    return all(checkType(item, itemTypes[0]) for item in obj)
+
+
 def checkTypeModelRef(aasref, typehint):
-    """Check if"""
+    """Check if a model reference fits, also the type it refers to."""
     if not isinstance(aasref, ModelReference):
         raise TypeError("arg 1 must be of type ModelReference")
 
     origin = getOrigin(typehint)
     args = getArgs(typehint)
 
-    if origin is ModelReference or type(aasref) is ModelReference:
-        if args:
-            if isinstance(args[0], typing.ForwardRef):
-                arg = args[0].__forward_arg__
-                return getTypeName(aasref.type) == arg
-            try:
-                return issubclass(aasref.type, args)
-            except TypeError as e:
-                logging.exception(f"Error occurred while checking: {aasref.type} and {args}", e)
-                return False
-        else:
-            return True
-    else:
-        return False
+    if origin is not ModelReference:
+        return isinstance(aasref, origin)
+    if args:
+        if isinstance(args[0], typing.ForwardRef):
+            arg = args[0].__forward_arg__
+            return getTypeName(aasref.type) == arg
+        try:
+            return issubclass(aasref.type, args)
+        except TypeError as e:
+            logging.exception(f"Error occurred while checking: {aasref.type} and {args}: {e}")
+            return False
+    return True
 
 
 def getTypeName(objType) -> str:
@@ -223,9 +231,7 @@ def issubtype(typ, types: Union[type, Tuple[Union[type, tuple], ...]]) -> bool:
 
 
 def _issubtype(typ1, typ2: type) -> bool:
-    if isOptional(typ1):
-        typA, typB = typ1.__args__
-        typ1 = typA if typB is type(None) else typB
+    typ1 = removeOptional(typ1)
 
     if isUnion(typ1):
         if isUnion(typ2):

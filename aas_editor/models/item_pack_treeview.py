@@ -10,6 +10,7 @@
 from types import GeneratorType
 
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
+from basyx.aas.model import AbstractObjectStore
 
 from aas_editor.models import StandardItem
 from aas_editor.settings.app_settings import PACKAGE_ROLE, ATTRIBUTE_COLUMN
@@ -62,6 +63,9 @@ class PackTreeViewItem(StandardItem):
         elif isIterable(self.obj):
             if isinstance(self.obj, DictSupplementaryFileContainer):
                 self._populateFileContainer(self.obj, **kwargs)
+            elif isinstance(self.obj, AbstractObjectStore):
+                # The store holds all types: only those of this group
+                self._populateIterable(getattr(self.parentObj, self.objName), **kwargs)
             else:
                 self._populateIterable(self.obj, **kwargs)
 
