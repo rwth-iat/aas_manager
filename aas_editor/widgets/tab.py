@@ -121,8 +121,8 @@ class ItemPane(QWidget):
         globalSettings = QWebEngineProfile.defaultProfile().settings()
         globalSettings.setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, True)
         self.mediaWidget = QWebEngineView()
-        self.saveMediaAsBtn = QPushButton(f"Save media as..", self,
-                                          toolTip="Save media file as..",
+        self.saveMediaAsBtn = QPushButton(f"Save media as...", self,
+                                          toolTip="Save media file as...",
                                           clicked=lambda: self.saveMediaAsWithDialog(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)))
         self.saveMediaBtn = QPushButton(f"Save media on desktop", self,
                                         toolTip="Save media file on desktop",
@@ -521,7 +521,7 @@ class ItemPane(QWidget):
         saved = False
         while not saved:
             try:
-                file, _ = QFileDialog.getSaveFileName(self, 'Save media File',
+                file, _ = QFileDialog.getSaveFileName(self, "Save media file",
                                                    directory+"/"+file.strip("/"))
             except AttributeError as e:
                 QMessageBox.critical(self, "Error", f"{e}")
