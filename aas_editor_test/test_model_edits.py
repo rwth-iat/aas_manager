@@ -871,3 +871,69 @@ def test_edit_that_hides_its_row_marks_the_file_changed(packModel, submodel) -> 
     assert submodel.id_short == "other"
     assert view.currentIndex().data(NAME_ROLE) != "other"
     assert pack.changed
+
+
+class TestUnreadableEdits:
+    """basyx accepts these edits, but cannot open the saved file again."""
+
+    @staticmethod
+    def refused(m, obj, name: str, value: object) -> bool:
+        from aas_editor.models import DetailedInfoTable
+        from aas_editor.treeviews.base import isUserError
+
+        inTree = m.setData(find(m, obj).siblingAtColumn(m._columns.index(name)),
+                           value, Qt.ItemDataRole.EditRole)
+        detail = DetailedInfoTable(find(m, obj))
+        inPane = detail.setData(attr(detail, name), value, Qt.ItemDataRole.EditRole)
+        assert inTree == inPane
+        assert inTree or isUserError(m.lastErrorMsg) and isUserError(detail.lastErrorMsg)
+        return not inTree
+
+    def test_id_of_another_object(self, packModel, submodel) -> None:
+        from aas_editor.settings.app_settings import PACKAGE_ROLE
+
+        packModel.index(0, 0).data(PACKAGE_ROLE).add(model.ConceptDescription("urn:cd"))
+        assert self.refused(packModel, submodel, "id", "urn:cd")
+        assert submodel.id == "urn:sm1"
+        assert not self.refused(packModel, submodel, "id", "urn:new")
+
+    def test_supplemental_semantic_id_alone(self, packModel, submodel) -> None:
+        assert self.refused(
+            packModel, submodel, "supplemental_semantic_id", [ref("urn:a")])
+        submodel.semantic_id = ref("urn:s")
+        assert not self.refused(
+            packModel, submodel, "supplemental_semantic_id", [ref("urn:a")])
+
+    def test_value_type_the_value_does_not_fit(self, packModel, submodel) -> None:
+        prop = submodel.get_referable("p0")
+        assert self.refused(packModel, prop, "value_type", model.datatypes.Date)
+        assert prop.value_type is model.datatypes.String
+        prop.value = "5"
+        assert not self.refused(packModel, prop, "value_type", model.datatypes.Int)
+
+    def test_value_of_other_type_beside_the_other_limit(self, packModel, submodel
+                                                        ) -> None:
+        from aas_editor.models import DetailedInfoTable
+
+        limits = model.Range("r", model.datatypes.Int, 1, 2)
+        submodel.submodel_element.add(limits)
+        detail = DetailedInfoTable(find(packModel, limits))
+        assert not detail.setData(attr(detail, "min"), model.datatypes.Date(2026, 1, 1),
+                                  Qt.ItemDataRole.EditRole)
+        assert (limits.min, limits.value_type) == (1, model.datatypes.Int)
+
+
+def test_value_of_other_type_is_undone_and_redone(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+
+    prop = submodel.get_referable("p0")
+    detail = DetailedInfoTable(find(packModel, prop))
+    date = model.datatypes.Date(2026, 1, 1)
+    with history.group():
+        assert detail.setData(attr(detail, "value"), date, Qt.ItemDataRole.EditRole)
+    for _ in range(2):
+        assert (prop.value, prop.value_type) == (date, model.datatypes.Date)
+        assert history.undo()
+        assert (prop.value, prop.value_type) == ("v0", model.datatypes.String)
+        assert history.redo()
