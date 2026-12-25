@@ -427,6 +427,7 @@ class TypeOptionObjGroupBox(GroupBox):
         if isinstance(self.widget, (ObjGroupBox, IterableGroupBox)) and not self.widget.inputWidgets:
             self.widget.hide()
         self.adjustSize()
+        updateOkButton(self)
 
     def getPreObj(self):
         return self.widget.getPreObj()

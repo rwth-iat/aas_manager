@@ -58,3 +58,24 @@ class TestJsonDialog:
         with pytest.raises(ValueError) as error:
             self.accepted(text)
         assert len(str(error.value)) < 200
+
+
+def test_ok_button_after_type_change(qapp) -> None:
+    from basyx.aas import model
+    from PyQt6.QtWidgets import QPushButton
+
+    from aas_editor.dialogs import EditObjDialog
+
+    dialog = EditObjDialog(model.SubmodelElement, None, rmDefParams=False)
+    dialog.show()
+    box = dialog.inputWidget
+    create = box.widget.findChildren(QPushButton)[0]
+    assert create.paramName == "id_short"
+    create.click()
+    qapp.processEvents()  # shows the new field
+    box.widget.paramWidgets["id_short"].widget.setText("1 wrong")
+    assert not dialog.buttonOk.isEnabled()
+    types = box.typeComboBox
+    types.setCurrentIndex(types.findData(model.Capability))
+    assert dialog.buttonOk.isEnabled()  # the wrong field is gone
+    dialog.reject()
