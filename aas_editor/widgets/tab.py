@@ -9,7 +9,7 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from PyQt6.QtWebEngineCore import QWebEngineSettings, QWebEngineProfile
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -173,7 +173,8 @@ class ItemPane(QWidget):
         self._preferredPage: Optional[QWidget] = None  # user's last chosen tab
         self._switchingTab = False
         self._watchedModels = set()
-        # Model and rows of the shown item while the rows of an ancestor are rebuilt
+        # Model and rows of the shown item, and the places of the history's items,
+        # while the rows of an ancestor are rebuilt
         self._rebuilt: Optional[tuple] = None
         history.replayed.connect(self._onReplayed)
 
@@ -292,18 +293,23 @@ class ItemPane(QWidget):
         self.backAct.setEnabled(bool(self.prevItems))
 
     def _onRowsAboutToBeRemoved(self) -> None:
-        """Rows of an edited object are rebuilt: remember where the shown one is."""
+        """Rows of an edited object are rebuilt: remember where the shown one and
+        those of the history are."""
         model = self.packItem.model()
         if model is not None and self._rebuilt is None and _refreshing(model):
-            self._rebuilt = (model, treePath(QModelIndex(self.packItem)))
+            places = [[(item, treePath(QModelIndex(item)), item.data(NAME_ROLE))
+                       for item in items]
+                      for items in (self.prevItems, self.nextItems)]
+            self._rebuilt = (model, treePath(QModelIndex(self.packItem)), places)
 
     def _onRowsRemoved(self) -> None:
         """A removed object leaves no stale view or history entry behind."""
+        if self._rebuilt is not None:
+            return  # found again in _onDataChanged
         self.prevItems = self._remaining(self.prevItems)
         self.nextItems = self._remaining(self.nextItems)
         self._updateNavActs()
-        if not self.packItem.isValid() and self.pathBar.segments \
-                and self._rebuilt is None:  # rebuilt: found again in _onDataChanged
+        if not self.packItem.isValid() and self.pathBar.segments:
             self.openEmptyItem()
 
     def _remaining(
@@ -320,12 +326,14 @@ class ItemPane(QWidget):
 
     def _openRebuilt(self) -> None:
         """The rows are rebuilt (their last signal): show the object's new row."""
-        (model, rows), self._rebuilt = self._rebuilt, None
+        (model, rows, places), self._rebuilt = self._rebuilt, None
+        self.prevItems, self.nextItems = (
+            self._remaining([_foundAgain(model, *place) for place in items])
+            for items in places)
         if self.packItem.isValid():
+            self._updateNavActs()
             return  # not below the rebuilt rows
-        index = QModelIndex()
-        for row in rows:
-            index = model.index(row, 0, index)
+        index = _indexAt(model, rows)
         if index.isValid() and index.data(OBJECT_ROLE) is self.packItemObj:
             self.packItem = QPersistentModelIndex(index)  # unapplied JSON applies here
             self._openItem(index)
@@ -661,6 +669,25 @@ class ItemPane(QWidget):
         paneLayout = QVBoxLayout(self)
         paneLayout.setContentsMargins(0, 0, 0, 0)
         paneLayout.addWidget(self.paneStack)
+
+
+def _indexAt(model: QAbstractItemModel, rows: Tuple[int, ...]) -> QModelIndex:
+    index = QModelIndex()
+    for row in rows:
+        index = model.index(row, 0, index)
+        if not index.isValid():
+            break  # else the next row would count from the top
+    return index
+
+
+def _foundAgain(model: QAbstractItemModel, item: QPersistentModelIndex,
+                rows: Tuple[int, ...], name: str) -> QPersistentModelIndex:
+    """The item in its rebuilt row; invalid if another object is there now."""
+    if item.isValid():
+        return item  # not below the rebuilt rows
+    index = _indexAt(model, rows)
+    return QPersistentModelIndex(
+        index if index.data(NAME_ROLE) == name else QModelIndex())
 
 
 def _beingRemoved(index: QModelIndex) -> bool:

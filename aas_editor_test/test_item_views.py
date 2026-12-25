@@ -359,6 +359,25 @@ def test_rebuilt_row_stays_shown(pane, pack) -> None:  # noqa: F811
     assert pane.pathBar.segments
 
 
+def test_history_keeps_items_whose_rows_are_rebuilt(pane, pack) -> None:  # noqa: F811
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+
+    o = objectsOf(pack)
+    pane.openItem(phoneIndex(pane, pack))
+    pane.openItem(emailIndex(pane, pack))
+    info = indexOf(pane, (pack, o["submodel"], o["info"]))
+    pane.keep.sourceModel().update(pane.keep.model().mapToSource(info))
+    assert pane.backAct.isEnabled()
+    pane.backAct.trigger()
+    assert pane.packItem.data(OBJECT_ROLE) is o["phone"]
+    # Below the rows rebuilt, as the shown object
+    pane.keep.sourceModel().update(pane.keep.model().mapToSource(
+        indexOf(pane, (pack, o["submodel"]))))
+    assert pane.packItem.data(OBJECT_ROLE) is o["phone"]
+    pane.forwardAct.trigger()
+    assert pane.packItem.data(OBJECT_ROLE) is o["email"]
+
+
 @pytest.mark.parametrize("value, url", [
     ("www.example.com/a.pdf", "http://www.example.com/a.pdf"),
     ("https://example.com/a.pdf", "https://example.com/a.pdf"),
