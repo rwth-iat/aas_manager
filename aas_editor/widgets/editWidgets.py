@@ -24,7 +24,7 @@ from PyQt6.QtCore import QRegularExpression
 from PyQt6.QtGui import QMouseEvent, QRegularExpressionValidator
 from PyQt6.QtWidgets import QLineEdit, QComboBox, QWidget, QCompleter, QHBoxLayout, QPlainTextEdit, QPushButton, \
     QFileDialog, QVBoxLayout, QDateEdit, QDateTimeEdit, QCheckBox
-from basyx.aas.model.datatypes import Date
+from basyx.aas.model.datatypes import Date, from_xsd
 
 from aas_editor.additional.classes import DictItem
 from aas_editor.utils.util import inheritors
@@ -490,7 +490,11 @@ class StandardInputWidget(QWidget):
     def getPreObj(self):
         if issubtype(self.objType, bool):
             return PreObject(self.objType, (self.widget.isChecked(),), {})
-        elif issubtype(self.objType, (str, int, float, decimal.Decimal)):
+        elif issubtype(self.objType, decimal.Decimal):
+            # Decimal's own error does not name the text
+            return PreObject.useExistingObject(
+                from_xsd(self.widget.text(), decimal.Decimal))
+        elif issubtype(self.objType, (str, int, float)):
             return PreObject(self.objType, (self.widget.text(),), {})
         elif issubtype(self.objType, Enum):
             return PreObject(self.objType, (self.widget.currentData(),), {})

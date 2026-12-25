@@ -322,3 +322,10 @@ def test_big_bytes_are_kept_but_not_shown(widgets, monkeypatch, tmp_path) -> Non
         edit.widget.chooseFile()
         assert edit.getObj2add() == chosen
         assert edit.widget.plainTextEdit.isReadOnly() is (len(chosen) > 100)
+
+
+def test_wrong_decimal_is_named(widgets) -> None:
+    edit = widgets.StandardInputWidget(dt.Decimal)
+    edit.widget.setText("1,5")
+    with pytest.raises(ValueError, match="1,5"):
+        edit.getObj2add()
