@@ -382,10 +382,16 @@ class TestSchemaCheck:
         assert waitUntil(qapp, lambda: view.problemList.count() == 1, timeout=3)
 
     def test_large_object_is_checked_on_request(self, view, monkeypatch) -> None:
+        from aas_editor.utils.json_check import locate
         from aas_editor.widgets import json_view
 
         monkeypatch.setattr(json_view, "LIVE_CHECK_LIMIT", 10)
+        view._located = locate('{"old": 1}')
+        view.breadcrumb.setText("old")
         self.setText(view, dict(self.PROPERTY, idShort="1bad"))
+        assert view.breadcrumb.text() == ""
+        view.editor.SendScintilla(view.editor.SCI_GOTOPOS, 4)
+        assert view.breadcrumb.text() == ""  # not the path in the old text
         [offer] = [view.problemList.item(i) for i in range(view.problemList.count())]
         assert "click" in offer.text().lower()
         assert view.editor.markersAtLine(1) == 0

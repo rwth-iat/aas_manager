@@ -156,6 +156,8 @@ class JsonView(QWidget):
 
     def _showCheckOffer(self) -> None:
         self._problems = []
+        self._located = None  # of another text: wrong for this one
+        self._updateBreadcrumb()
         self._clearMarks()
         self.problemList.addItem("Large object: not checked while typing. "
                                  "Click here to check it (takes a few seconds)")
