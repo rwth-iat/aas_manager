@@ -214,6 +214,8 @@ def replaceAttr(obj: Any, name: str, value: Any) -> Any:
     if isinstance(oldValue, (list, set)) and value is not None:
         # Not basyx's default (), to which nothing can be added, nor a dialog's list
         value = type(oldValue)(value)
+    elif value is None and name in ("submodel", "is_case_of"):
+        value = set()  # as basyx's constructors do: None takes no additions
     elif isinstance(value, (str, Reference)) and value == oldValue:
         return oldValue  # basyx would find its name taken, by the object itself
 
