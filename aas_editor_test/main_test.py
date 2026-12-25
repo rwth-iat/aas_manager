@@ -53,7 +53,7 @@ class TestUi(TestCase):
         self.timer = QTimer()
         self.timer.setInterval(0)
         # Dialogs block in exec(); close any that opens (also error boxes)
-        self.modalCloser = QTimer(interval=50, timeout=self._closeModal)
+        self.modalCloser = QTimer(interval=5, timeout=self._closeModal)
         self.errors = []
 
     def tearDown(self) -> None:
