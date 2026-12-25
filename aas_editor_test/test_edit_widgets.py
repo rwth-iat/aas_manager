@@ -200,6 +200,19 @@ def test_dialog_keeps_zero_and_empty_values(qapp, valueType, value) -> None:
     assert type(out) is type(prop.value) and out == value
 
 
+@pytest.mark.parametrize("valueType", [dt.Base64Binary, dt.HexBinary])
+@pytest.mark.parametrize("data", [b"ab\x00\xff'\"", b""])
+def test_dialog_keeps_binary_values(qapp, valueType, data) -> None:
+    from basyx.aas import model
+
+    from aas_editor.utils.util import getAttrTypeHint
+
+    prop = model.Property("p", valueType, valueType(data))
+    assert acceptedDialog(model.Property, prop).value == data
+    out = acceptedDialog(getAttrTypeHint(model.Property, "value"), prop.value)
+    assert type(out) is valueType and out == data
+
+
 UTC = datetime.timezone.utc
 PLUS_2 = datetime.timezone(datetime.timedelta(hours=2))
 

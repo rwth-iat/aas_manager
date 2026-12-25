@@ -562,7 +562,7 @@ class SpecialInputWidget(StandardInputWidget):
         elif issubtype(self.objType, (dateutil.relativedelta.relativedelta, bytes, bytearray)):
             obj = self.widget.getObj2add()
             if obj is not None and issubtype(self.objType, bytearray):
-                obj = bytearray(obj)
+                obj = self.objType(obj)  # Base64Binary or HexBinary
         else:
             raise TypeError(f"Unsupported type: {self.objType}")
         return obj
@@ -588,6 +588,6 @@ class SpecialInputWidget(StandardInputWidget):
             elif issubtype(self.objType, dateutil.relativedelta.relativedelta) \
                     and isoftype(val, dateutil.relativedelta.relativedelta):
                 self.widget.setDuration(val)
-            elif issubtype(self.objType, bytes) and isoftype(val, bytes):
-                # text = val.decode("utf-8")
-                self.widget.setPlainText(str(val))
+            elif issubtype(self.objType, (bytes, bytearray)) \
+                    and isoftype(val, (bytes, bytearray)):
+                self.widget.setPlainText(str(bytes(val)))
