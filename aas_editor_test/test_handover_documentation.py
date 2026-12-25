@@ -364,6 +364,22 @@ class TestProcessingErrors:
         assert "No JSON found in response" in errors[0]
 
 
+def test_cancelled_answer_ends_the_spinner(handover_dialog, monkeypatch) -> None:
+    from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+    pages = []
+    monkeypatch.setattr(handover_dialog.html_renderer, "setHtml", pages.append)
+    monkeypatch.setattr(tool.PdfProcessingThread, "start", lambda self: None)
+    monkeypatch.setattr(tool.AnswerDialog, "exec", lambda self: 0)
+    handover_dialog.openPdfCheckbox.setChecked(False)
+    handover_dialog.processPdf("a.pdf")
+    assert "Processing PDF" in pages[-1]
+
+    handover_dialog.show_answer_dialog("{}")
+
+    assert "Drop another PDF file here" in pages[-1]
+
+
 class TestCloseWhileProcessing:
     """The LLM call cannot be stopped: closing must not wait for it, and its
     late answer must not open a dialog."""

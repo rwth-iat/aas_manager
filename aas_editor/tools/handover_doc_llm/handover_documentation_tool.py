@@ -443,13 +443,7 @@ class HandoverDocumentationToolDialog(QDialog):
                 self.adjustSize()
                 self.resize(max(self.width(), 600), max(self.height(), 650))
 
-                self.html_renderer.setHtml("""
-                    <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;">
-                        <div style="width:50px;height:50px;margin-bottom:20px;"><svg xmlns="http://www.w3.org/2000/svg" id="mdi-open-in-app" viewBox="0 0 24 24"><path d="M12,10L8,14H11V20H13V14H16M19,4H5C3.89,4 3,4.9 3,6V18A2,2 0 0,0 5,20H9V18H5V8H19V18H15V20H19A2,2 0 0,0 21,18V6A2,2 0 0,0 19,4Z" /></svg></div>
-                        <div style="text-align:center;">Drop another PDF file here</div>
-                        <div style="text-align:center;">Drop a PDF file to extract Handover Documentation (VDI 2770).</div>
-                    </div>
-                    """)
+                self._showDropHint()
 
                 QMessageBox.information(self, "Extraction Successful", "Document extracted successfully!")
                 return
@@ -457,6 +451,16 @@ class HandoverDocumentationToolDialog(QDialog):
                 messsageBoxes.ErrorMessageBox.withTraceback(self, str(e)).exec()
                 continue
         dialog.deleteLater()
+        self._showDropHint()  # cancelled: nothing is processed any more
+
+    def _showDropHint(self) -> None:
+        self.html_renderer.setHtml("""
+            <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;">
+                <div style="width:50px;height:50px;margin-bottom:20px;"><svg xmlns="http://www.w3.org/2000/svg" id="mdi-open-in-app" viewBox="0 0 24 24"><path d="M12,10L8,14H11V20H13V14H16M19,4H5C3.89,4 3,4.9 3,6V18A2,2 0 0,0 5,20H9V18H5V8H19V18H15V20H19A2,2 0 0,0 21,18V6A2,2 0 0,0 19,4Z" /></svg></div>
+                <div style="text-align:center;">Drop another PDF file here</div>
+                <div style="text-align:center;">Drop a PDF file to extract Handover Documentation (VDI 2770).</div>
+            </div>
+            """)
 
     def uniquePdfName(self, path: str) -> str:
         """Name of the PDF in the package.
