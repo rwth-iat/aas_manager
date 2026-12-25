@@ -261,6 +261,7 @@ class ItemPane(QWidget):
 
     def _openItem(self, packItem: QModelIndex):
         self._resolveUnappliedJson()
+        shownBefore = self.packItem
         self.packItem = QPersistentModelIndex(packItem.siblingAtColumn(0))
         model = packItem.model()
         if model is not None and id(model) not in self._watchedModels:
@@ -280,7 +281,7 @@ class ItemPane(QWidget):
         if icon:
             self.setWindowIcon(icon)
         self.attrsTreeView.newPackItem(self.packItem)
-        self._updateViews()
+        self._updateViews(sameItem=self.packItem == shownBefore)
         self.currItemChanged.emit(QModelIndex(self.packItem))
         self._updateNavActs()
 
@@ -509,12 +510,16 @@ class ItemPane(QWidget):
         elif page is self.specificPage:
             self._showSpecific()
 
-    def _updateViews(self) -> None:
+    def _updateViews(self, sameItem: bool) -> None:
+        """sameItem: only its object was replaced, the chosen view stays."""
         obj = self.packItemObj if self.packItem.isValid() else None
+        chosen = self.specificChoice.currentText() if sameItem else ""
         self._matches = specificViews(obj) if obj is not None else []
         self.specificChoice.blockSignals(True)
         self.specificChoice.clear()
         self.specificChoice.addItems([view.name for view in self._matches])
+        self.specificChoice.setCurrentIndex(
+            max(0, self.specificChoice.findText(chosen)))
         self.specificChoice.blockSignals(False)
         self.specificChoice.setVisible(len(self._matches) > 1)
 

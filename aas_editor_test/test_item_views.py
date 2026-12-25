@@ -160,6 +160,24 @@ def test_several_matches_offer_choice(views, pane, pack) -> None:  # noqa: F811
     assert pane.specificView().name == "Generic"
 
 
+def test_replaced_object_keeps_the_chosen_view(views, pane, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+    from PyQt6.QtCore import Qt
+
+    views.registerView(makeView("Generic", 10, model.Property))
+    views.registerView(makeView("Special", 100, model.Property))
+    pane.openItem(phoneIndex(pane, pack))
+    pane.viewTabs.setCurrentWidget(pane.specificPage)
+    pane.specificChoice.setCurrentIndex(1)
+    new = model.Property("Phone2", model.datatypes.String, "1")
+    assert pane.keep.model().setData(phoneIndex(pane, pack), new,
+                                     Qt.ItemDataRole.EditRole)
+    assert pane.packItemObj is new
+    assert pane.specificView().name == "Generic"
+    pane.openItem(emailIndex(pane, pack))  # another object: its best view
+    assert pane.specificView().name == "Special"
+
+
 def test_one_match_hides_choice(views, pane, pack) -> None:  # noqa: F811
     from basyx.aas import model
 
