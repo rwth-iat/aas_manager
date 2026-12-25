@@ -479,3 +479,30 @@ def test_adding_no_items_changes_nothing(pane, pack) -> None:  # noqa: F811
     view = pane.attrsTreeView
     assert not view._setItemData(rowOf(view, "qualifier"), [], ADD_ITEM_ROLE)
     assert not pack.changed
+
+
+def test_paste_of_qualifiers_in_a_file_tree_column(qapp, pack) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    from aas_editor.models import PacksTable, PackTreeViewItem
+    from aas_editor.settings.app_settings import DEFAULT_COLUMNS_IN_PACKS_TABLE
+    from aas_editor.treeviews.treeview_pack import PackTreeView
+
+    columns = [*DEFAULT_COLUMNS_IN_PACKS_TABLE, "qualifier", "description"]
+    tree = PackTreeView()
+    tree.setModelWithProxy(PacksTable(columns, PackTreeViewItem(None, None)))
+    tree.add_pack_to_tree(pack)
+    o = objectsOf(pack)
+    o["submodel"].qualifier.add(model.Qualifier("q", model.datatypes.Int, 1))
+    source = tree.indexOfObjects((pack, o["submodel"]))
+    target = tree.indexOfObjects((pack, o["submodel"], o["info"]))
+    tree.onOneItemCopy(source.siblingAtColumn(columns.index("qualifier")))
+    tree.setCurrentIndex(target.siblingAtColumn(columns.index("description")))
+    assert not tree.isPasteOk(tree.currentIndex())
+    tree.setCurrentIndex(target.siblingAtColumn(columns.index("qualifier")))
+    assert tree.isPasteOk(tree.currentIndex())
+    tree.onPaste()
+    [qualifier] = o["info"].qualifier
+    assert qualifier.type == "q" and qualifier.parent is o["info"]
+    tree.onUndo()
+    assert not o["info"].qualifier

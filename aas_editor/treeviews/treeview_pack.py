@@ -1120,7 +1120,7 @@ class PackTreeView(TreeView):
             return False
 
         try:
-            if util_type.checkType(self.treeClipboard.objForPasteCheck, attrTypehint):
+            if util_type.fitsType(self.treeClipboard.objects[-1], attrTypehint):
                 return True
             if ClassesInfo.addType(currObjType) and isinstance(self.treeClipboard.objForPasteCheck, ClassesInfo.addType(currObjType)):
                 return True
@@ -1140,7 +1140,7 @@ class PackTreeView(TreeView):
 
             # if no req. attrs, paste data without dialog
             # else paste data with dialog for asking to check req. attrs
-            if util_type.checkType(obj2paste, targetTypeHint):
+            if util_type.fitsType(obj2paste, targetTypeHint):
                 self._onPasteReplace(index, obj2paste, withDialog=bool(reqAttrsDict))
 
     def add_handover_to_file(
