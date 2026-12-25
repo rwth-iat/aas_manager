@@ -442,3 +442,70 @@ def test_broken_rels_cannot_be_repaired(repair, tmp_path) -> None:
         package.writestr("_rels/.rels", "<not xml")
     with pytest.raises(ValueError, match="No AAS part"):
         repair.openFile(file)  # a message for the user, not a crash
+
+
+def damagePart(file: Path, part: str) -> None:
+    """Overwrite the start of a part's compressed data."""
+    with zipfile.ZipFile(file) as package:
+        start = package.getinfo(part).header_offset + 30 + len(part.encode())
+    data = bytearray(file.read_bytes())
+    data[start:start + 60] = b"\xff" * 60
+    file.write_bytes(data)
+
+
+def test_damaged_package_is_a_plain_message(repair, handover, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.utils.file_check import checkFile
+
+    damagePart(handover, "aasx/files/datasheet_en.pdf")
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warned.append(args[2]))
+    repair.openFile(handover)
+    before = handover.read_bytes()
+    assert not repair.saveAndOpen()  # another part cannot be copied
+    assert "could not be saved" in warned[0] and handover.read_bytes() == before
+    damagePart(handover, HANDOVER_PART)
+    with pytest.raises(ValueError, match="could not be read"):
+        repair.openFile(handover)
+    assert checkFile(handover).error.startswith("The file could not be read")
+
+
+def test_save_part_keeps_link_and_mode(repair, handover) -> None:
+    handover.chmod(0o640)
+    link = handover.with_name("link.aasx")
+    link.symlink_to(handover)
+    repair.openFile(link)
+    repair.view.editor.setText(repair.view.editor.text() + " ")
+    assert repair.saveAndOpen()
+    assert link.is_symlink()
+    assert handover.stat().st_mode & 0o777 == 0o640
+    with zipfile.ZipFile(handover) as package:
+        assert package.read(HANDOVER_PART).endswith(b" ")
+
+
+def test_read_only_package_is_not_overwritten(repair, handover, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warned.append(args[2]))
+    repair.openFile(handover)
+    handover.chmod(0o440)
+    before = handover.read_bytes()
+    assert not repair.saveAndOpen()
+    assert "read-only" in warned[0] and handover.read_bytes() == before
+
+
+def test_opens_the_part_with_problems(repair, tmp_path) -> None:
+    rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/' \
+           'relationships">{}</Relationships>'
+    specs = "".join(f'<Relationship Id="r{i}" Target="/aasx/{i}.json" Type='
+                    f'"http://admin-shell.io/aasx/relationships/aas-spec"/>'
+                    for i in range(2))
+    file = tmp_path / "two.aasx"
+    with zipfile.ZipFile(file, "w") as package:
+        package.writestr("aasx/_rels/aasx-origin.rels", rels.format(specs))
+        package.writestr("aasx/0.json", "{}")
+        package.writestr("aasx/1.json", json.dumps(ENVIRONMENT))
+    repair.openFile(file)
+    assert repair.part == "aasx/1.json"
