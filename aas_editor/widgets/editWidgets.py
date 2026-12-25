@@ -139,10 +139,13 @@ class DictItemEdit(QWidget):
 
 
 class BytesEdit(QWidget):
+    MAX_SHOWN = 100_000  # bytes; Qt needs seconds to lay out more as one line
+
     def __init__(self, parent=None):
         super(BytesEdit, self).__init__(parent)
         self._initLayout()
 
+        self.data: Optional[bytes] = None  # only when too big to show
         self.plainTextEdit = QPlainTextEdit("b''", self)
         plusButton = QPushButton(f"Choose file", self,
                                  toolTip="Choose file",
@@ -152,17 +155,26 @@ class BytesEdit(QWidget):
         self.layout().addWidget(plusButton)
 
     def chooseFile(self):
-        file, _ = QFileDialog.getOpenFileName(self, "Open AAS file")
+        file, _ = QFileDialog.getOpenFileName(self, "Choose file")
         if file:
             with open(file, "rb") as f:
-                self.plainTextEdit.setPlainText(str(f.read()))
+                self.setBytes(f.read())
 
     def _initLayout(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
+    def setBytes(self, data: bytes) -> None:
+        tooBig = len(data) > self.MAX_SHOWN
+        self.data = data if tooBig else None
+        self.plainTextEdit.setReadOnly(tooBig)
+        self.plainTextEdit.setPlainText(
+            f"{len(data)} bytes, too many to show" if tooBig else str(data))
+
     def getPreObj(self):
+        if self.data is not None:
+            return PreObject.useExistingObject(self.data)
         text = self.plainTextEdit.toPlainText()
         if not text:
             return PreObject(type(None), (), {})
@@ -586,4 +598,4 @@ class SpecialInputWidget(StandardInputWidget):
                 self.widget.setDuration(val)
             elif issubtype(self.objType, (bytes, bytearray)) \
                     and isoftype(val, (bytes, bytearray)):
-                self.widget.setPlainText(str(bytes(val)))
+                self.widget.setBytes(bytes(val))

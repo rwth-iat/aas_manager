@@ -304,3 +304,21 @@ def test_dialog_entity_without_type(qapp) -> None:
 
     out = acceptedDialog(model.Entity, model.Entity("e", None))
     assert (out.id_short, out.entity_type) == ("e", None)
+
+
+def test_big_bytes_are_kept_but_not_shown(widgets, monkeypatch, tmp_path) -> None:
+    """As text, 5 MB would block the window for about 15 seconds."""
+    data = bytes(range(256)) * 1000
+    edit = widgets.SpecialInputWidget(bytes, objVal=data)
+    assert len(edit.widget.plainTextEdit.toPlainText()) < 100
+    assert edit.widget.plainTextEdit.isReadOnly()
+    assert edit.getObj2add() == data
+
+    file = tmp_path / "small.bin"
+    for chosen in (b"\x00ab", data[::-1]):
+        file.write_bytes(chosen)
+        monkeypatch.setattr(widgets.QFileDialog, "getOpenFileName",
+                            lambda *args: (str(file), ""))
+        edit.widget.chooseFile()
+        assert edit.getObj2add() == chosen
+        assert edit.widget.plainTextEdit.isReadOnly() is (len(chosen) > 100)
