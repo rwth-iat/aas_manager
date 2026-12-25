@@ -88,7 +88,7 @@ The Specific tab shows the best matching custom view, and plugins can add such v
 A plugin is a `.py` file in the plugins folder: Help → Open Plugins Folder.
 It is loaded at start; restart AAS Manager after adding or changing one.
 Files starting with `_` are not loaded, so plugins can keep helpers in them.
-A plugin that fails is skipped; the status bar names it, and `log.log` next to the settings holds the error.
+A plugin that fails is skipped; the status bar names it, and `log.log` beside the plugins folder holds the error.
 Plugins are ordinary Python with the rights of the app: only add plugins you trust.
 
 A view class defines `match(obj)`, `createWidget(parent)` and `showItem(index)`.
