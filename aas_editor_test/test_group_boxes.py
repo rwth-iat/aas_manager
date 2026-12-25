@@ -98,3 +98,15 @@ def test_ok_button_after_type_change(qapp) -> None:
     types.setCurrentIndex(types.findData(model.Capability))
     assert dialog.buttonOk.isEnabled()  # the wrong field is gone
     dialog.reject()
+
+
+def test_language_field_offers_languages(qapp) -> None:
+    from basyx.aas import model
+
+    from aas_editor.settings import LANGUAGES
+    from aas_editor.widgets.widgetUtil import InputWidgetUtil
+
+    box = InputWidgetUtil.getInputWidget(model.MultiLanguageTextType)
+    box._addInputWidget()
+    completer = box.inputWidgets[0].paramWidgets["key"].widget.completer()
+    assert completer.model().stringList() == LANGUAGES
