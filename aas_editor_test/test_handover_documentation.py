@@ -270,6 +270,15 @@ def test_same_pdf_name_from_two_folders_stays_apart(handover_dialog) -> None:
     assert dialog.pdfFiles() == {"manual.pdf": "/a/manual.pdf", name: "/b/manual.pdf"}
 
 
+def test_finish_without_documents_says_so(handover_dialog, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: shown.append(box.text()))
+    handover_dialog.finish_handover_documentation()
+    assert shown == ["No documents extracted!"]
+
+
 class TestCloseWhileProcessing:
     """The LLM call cannot be stopped: closing must not wait for it, and its
     late answer must not open a dialog."""

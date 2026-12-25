@@ -485,7 +485,9 @@ class HandoverDocumentationToolDialog(QDialog):
     def finish_handover_documentation(self):
         try:
             if not self.documents:
-                messsageBoxes.ErrorMessageBox(self, "No documents extracted!").exec()
+                box = messsageBoxes.ErrorMessageBox(self)
+                box.setText("No documents extracted!")
+                box.exec()
                 return
             id_ = self.idLineEdit.text() if self.idLineEdit.text() else "None"
             handover_sm = documents2handover_documentation(self.documents, id_=id_)
