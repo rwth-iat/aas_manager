@@ -467,6 +467,21 @@ class TestStoredFile:
             stored.name = "/"
         assert stored.value == b"%PDF"
 
+    def test_same_content_stays_two_files(self) -> None:
+        """Merged, deleting or renaming one of them back would take the other."""
+        pkg = Package()
+        for name in ("/a.pdf", "/b.pdf"):
+            pkg.fileStore.add_file(name, io.BytesIO(b"%PDF"), "application/pdf")
+        first, second = (StoredFile(name, pkg.fileStore) for name in ("/a.pdf", "/b.pdf"))
+        second.name = "/A.pdf"
+        assert second.name != first.name and len(pkg.fileStore) == 2
+        second.name = second.name  # its own name is free
+        first.name = "/A.PDF"
+        assert first.name == "/A.PDF" and len(pkg.fileStore) == 2
+        copy = StoredFile("/A.PDF", pkg.fileStore)
+        pkg.add(copy)
+        assert copy.name != first.name and len(pkg.fileStore) == 3
+
     def test_setfilestore_rejects_wrong_type(self) -> None:
         with pytest.raises(TypeError):
             StoredFile(name="test", fileStore="not-a-filestore")

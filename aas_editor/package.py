@@ -135,6 +135,21 @@ class PackageFiles(DictSupplementaryFileContainer):
         stored = self._parts.get(normalize_part_name(name))
         return stored if stored in self else None
 
+    def unusedName(self, name: str) -> str:
+        """The name, numbered if there is such a file, also with the same content:
+        basyx would merge both, and deleting one would delete the other."""
+        name = newName = validPartName(name)
+        number = 1
+        while self.nameOfPart(newName) is not None:
+            newName = self._append_counter(name, number)
+            number += 1
+        return newName
+
+    def rename_file(self, old_name: str, new_name: str) -> str:
+        if self.nameOfPart(validPartName(new_name)) not in (None, old_name):
+            new_name = self.unusedName(new_name)
+        return super().rename_file(old_name, new_name)
+
     def _assign_unique_name(self, name: str, sha: bytes, content_type: str) -> str:
         name = newName = validPartName(name)
         number = 1
@@ -520,7 +535,8 @@ class Package:
 
     def add(self, obj):
         if isinstance(obj, StoredFile):
-            newName = self.fileStore.add_file(name=obj.name, file=obj.file(), content_type=obj.mime_type)
+            newName = self.fileStore.add_file(self.fileStore.unusedName(obj.name),
+                                              obj.file(), obj.mime_type)
             obj.setFileStore(newName, self.fileStore)
         else:
             self.objStore.add(obj)
