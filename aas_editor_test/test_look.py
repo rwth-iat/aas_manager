@@ -132,6 +132,13 @@ def test_long_type_shorts_fit_in_their_icon(qapp) -> None:
     assert max(edge) < 128  # "C" is not cut off at the right
 
 
+def test_rows_of_a_type_share_their_icon(qapp) -> None:
+    """Drawn for each row, icons took 2.7 s per 100 000 rows."""
+    from aas_editor.settings.icons import getCharsIcon
+
+    assert getCharsIcon("Prop") is getCharsIcon("Prop")
+
+
 def test_icon_of_selected_row_differs(qapp) -> None:
     from aas_editor.settings.icons import getCharsIcon
 

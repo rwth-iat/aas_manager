@@ -7,6 +7,8 @@
 #  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
+import functools
+
 from PyQt6.QtCore import QRect, Qt
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
@@ -19,18 +21,19 @@ ICON_COLOR_DISABLED = QColor(ICON_BLUE.red(), ICON_BLUE.green(), ICON_BLUE.blue(
 ICON_COLOR_SELECTED = QColor("white")  # blue would vanish in a selected row
 
 
-def getCharsIcon(chars: str, font_size: int = 24, color: QColor = ICON_COLOR) -> QIcon:
+@functools.cache  # each tree row has one: drawing it anew slows opening files
+def getCharsIcon(chars: str) -> QIcon:
     """Icon of up to 4 characters."""
     if len(chars) > 4:
         raise ValueError("Max 4 characters allowed for an icon")
     icon = QIcon()
-    icon.addPixmap(_charsPixmap(chars, font_size, color), QIcon.Mode.Normal)
-    icon.addPixmap(_charsPixmap(chars, font_size, ICON_COLOR_SELECTED),
-                   QIcon.Mode.Selected)
+    icon.addPixmap(_charsPixmap(chars, ICON_COLOR), QIcon.Mode.Normal)
+    icon.addPixmap(_charsPixmap(chars, ICON_COLOR_SELECTED), QIcon.Mode.Selected)
     return icon
 
 
-def _charsPixmap(chars: str, font_size: int, color: QColor) -> QPixmap:
+def _charsPixmap(chars: str, color: QColor) -> QPixmap:
+    font_size = 24
     size = font_size * 2
     font = QFont("Monospace")
     font.setPointSize(font_size)
