@@ -73,7 +73,7 @@ DocumentClassificationVDI2770 = {
         "classId": "03-03",
         "className": {
             "en": "General safety",
-            "de": "AllgemeineSicherheit"},
+            "de": "Allgemeine Sicherheit"},
         "semanticId": "0173-1#07-ABU491#003",
     },
     "03-04": {
