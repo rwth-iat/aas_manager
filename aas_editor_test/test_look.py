@@ -173,6 +173,28 @@ def test_icon_of_selected_row_differs(qapp) -> None:
         != icon.pixmap(48, 48).toImage()
 
 
+def test_icon_of_highlighted_menu_entry_keeps_its_background(theme: str) -> None:
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QMenu
+
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(QColor("transparent"))
+    menu = QMenu()
+    for name in ("first", "second"):
+        menu.addAction(QIcon(pixmap), name)
+    menu.popup(QPoint(0, 0))
+    menu.setActiveAction(menu.actions()[0])
+    image = menu.grab().toImage()
+
+    def behindIcon(action) -> QColor:
+        rect = menu.actionGeometry(action)
+        return image.pixelColor(rect.left() + 14, rect.center().y())
+
+    first, second = menu.actions()
+    assert behindIcon(first) == behindIcon(second)
+    menu.close()
+
+
 def test_message_box_buttons_show_their_text(theme: str) -> None:
     from PyQt6.QtWidgets import QPushButton
     from aas_editor.widgets.messsageBoxes import ErrorMessageBox

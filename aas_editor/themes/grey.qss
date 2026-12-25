@@ -818,3 +818,10 @@ QLabel[textRole="error"] {
 QLabel[textRole="hint"] {
     color: #a0a0a0;
 }
+
+/* The blue icon would vanish on the blue of the highlighted entry */
+QMenu::icon:selected
+{
+    background-color: #3c3f41;
+    border-radius: 2px;
+}

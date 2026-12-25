@@ -1704,3 +1704,10 @@ QLabel[textRole="hint"]
 {
     color: #6b6f73;
 }
+
+/* The blue icon would vanish on the blue of the highlighted entry */
+QMenu::icon:selected
+{
+    background-color: #EFF0F1;
+    border-radius: 2px;
+}
