@@ -539,6 +539,58 @@ def test_cleared_containers_can_be_filled_again(packModel, submodel) -> None:
     assert submodel.embedded_data_specifications == [eds]
 
 
+@pytest.mark.parametrize("name, obj", [
+    ("submodel", lambda: model.AssetAdministrationShell(
+        model.AssetInformation(global_asset_id="urn:asset"), "urn:shell",
+        submodel={model.ModelReference(
+            (model.Key(model.KeyTypes.SUBMODEL, "urn:sm1"),), model.Submodel)})),
+    ("is_case_of", lambda: model.ConceptDescription(
+        "urn:cd", is_case_of={ref("urn:case")})),
+])
+def test_cleared_references_can_be_filled_again(packModel, submodel, name, obj) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, CLEAR_ROW_ROLE
+    from aas_editor.utils.util import getDefaultVal
+
+    obj = obj()
+    group = "shells" if name == "submodel" else "concept_descriptions"
+    assert packModel.setData(groupOf(packModel, group), obj, ADD_ITEM_ROLE)
+    [reference] = getattr(obj, name)
+    detail = DetailedInfoTable(find(packModel, obj))
+    default = getDefaultVal(type(obj), name)
+    assert detail.setData(attr(detail, name), default, CLEAR_ROW_ROLE)
+    assert getattr(obj, name) == set()  # was None: Add stayed disabled
+    assert detail.setData(attr(detail, name), reference, ADD_ITEM_ROLE)
+    assert getattr(obj, name) == {reference}
+    assert history.undo() and history.undo()
+    assert getattr(obj, name) == {reference}
+
+
+def test_rows_of_a_list_are_numbered_by_place(packModel, submodel) -> None:
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import ADD_ITEM_ROLE, CLEAR_ROW_ROLE, \
+        NAME_ROLE, NOT_GIVEN
+
+    submodel.semantic_id = ref("urn:main")
+    submodel.supplemental_semantic_id.extend(ref(f"urn:{i}") for i in range(3))
+    detail = DetailedInfoTable(find(packModel, submodel))
+    parent = attr(detail, "supplemental_semantic_id")
+
+    def names() -> list:
+        return [detail.index(row, 0, parent).data(NAME_ROLE)
+                for row in range(detail.rowCount(parent))]
+
+    numbered = [f"ExternalReference {i}" for i in range(4)]
+    assert names() == numbered[:3]
+    assert detail.setData(detail.index(0, 0, parent), NOT_GIVEN, CLEAR_ROW_ROLE)
+    assert names() == numbered[:2]
+    assert history.undo() and names() == numbered[:3]
+    assert detail.setData(parent, ref("urn:3"), ADD_ITEM_ROLE)
+    assert names() == numbered
+
+
 def test_refused_set_content_keeps_the_old(packModel, submodel) -> None:
     from aas_editor.models import DetailedInfoTable
 

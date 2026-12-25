@@ -9,7 +9,6 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
 from inspect import isabstract
-from typing import Union
 
 from PyQt6.QtWidgets import QWidget
 from basyx.aas.model import LangStringSet, ModelReference

@@ -271,3 +271,25 @@ def test_value_pair_without_value_id_survives_json(qapp, tmp_path) -> None:
     [concept] = saved.objStore
     pairs = concept.embedded_data_specifications[0].data_specification_content.value_list
     assert {pair.value for pair in pairs} == {"red", "blue"}
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_specific_asset_id_keeps_supplemental_ids(qapp, tmp_path, fmt) -> None:
+    from basyx.aas import model
+
+    from aas_editor.package import Package
+
+    semanticId, supplementalId = (
+        model.ExternalReference((model.Key(model.KeyTypes.GLOBAL_REFERENCE, value),))
+        for value in ("urn:semantic", "urn:supplemental")
+    )
+    assetId = model.SpecificAssetId(
+        "serial", "1", semantic_id=semanticId, supplemental_semantic_id=[supplementalId])
+    pack = Package()
+    pack.add(model.AssetAdministrationShell(
+        model.AssetInformation(global_asset_id="urn:asset", specific_asset_id={assetId}),
+        "urn:shell"))
+    saved = saveAndReload(pack, tmp_path, fmt)
+    [shell] = saved.shells
+    [savedId] = shell.asset_information.specific_asset_id
+    assert list(savedId.supplemental_semantic_id) == [supplementalId]

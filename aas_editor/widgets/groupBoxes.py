@@ -19,7 +19,7 @@ from basyx.aas.model import LangStringSet, Referable, ModelReference
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.buttons
-from aas_editor.additional.classes import DictItem, typedDictItem
+from aas_editor.additional.classes import typedDictItem
 from aas_editor.widgets.widgetUtil import InputWidgetUtil
 from aas_editor.settings import DEFAULT_COMPLETIONS, DEFAULTS, OBJECT_ROLE
 from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init, getDefaultVal, delAASParent
@@ -208,7 +208,6 @@ class ObjGroupBox(GroupBox):
 
     def getCreatePushBtn(self, paramName: str):
         btn = widgets.buttons.CreateOptionalParamBtn("Create", paramName=paramName,
-                                                     objTypehint=self.reqParamsDict[paramName],
                                                      parent=self, clicked=self.addWidget4optionalParam)
         return btn
 

@@ -26,7 +26,7 @@ from aas_editor.package import Package, StoredFile
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_COLUMN, \
     VALUE_COLUMN, PACKAGE_ROLE, PACK_ITEM_ROLE, DEFAULT_FONT, ADD_ITEM_ROLE, CLEAR_ROW_ROLE, \
     DATA_CHANGE_FAILED_ROLE, IS_LINK_ROLE, TYPE_COLUMN, \
-    TYPE_CHECK_ROLE, TYPE_ROLE, UNDO_ROLE, REDO_ROLE, MAX_UNDOS, UPDATE_ROLE, TYPE_HINT_COLUMN, COLUMN_NAME_ROLE, \
+    TYPE_ROLE, UNDO_ROLE, REDO_ROLE, MAX_UNDOS, UPDATE_ROLE, TYPE_HINT_COLUMN, COLUMN_NAME_ROLE, \
     LINKED_ITEM_ROLE, COPY_ROLE
 from aas_editor.settings import DICT_TYPES, NOT_GIVEN
 from aas_editor.settings.colors import textColors
@@ -214,6 +214,8 @@ def replaceAttr(obj: Any, name: str, value: Any) -> Any:
     if isinstance(oldValue, (list, set)) and value is not None:
         # Not basyx's default (), to which nothing can be added, nor a dialog's list
         value = type(oldValue)(value)
+    elif value is None and name in ("submodel", "is_case_of"):
+        value = set()  # as basyx's constructors do: None takes no additions
     elif isinstance(value, (str, Reference)) and value == oldValue:
         return oldValue  # basyx would find its name taken, by the object itself
 
