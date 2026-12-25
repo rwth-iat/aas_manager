@@ -433,3 +433,21 @@ def test_item_pane_shows_json_at_field(pane, pack) -> None:  # noqa: F811
     editor = pane.jsonView.editor
     position = editor.SendScintilla(editor.SCI_GETCURRENTPOS)
     assert editor.text().encode()[position:].startswith(b'"value"')
+
+
+def test_apply_refuses_child_that_cannot_be_read(qapp) -> None:
+    """The tolerant decoder would leave the child out."""
+    from basyx.aas import model
+
+    from aas_editor.widgets.json_view import JsonView
+
+    view = JsonView()
+    view.showObject(model.SubmodelElementCollection(
+        "c", [model.Property("a", model.datatypes.Int)]))
+    applied = []
+    view.applyRequested.connect(applied.append)
+    view.editor.setText(view.editor.text().replace("xs:int", "xs:foo"))
+    assert not view.apply()
+    assert applied == []
+    assert "xs:foo" in view.errorLabel.text()
+    assert len(view.errorLabel.text()) < 200
