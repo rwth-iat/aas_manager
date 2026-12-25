@@ -223,7 +223,8 @@ class JsonView(QWidget):
         self.editor.userListActivated.connect(self._insertCompletion)
 
     def _onCharAdded(self, char: int) -> None:
-        if char == ord('"'):
+        # Not in a large text: it is parsed up to the cursor, on every quote
+        if char == ord('"') and self.editor.length() <= LIVE_CHECK_LIMIT:
             self.showCompletions()
 
     def _rootType(self) -> Optional[str]:

@@ -508,6 +508,16 @@ class TestCompleteAndFix:
         view.editor.SCN_CHARADDED.emit(ord('"'))
         assert view.editor.isListActive()
 
+    def test_quote_in_large_text_opens_no_list(self, view, monkeypatch) -> None:
+        from aas_editor.widgets import json_view
+
+        self.cursorAt(view, '{"modelType": "Property", "idShort": "x", "valueType": "|')
+        monkeypatch.setattr(json_view, "LIVE_CHECK_LIMIT", 10)
+        view.editor.SCN_CHARADDED.emit(ord('"'))
+        assert not view.editor.isListActive()
+        view.showCompletions()  # the shortcut still does
+        assert view.editor.isListActive()
+
     def test_typing_on_keeps_the_list_and_selects(self, view) -> None:
         from PyQt6.QtTest import QTest
 
