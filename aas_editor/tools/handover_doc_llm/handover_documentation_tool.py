@@ -110,11 +110,9 @@ class PdfProcessingThread(QThread):
              "Task: Produce corrected JSON that matches the schema exactly.")
         ])
 
-        fix_chain = fix_prompt | llm
-        fixed = fix_chain.invoke({"schema": json.dumps(schema), "error": error_msg, "raw": raw_answer})
-
-        fixed_text = fixed.content if hasattr(fixed, "content") else str(fixed)
-        return fixed_text.strip()
+        # The parser also takes answers that are a list of blocks (reasoning models)
+        fix_chain = fix_prompt | llm | StrOutputParser()
+        return fix_chain.invoke({"schema": json.dumps(schema), "error": error_msg, "raw": raw_answer})
 
     def run(self):
         try:
@@ -166,8 +164,8 @@ class PdfProcessingThread(QThread):
 
             self.processing_error.emit(f"LLM response is not valid. Last error: {last_error}")
 
-        except Exception:
-            self.processing_error.emit(f"Error: {traceback.format_exc()}")
+        except Exception as e:
+            self.processing_error.emit(f"Error: {e}\n\n{traceback.format_exc()}")
 
 
 class AnswerDialog(QDialog):

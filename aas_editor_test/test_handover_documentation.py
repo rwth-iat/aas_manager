@@ -346,6 +346,23 @@ class TestProcessingErrors:
         assert [doc.metadata["page"] for doc in docs] == [0, 1, 19]
         assert len(read) == 3
 
+    def test_reason_comes_before_traceback(self, qapp, tmp_path, monkeypatch) -> None:
+        (tmp_path / "empty.pdf").write_bytes(b"")
+        errors, _ = self.run(monkeypatch, tmp_path / "empty.pdf", [])
+
+        assert "Cannot read an empty file" in errors[0].splitlines()[0]
+        assert "Traceback" in errors[0]
+
+    def test_correction_in_content_blocks_is_read(self, qapp, tmp_path,
+                                                  monkeypatch) -> None:
+        # Reasoning models answer with a list of blocks, not with one text
+        blocks = [{"type": "text", "text": "still wrong"}]
+        errors, left = self.run(monkeypatch, _encrypted_pdf(tmp_path / "a.pdf"),
+                                [blocks] * 3)
+
+        assert left == []
+        assert "No JSON found in response" in errors[0]
+
 
 class TestCloseWhileProcessing:
     """The LLM call cannot be stopped: closing must not wait for it, and its
