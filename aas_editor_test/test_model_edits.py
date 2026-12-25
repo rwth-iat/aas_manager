@@ -698,3 +698,72 @@ def test_undo_after_reload_changes_the_same_submodel(packModel) -> None:
     for sm in added:
         assert history.undo()
     assert [sm.id_short for sm in added] == [f"N{i}" for i in range(8)]
+
+
+class TestCellEditor:
+    """Opening a cell's editor and leaving it changes nothing."""
+
+    @pytest.fixture
+    def cell(self, packModel, submodel):
+        from PyQt6.QtWidgets import QStyleOptionViewItem
+
+        from aas_editor.settings.app_settings import VALUE_COLUMN
+        from aas_editor.treeviews import AttrsTreeView
+
+        self.view = AttrsTreeView()
+        self.packModel = packModel
+        self.submodel = submodel
+
+        def cell(element, *names: str):
+            if element.parent is None:
+                submodel.submodel_element.add(element)
+            self.view.newPackItem(find(packModel, element))
+            m = self.view.model()
+            index = QModelIndex()
+            for name in names:
+                index = next(m.index(row, 0, index) for row in range(m.rowCount(index))
+                             if m.index(row, 0, index).data() == name)
+            index = index.siblingAtColumn(VALUE_COLUMN)
+            delegate = self.view.itemDelegate()
+            editor = delegate.createEditor(
+                self.view.viewport(), QStyleOptionViewItem(), index)
+            delegate.setEditorData(editor, index)
+            return editor, lambda: delegate.setModelData(editor, m, index)
+        return cell
+
+    @pytest.fixture
+    def content(self):
+        types = model.DataTypeIEC61360
+        content = model.DataSpecificationIEC61360(
+            model.PreferredNameTypeIEC61360({"en": "x"}), data_type=types.STRING)
+        return content, model.Property(
+            "typed", model.datatypes.String, embedded_data_specifications=[
+                model.EmbeddedDataSpecification(ref("urn:ds"), content)])
+
+    PATH = ("embedded_data_specifications", "EmbeddedDataSpecification 0",
+            "data_specification_content", "data_type")
+
+    def test_enum_with_many_members(self, cell, content) -> None:
+        from aas_editor.models.table_standard import history
+
+        content, element = content
+        editor, commit = cell(element, *self.PATH)
+        commit()
+        assert content.data_type is model.DataTypeIEC61360.STRING
+        assert not history.undoSteps
+        editor.setEditText("no such type")
+        commit()
+        assert content.data_type is model.DataTypeIEC61360.STRING
+        editor.setEditText("boolean")
+        commit()
+        assert content.data_type is model.DataTypeIEC61360.BOOLEAN
+
+    @pytest.mark.parametrize("type_, value", [
+        (model.datatypes.Byte, 5), (model.datatypes.Int, 5),
+        (model.datatypes.AnyURI, "urn:x")])
+    def test_value_of_a_datatype_class(self, cell, type_: type, value) -> None:
+        from aas_editor.models.table_standard import history
+
+        _, commit = cell(model.Property("typed", type_, type_(value)), "value")
+        commit()
+        assert not history.undoSteps
