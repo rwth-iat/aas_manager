@@ -174,8 +174,8 @@ class ItemPane(QWidget):
         self._preferredPage: Optional[QWidget] = None  # user's last chosen tab
         self._switchingTab = False
         self._watchedModels = set()
-        # Model and rows of the shown item, and the places of the history's items,
-        # while the rows of an ancestor are rebuilt
+        # Model and places of the shown item and the history's items while the rows
+        # of an ancestor are rebuilt
         self._rebuilt: Optional[tuple] = None
         history.replayed.connect(self._onReplayed)
 
@@ -261,8 +261,12 @@ class ItemPane(QWidget):
         self._openItem(QModelIndex())
 
     def _openItem(self, packItem: QModelIndex):
-        self._resolveUnappliedJson()
-        shownBefore = self.packItem
+        # Same item: only its object was replaced. Typed JSON stays; Apply tells
+        # about the other edit. Asking here would apply it inside that edit.
+        sameItem = packItem.isValid() \
+            and packItem.siblingAtColumn(0) == QModelIndex(self.packItem)
+        if not sameItem:
+            self._resolveUnappliedJson()
         self.packItem = QPersistentModelIndex(packItem.siblingAtColumn(0))
         model = packItem.model()
         if model is not None and id(model) not in self._watchedModels:
@@ -273,6 +277,8 @@ class ItemPane(QWidget):
             model.dataChanged.connect(self._onDataChanged)
 
         self.packItemObj = self.packItem.data(OBJECT_ROLE)
+        if sameItem and self.jsonView.isDirty():
+            self.jsonView.obj = self.packItemObj  # what Revert shows
         self.updateMediaWidget()
         self._showNames()
         self.objTypeLine.setText(getTypeName(type(self.packItemObj))
@@ -282,7 +288,7 @@ class ItemPane(QWidget):
         if icon:
             self.setWindowIcon(icon)
         self.attrsTreeView.newPackItem(self.packItem)
-        self._updateViews(sameItem=self.packItem == shownBefore)
+        self._updateViews(sameItem)
         self.currItemChanged.emit(QModelIndex(self.packItem))
         self._updateNavActs()
 
@@ -301,8 +307,8 @@ class ItemPane(QWidget):
         if model is not None and self._rebuilt is None and _refreshing(model):
             places = [[(item, treePath(QModelIndex(item)), item.data(NAME_ROLE))
                        for item in items]
-                      for items in (self.prevItems, self.nextItems)]
-            self._rebuilt = (model, treePath(QModelIndex(self.packItem)), places)
+                      for items in ([self.packItem], self.prevItems, self.nextItems)]
+            self._rebuilt = (model, places)
 
     def _onRowsRemoved(self) -> None:
         """A removed object leaves no stale view or history entry behind."""
@@ -327,18 +333,19 @@ class ItemPane(QWidget):
         return kept
 
     def _openRebuilt(self) -> None:
-        """The rows are rebuilt (their last signal): show the object's new row."""
-        (model, rows, places), self._rebuilt = self._rebuilt, None
-        self.prevItems, self.nextItems = (
-            self._remaining([_foundAgain(model, *place) for place in items])
-            for items in places)
+        """The rows are rebuilt (their last signal): show the object's new row, or
+        what replaced the object there."""
+        (model, places), self._rebuilt = self._rebuilt, None
+        [shown], prevItems, nextItems = (
+            [_foundAgain(model, *place) for place in items] for items in places)
+        self.prevItems = self._remaining(prevItems)
+        self.nextItems = self._remaining(nextItems)
         if self.packItem.isValid():
             self._updateNavActs()
             return  # not below the rebuilt rows
-        index = _indexAt(model, rows)
-        if index.isValid() and index.data(OBJECT_ROLE) is self.packItemObj:
-            self.packItem = QPersistentModelIndex(index)  # unapplied JSON applies here
-            self._openItem(index)
+        if shown.isValid() and type(shown.data(OBJECT_ROLE)) is type(self.packItemObj):
+            self.packItem = shown  # unapplied JSON applies here
+            self._openItem(QModelIndex(shown))
         else:
             self.openEmptyItem()
 
@@ -512,7 +519,7 @@ class ItemPane(QWidget):
             self._showSpecific()
 
     def _updateViews(self, sameItem: bool) -> None:
-        """sameItem: only its object was replaced, the chosen view stays."""
+        """sameItem: the chosen view stays."""
         obj = self.packItemObj if self.packItem.isValid() else None
         chosen = self.specificChoice.currentText() if sameItem else ""
         self._matches = specificViews(obj) if obj is not None else []
@@ -678,21 +685,16 @@ class ItemPane(QWidget):
         paneLayout.addWidget(self.paneStack)
 
 
-def _indexAt(model: QAbstractItemModel, rows: Tuple[int, ...]) -> QModelIndex:
-    index = QModelIndex()
-    for row in rows:
-        index = model.index(row, 0, index)
-        if not index.isValid():
-            break  # else the next row would count from the top
-    return index
-
-
 def _foundAgain(model: QAbstractItemModel, item: QPersistentModelIndex,
                 rows: Tuple[int, ...], name: str) -> QPersistentModelIndex:
     """The item in its rebuilt row; invalid if another object is there now."""
     if item.isValid():
         return item  # not below the rebuilt rows
-    index = _indexAt(model, rows)
+    index = QModelIndex()
+    for row in rows:
+        index = model.index(row, 0, index)
+        if not index.isValid():
+            break  # else the next row would count from the top
     return QPersistentModelIndex(
         index if index.data(NAME_ROLE) == name else QModelIndex())
 

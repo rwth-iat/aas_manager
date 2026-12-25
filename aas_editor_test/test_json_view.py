@@ -182,6 +182,37 @@ def test_apply_over_edits_made_elsewhere_asks(pane, pack, monkeypatch,  # noqa: 
     assert view.isDirty() is (answer == "No")  # the typed JSON is still there
 
 
+@pytest.mark.parametrize("replaced", ["phone", "info"])
+def test_typed_json_survives_a_replaced_object(pane, pack, monkeypatch,  # noqa: F811
+                                               replaced) -> None:
+    """The object or its parent is replaced, e.g. from another window."""
+    import copy
+
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models.table_standard import history
+    from aas_editor_test.test_item_views import indexOf, phoneIndex
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: asked.append(a[1])
+                        or QMessageBox.StandardButton.Discard)
+    o = objectsOf(pack)
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda data: data.update(value="typed"))
+    typed = view.editor.text()
+    path = [pack, o["submodel"], o["info"]] + [o["phone"]] * (replaced == "phone")
+    new = copy.deepcopy(o[replaced], {id(o[replaced].parent): None})
+    assert pane.keep.model().setData(indexOf(pane, path), new,
+                                     Qt.ItemDataRole.EditRole)
+    assert asked == []
+    assert view.isDirty() and view.editor.text() == typed
+    assert len(history.undoSteps) == 1
+    shown = pane.packItemObj
+    assert shown is not o["phone"] and shown.id_short == o["phone"].id_short
+    assert view.apply()
+    assert pane.packItem.data(OBJECT_ROLE()).value == "typed"
+
+
 def test_apply_on_object_with_children_asks_nothing(pane, pack,  # noqa: F811
                                                     monkeypatch) -> None:
     from PyQt6.QtWidgets import QMessageBox
