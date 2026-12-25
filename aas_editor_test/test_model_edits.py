@@ -947,3 +947,19 @@ def test_value_of_other_type_is_undone_and_redone(packModel, submodel) -> None:
         assert history.undo()
         assert (prop.value, prop.value_type) == ("v0", model.datatypes.String)
         assert history.redo()
+
+
+def test_empty_element_does_not_clear_a_list(packModel, submodel) -> None:
+    """It is iterable, but no list of qualifiers."""
+    from aas_editor.models import DetailedInfoTable
+    from aas_editor.treeviews.base import TreeView
+
+    prop = submodel.get_referable("p0")
+    prop.qualifier.add(model.Qualifier("q", model.datatypes.String, "1"))
+    view = TreeView()
+    view.setModel(DetailedInfoTable(find(packModel, prop)))
+    view.setCurrentIndex(attr(view.model(), "qualifier"))
+    view.treeClipboard.append(model.SubmodelElementCollection("Empty"), objRepr="Empty")
+    assert not view.isPasteOk(view.currentIndex())
+    view.onPaste()
+    assert len(prop.qualifier) == 1

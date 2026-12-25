@@ -222,6 +222,8 @@ def test_only_files_are_pasted_on_the_files_group(
     """Anything else would replace the package's file store."""
     import io
 
+    from basyx.aas.model import SubmodelElementCollection
+
     from aas_editor.package import Package, StoredFile
     from aas_editor.settings.app_settings import NAME_ROLE
     from aas_editor_test.test_performance import newPackTreeView
@@ -235,7 +237,8 @@ def test_only_files_are_pasted_on_the_files_group(
     group = next(index for row in range(view.model().rowCount(pack_))
                  if (index := view.model().index(row, 0, pack_)).data(NAME_ROLE)
                  == "fileStore")
-    for copied in ([*pack.submodels], next(iter(pack.submodels)), "text",
+    empty = SubmodelElementCollection("Empty")  # iterable, as a list of files is
+    for copied in ([*pack.submodels], next(iter(pack.submodels)), "text", empty,
                    StoredFile(name, files)):
         view.treeClipboard.clear()
         view.treeClipboard.append(copied, objRepr="copied")
