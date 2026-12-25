@@ -410,7 +410,7 @@ class TypeOptionObjGroupBox(GroupBox):
         for typ in self.objTypes:
             self.typeComboBox.addItem(getTypeName(typ), typ)
             self.typeComboBox.model().sort(0, Qt.SortOrder.AscendingOrder)
-        if self.objVal:
+        if self.objVal is not None:  # 0, False and "" are values too
             objValType = self.objVal.objType if isoftype(self.objVal, PreObject) else type(self.objVal)
             self.typeComboBox.setCurrentIndex(self.typeComboBox.findData(objValType))
         elif defType is not None and defType in self.objTypes:

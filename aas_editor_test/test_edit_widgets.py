@@ -164,3 +164,37 @@ class TestLanguageStrings:
             "key": str,
             "value": str,
         }
+
+
+def acceptedDialog(typeHint, obj):
+    """What the edit dialog gives back when it is accepted without a change."""
+    from aas_editor.dialogs import EditObjDialog
+
+    dialog = EditObjDialog(typeHint, None, objVal=obj, rmDefParams=False)
+    dialog.accept()
+    return dialog.getObj2add()
+
+
+@pytest.mark.parametrize(
+    "valueType, value",
+    [
+        (dt.Int, 0),
+        (dt.Integer, 0),
+        (dt.Double, 0.0),
+        (dt.Decimal, decimal.Decimal(0)),
+        (dt.Boolean, False),
+        (dt.Duration, rd.relativedelta()),
+        (dt.String, ""),
+        (dt.AnyURI, dt.AnyURI("")),
+    ],
+)
+def test_dialog_keeps_zero_and_empty_values(qapp, valueType, value) -> None:
+    from basyx.aas import model
+
+    from aas_editor.utils.util import getAttrTypeHint
+
+    prop = model.Property("p", valueType, value)
+    assert acceptedDialog(model.Property, prop).value == value
+    # The value alone, as "Edit" on its row: another type would change value_type
+    out = acceptedDialog(getAttrTypeHint(model.Property, "value"), prop.value)
+    assert type(out) is type(prop.value) and out == value
