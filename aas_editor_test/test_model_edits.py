@@ -767,3 +767,37 @@ class TestCellEditor:
         _, commit = cell(model.Property("typed", type_, type_(value)), "value")
         commit()
         assert not history.undoSteps
+
+
+def test_set_stays_a_set(packModel, submodel) -> None:
+    """The dialog hands over a list for an Iterable attribute."""
+    from aas_editor.models import DetailedInfoTable
+
+    target = model.ModelReference(
+        (model.Key(model.KeyTypes.SUBMODEL, "urn:x"),), model.Submodel)
+    extension = model.Extension("e")
+    submodel.extension.add(extension)
+    detail = DetailedInfoTable(find(packModel, submodel))
+    row = detail.index(0, 0, attr(detail, "extension"))
+    [refersTo] = [detail.index(r, 0, row) for r in range(detail.rowCount(row))
+                  if detail.index(r, 0, row).data() == "refers_to"]
+    extension.refers_to = set()
+    assert detail.setData(refersTo, [target, target], Qt.ItemDataRole.EditRole)
+    assert extension.refers_to == {target}
+    assert detail.rowCount(refersTo) == 1
+
+
+def test_unchanged_name_is_accepted(packModel, submodel) -> None:
+    """OK in the dialog without a change is no name conflict with itself."""
+    from aas_editor.models import DetailedInfoTable
+
+    submodel.qualifier.add(model.Qualifier(
+        "q", model.datatypes.Int, 1, semantic_id=ref("urn:q")))
+    detail = DetailedInfoTable(find(packModel, submodel))
+    row = detail.index(0, 0, attr(detail, "qualifier"))
+    for r in range(detail.rowCount(row)):
+        index = detail.index(r, 0, row)
+        same = {"type": "q", "semantic_id": ref("urn:q")}.get(index.data())
+        if same is not None:
+            assert detail.setData(index, same, Qt.ItemDataRole.EditRole), (
+                detail.lastErrorMsg)

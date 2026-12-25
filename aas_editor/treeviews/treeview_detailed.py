@@ -92,13 +92,13 @@ class AttrsTreeView(TreeView):
         if not index.isValid():
             index = self.currentIndex()
         if index.isValid():
-            objVal = objVal if objVal else index.siblingAtColumn(VALUE_COLUMN).data(Qt.ItemDataRole.EditRole)
+            objVal = objVal if objVal is not None else index.siblingAtColumn(VALUE_COLUMN).data(Qt.ItemDataRole.EditRole)
             attribute = index.data(NAME_ROLE)
             parentObj = index.data(PARENT_OBJ_ROLE)
             try:
                 attrTypeHint = getAttrTypeHint(type(parentObj), attribute)
             except KeyError as e:
-                if objVal:
+                if objVal is not None:  # e.g. 0 hours of a duration
                     attrTypeHint = type(objVal)
                 else:
                     raise KeyError("No typehint found for the given item", attribute)

@@ -20,7 +20,7 @@ from PyQt6.QtCore import QAbstractItemModel, QVariant, QModelIndex, Qt, QSize, \
     QPersistentModelIndex, QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
-from basyx.aas.model import ConstrainedList, NamespaceSet
+from basyx.aas.model import ConstrainedList, NamespaceSet, Reference
 
 from aas_editor.models import StandardItem
 from aas_editor.package import Package, StoredFile
@@ -212,8 +212,11 @@ def replaceAttr(obj: Any, name: str, value: Any) -> Any:
     oldValue = getattr(obj, name)
     if isinstance(oldValue, (NamespaceSet, ConstrainedList)):
         return replaceContent(oldValue, value)
-    if value == () and isinstance(oldValue, (list, set)):
-        value = type(oldValue)()  # basyx's default: nothing can be added to a tuple
+    if isinstance(oldValue, (list, set)) and value is not None:
+        # Not basyx's default (), to which nothing can be added, nor a dialog's list
+        value = type(oldValue)(value)
+    elif isinstance(value, (str, Reference)) and value == oldValue:
+        return oldValue  # basyx would find its name taken, by the object itself
 
     # basyx takes an object with a new id_short, semantic_id... out of its sets and
     # adds it at the end, or not at all if a rule refuses it
