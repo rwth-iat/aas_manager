@@ -212,8 +212,11 @@ def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
     monkeypatch.setattr(view, "setContent", lambda *a: loaded.append("content"))
     showInWebView(view, b"x" * 10, "application/pdf", "a.pdf")
     showInWebView(view, b"x" * 3_000_000, "application/pdf", "big.pdf")
+    # Below 2 MB, but not as Qt hands it to Chromium
+    showInWebView(view, b"\xff" * 900_000, "application/pdf", "binary.pdf")
     assert loaded[0] == "content"
     assert loaded[1].toLocalFile().endswith("big.pdf")
+    assert loaded[2].toLocalFile().endswith("binary.pdf")
 
 
 def test_big_media_cannot_read_other_local_files(qapp, monkeypatch) -> None:

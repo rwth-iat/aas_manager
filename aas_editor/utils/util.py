@@ -476,7 +476,9 @@ def writeTempFile(name: str, data: bytes, contentType: str = "") -> Path:
     return file
 
 
-MAX_WEB_CONTENT = 2_000_000  # QWebEngineView.setContent shows nothing above ~2 MB
+# QWebEngineView.setContent shows nothing above ~2 MB, counted percent-encoded: of a
+# PDF or an image most bytes take three
+MAX_WEB_CONTENT = 2_000_000
 
 
 def plainTip(text: str) -> str:
@@ -502,7 +504,7 @@ def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
                   name: str) -> None:
     """Show a file of an untrusted package: it must not go online unasked."""
     view.page().setUrlRequestInterceptor(_offline())
-    if len(data) < MAX_WEB_CONTENT:
+    if len(QByteArray(data).toPercentEncoding()) < MAX_WEB_CONTENT:
         view.setContent(QByteArray(data), contentType)
     else:
         from PyQt6.QtWebEngineCore import QWebEngineSettings
