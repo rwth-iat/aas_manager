@@ -472,8 +472,9 @@ class PackTreeView(TreeView):
 
     def updateSaveActs(self, index: QModelIndex):
         self.saveAct.setEnabled(self.isSaveOk())
-        self.saveAct.setText(f"Save {index.data(PACKAGE_ROLE)}")
-        self.saveAct.setToolTip(f"Save {index.data(PACKAGE_ROLE)}")
+        text = f"Save {index.data(PACKAGE_ROLE)}" if self.isSaveOk() else "Save"
+        self.saveAct.setText(text)
+        self.saveAct.setToolTip(text)
         self.saveAsAct.setEnabled(self.isSaveOk())
         for act in self.saveInActs:
             act.setEnabled(self.isSaveOk())
@@ -978,6 +979,8 @@ class PackTreeView(TreeView):
     def closeFile(self, packItem: QModelIndex):
         self.model().setData(packItem, NOT_GIVEN, CLEAR_ROW_ROLE)
         self.updateWindowModified()
+        # Updated on the way out of the file, while it still counted as open
+        self.updateActions(self.currentIndex())
 
     @staticmethod
     def isRecoveryFile(file) -> bool:

@@ -240,6 +240,18 @@ def test_title_names_current_file(opened) -> None:
     assert opened.windowTitle().startswith("file.json")
 
 
+def test_file_actions_after_closing_the_last_file(opened) -> None:
+    view = opened.mainTreeView
+    view.setCurrentIndex(view.model().index(0, 0))
+    assert view.saveAct.text() == "Save file.json"
+
+    view.closeAct.trigger()
+
+    assert view.saveAct.text() == view.saveAct.toolTip() == "Save"
+    assert not any(act.isEnabled()
+                   for act in (view.saveAct, view.saveAllAct, view.closeAllAct))
+
+
 def test_menus_show_current_theme_and_orientation(window) -> None:
     from PyQt6.QtCore import Qt
 
