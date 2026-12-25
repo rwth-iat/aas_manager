@@ -44,10 +44,11 @@ DOCUMENT_ROLE = 1000
 MAX_CONTEXT_CHARS = 60_000
 
 
-def load_pages(path: str) -> List[Document]:
-    """One Document per PDF page, like langchain's PyPDFLoader."""
+def load_pages(path: str, pages_front: str = "", pages_end: str = "") -> List[Document]:
+    """One Document per selected PDF page; only those are read."""
+    pages = select_pages(list(enumerate(PdfReader(path).pages)), pages_front, pages_end)
     return [Document(page_content=page.extract_text().strip(), metadata={"source": path, "page": i})
-            for i, page in enumerate(PdfReader(path).pages)]
+            for i, page in pages]
 
 
 def limit_context(docs: List[Document], max_chars: int) -> List[Document]:
@@ -63,7 +64,7 @@ def limit_context(docs: List[Document], max_chars: int) -> List[Document]:
     return limited
 
 
-def select_pages(docs: List[Document], pages_front: str, pages_end: str) -> List[Document]:
+def select_pages(docs: list, pages_front: str, pages_end: str) -> list:
     """Keep the first pages_front and last pages_end pages (default 3 each, front -1 = all)."""
     front = int(pages_front) if pages_front.isdigit() or pages_front == "-1" else 3
     end = int(pages_end) if pages_end.isdigit() else 3
@@ -117,22 +118,23 @@ class PdfProcessingThread(QThread):
 
     def run(self):
         try:
-            # 1. Load the PDF pages
-            docs = load_pages(self.file_path)
+            # 1. Load the selected PDF pages
+            docs = load_pages(self.file_path, self.pages_front, self.pages_end)
+            if not any(doc.page_content for doc in docs):
+                # Without text the LLM would invent a document
+                raise ValueError("No text found in the selected pages. A scanned PDF "
+                                 "needs text recognition (OCR) first.")
 
-            # 2. Page Selection Logic
-            docs = select_pages(docs, self.pages_front, self.pages_end)
-
-            # 3. Cap the text
+            # 2. Cap the text
             docs = limit_context(docs, MAX_CONTEXT_CHARS)
 
-            # 4. Chain Execution
+            # 3. Chain Execution
             schema = json.loads(RESPONSE_SCHEMA)
             llm = self.init_llm(self.llm_provider, self.llm_model, self.api_key, schema=schema)
             chain = ChatPromptTemplate.from_template(PROMPT) | llm | StrOutputParser()
             answer = chain.invoke({"context": "\n\n".join(doc.page_content for doc in docs)})
 
-            # 5. JSON Validation
+            # 4. JSON Validation
             max_fix_attempts = 2
             last_error = None
 

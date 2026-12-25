@@ -292,6 +292,61 @@ def test_vertex_takes_no_api_key(handover_dialog) -> None:
     assert handover_dialog.apiKeyLineEdit.isEnabled()
 
 
+def _pdf_without_text(path: Path) -> Path:
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.write(path)
+    return path
+
+
+class TestProcessingErrors:
+    """What the user reads when an extraction fails."""
+
+    @staticmethod
+    def run(monkeypatch, path: Path, answers: list, api_key: str = "key") -> tuple:
+        """Run the thread with a fake LLM: errors shown, answers left over."""
+        from langchain_core.messages import AIMessage
+        from langchain_core.runnables import RunnableLambda
+        from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+        fake_llm = RunnableLambda(lambda prompt: AIMessage(content=answers.pop(0)))
+        monkeypatch.setattr(tool.PdfProcessingThread, "init_llm",
+                            lambda self, *args, **kwargs: fake_llm)
+        thread = tool.PdfProcessingThread(str(path), "Anthropic", "model", api_key,
+                                          pages_front="", pages_end="")
+        errors = []
+        thread.processing_error.connect(errors.append)
+        thread.run()
+        return errors, answers
+
+    def test_pdf_without_text_is_not_sent(self, qapp, tmp_path, monkeypatch) -> None:
+        # A scan has no text: the LLM would invent a document
+        errors, left = self.run(
+            monkeypatch, _pdf_without_text(tmp_path / "scan.pdf"), ["{}"] * 3)
+
+        assert left == ["{}"] * 3
+        assert "No text found" in errors[0]
+
+    def test_only_selected_pages_are_read(self, qapp, tmp_path, monkeypatch) -> None:
+        from pypdf import PageObject, PdfWriter
+        from aas_editor.tools.handover_doc_llm.handover_documentation_tool import load_pages
+
+        writer = PdfWriter()
+        for _ in range(20):
+            writer.add_blank_page(width=612, height=792)
+        writer.write(tmp_path / "long.pdf")
+        read = []
+        monkeypatch.setattr(PageObject, "extract_text",
+                            lambda page: read.append(page) or "text")
+
+        docs = load_pages(str(tmp_path / "long.pdf"), "2", "1")
+
+        assert [doc.metadata["page"] for doc in docs] == [0, 1, 19]
+        assert len(read) == 3
+
+
 class TestCloseWhileProcessing:
     """The LLM call cannot be stopped: closing must not wait for it, and its
     late answer must not open a dialog."""
