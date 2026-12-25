@@ -351,6 +351,21 @@ class TestSchemaCheck:
         position = item.data(Qt.ItemDataRole.UserRole)
         assert text.encode()[position:].startswith(b'"1bad"')
 
+    def test_unsorted_problems_between_non_ascii_text_marked(self, view) -> None:
+        from aas_editor.utils.json_check import Problem
+
+        text = '["ü", "x", "€", "y"]'
+        starts = [text.index('"y"'), text.index('"x"')]
+        view.checker = lambda _: [Problem((), "bad", s, s + 3, 1) for s in starts]
+        view.editor.setText(text)
+        view.runCheck()
+        editor = view.editor
+        marked = [editor.SendScintilla(editor.SCI_INDICATORVALUEAT,
+                                       view.PROBLEM_INDICATOR, i)
+                  for i in range(len(text.encode()))]
+        found = bytes(b for b, m in zip(text.encode(), marked) if m)
+        assert found == b'"x""y"'
+
     def test_clicking_problem_jumps_to_its_line(self, view) -> None:
         text = self.setText(view, dict(self.PROPERTY, idShort="1bad"))
         view.problemList.itemClicked.emit(view.problemList.item(0))

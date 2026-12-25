@@ -126,13 +126,11 @@ class JsonView(QWidget):
             self._problems = [Problem((), f"Could not be checked: {e}", 0, 1, 1)]
         editor = self.editor
         self._clearMarks()
-        isAscii = text.isascii()  # then a character is a byte: no encode per problem
-        for problem in self._problems:
-            if isAscii:
-                start, end = problem.start, problem.end
-            else:
-                start = len(text[:problem.start].encode())
-                end = start + len(text[problem.start:problem.end].encode())
+        done = start = 0  # characters and their bytes: problems come in text order
+        for problem in sorted(self._problems, key=lambda p: p.start):
+            start += len(text[done:problem.start].encode())
+            done = problem.start
+            end = start + len(text[problem.start:problem.end].encode())
             editor.SendScintilla(editor.SCI_INDICATORFILLRANGE, start,
                                  max(1, end - start))
             editor.markerAdd(problem.line - 1, self.PROBLEM_MARKER)
