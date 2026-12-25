@@ -70,7 +70,7 @@ DEFAULT_MAINWINDOW_SIZE = QSize(1194, 624)
 MAX_FONT_SIZE = 60
 MIN_FONT_SIZE = 6
 DEFAULT_FONT = QFont()
-DEFAULT_FONT.setWeight(40)
+DEFAULT_FONT.setWeight(QFont.Weight.Normal)
 DEFAULT_FONT.setPointSize(12)
 
 MAX_UNDOS = 50  # steps of all files and views together
