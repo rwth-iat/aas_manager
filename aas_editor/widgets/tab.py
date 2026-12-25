@@ -238,13 +238,15 @@ class ItemPane(QWidget):
     def openPrevItem(self):
         if self.prevItems:
             prevItem = self.prevItems.pop()
-            self.nextItems.append(self.packItem)
+            if self.packItem.isValid():
+                self.nextItems.append(self.packItem)
             self._openItem(QModelIndex(prevItem))
 
     def openNextItem(self):
         if self.nextItems:
             nextItem = self.nextItems.pop()
-            self.prevItems.append(self.packItem)
+            if self.packItem.isValid():
+                self.prevItems.append(self.packItem)
             self._openItem(QModelIndex(nextItem))
 
     def openEmptyItem(self):
@@ -273,7 +275,9 @@ class ItemPane(QWidget):
         self.attrsTreeView.newPackItem(self.packItem)
         self._updateViews()
         self.currItemChanged.emit(QModelIndex(self.packItem))
+        self._updateNavActs()
 
+    def _updateNavActs(self) -> None:
         self.forwardAct.setEnabled(bool(self.nextItems))
         self.backAct.setEnabled(bool(self.prevItems))
 
@@ -285,11 +289,24 @@ class ItemPane(QWidget):
 
     def _onRowsRemoved(self) -> None:
         """A removed object leaves no stale view or history entry behind."""
-        self.prevItems = [i for i in self.prevItems if i.isValid()]
-        self.nextItems = [i for i in self.nextItems if i.isValid()]
+        self.prevItems = self._remaining(self.prevItems)
+        self.nextItems = self._remaining(self.nextItems)
+        self._updateNavActs()
         if not self.packItem.isValid() and self.pathBar.segments \
                 and self._rebuilt is None:  # rebuilt: found again in _onDataChanged
             self.openEmptyItem()
+
+    def _remaining(
+        self, items: List[QPersistentModelIndex]
+    ) -> List[QPersistentModelIndex]:
+        """History without removed items and steps that change nothing."""
+        kept = []
+        for item in items:
+            if item.isValid() and item not in kept[-1:]:
+                kept.append(item)
+        if kept[-1:] == [self.packItem]:
+            kept.pop()
+        return kept
 
     def _openRebuilt(self) -> None:
         """The rows are rebuilt (their last signal): show the object's new row."""

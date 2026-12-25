@@ -164,6 +164,40 @@ def test_removed_object_empties_pane(pane, pack) -> None:  # noqa: F811
     assert pane.pathBar.segments == []  # the pane shows nothing, not a stale object
 
 
+def deleteRow(pane, index) -> None:
+    from aas_editor.settings.app_settings import CLEAR_ROW_ROLE, NOT_GIVEN
+
+    pane.keep.model().setData(index, NOT_GIVEN, CLEAR_ROW_ROLE)
+
+
+def test_history_skips_removed_item(pane, pack) -> None:  # noqa: F811
+    phone, email = phoneIndex(pane, pack), emailIndex(pane, pack)
+    submodel = indexOf(pane, (pack, objectsOf(pack)["submodel"]))
+    for index in (phone, submodel, email, submodel):
+        pane.openItem(index)
+    deleteRow(pane, email)
+    pane.backAct.trigger()  # not to the submodel, which is shown already
+    assert pane.packItem == phone
+    assert not pane.backAct.isEnabled()
+
+
+def test_back_is_off_when_all_earlier_items_are_removed(
+        pane, pack) -> None:  # noqa: F811
+    pane.openItem(emailIndex(pane, pack))
+    pane.openItem(phoneIndex(pane, pack))
+    deleteRow(pane, emailIndex(pane, pack))
+    assert not pane.backAct.isEnabled()
+
+
+def test_back_from_removed_item_leaves_no_forward(pane, pack) -> None:  # noqa: F811
+    pane.openItem(emailIndex(pane, pack))
+    pane.openItem(phoneIndex(pane, pack))
+    deleteRow(pane, phoneIndex(pane, pack))
+    pane.backAct.trigger()
+    assert pane.packItem == emailIndex(pane, pack)
+    assert not pane.forwardAct.isEnabled()
+
+
 def test_rebuilt_row_stays_shown(pane, pack) -> None:  # noqa: F811
     """An edit of an ancestor rebuilds the rows below it: the object is still there."""
     from aas_editor.settings.app_settings import OBJECT_ROLE
