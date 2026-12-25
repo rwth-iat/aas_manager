@@ -81,7 +81,6 @@ ATTR_ORDER = (
     "administration",
     "id",
 )
-PREFERRED_LANGS_ORDER = ("en-us", "en", "de")
 
 SHELLS = "shells"
 SUBMODELS = "submodels"

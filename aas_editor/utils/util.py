@@ -119,7 +119,7 @@ def removeHiddenAttrs(attrs: List[str], cls) -> List[str]:
     return attrs
 
 
-def simplifyInfo(obj, attrName: str = "") -> str:
+def simplifyInfo(obj) -> str:
     if isinstance(obj, bytes):  # a big blob: its text would be built at every paint
         obj = obj[:settings.MAX_SIGNS_TO_SHOW + 1]
     res = str(obj)
@@ -136,8 +136,6 @@ def simplifyInfo(obj, attrName: str = "") -> str:
             res = util_type.getTypeName(obj)
         elif isinstance(obj, Enum):
             res = obj.name
-        elif isinstance(obj, dict) and attrName == "description":
-            res = getDescription(obj)
         elif res.startswith("<") and res.endswith(">"):  # if no repr for obj
             return ""
     except Exception:
@@ -152,14 +150,6 @@ def getLimitStr(obj, max_sgns=settings.MAX_SIGNS_TO_SHOW) -> str:
     except Exception as e:
         logging.exception(e)
     return str(obj)
-
-
-def getDescription(descriptions: dict) -> str:
-    if descriptions:
-        for lang in settings.PREFERRED_LANGS_ORDER:
-            if lang in descriptions:
-                return descriptions.get(lang)
-        return tuple(descriptions.values())[0]
 
 
 def getDefaultVal(objType: Type, param: str, default=settings.NOT_GIVEN):

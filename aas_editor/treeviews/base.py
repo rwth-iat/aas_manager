@@ -190,13 +190,6 @@ class HeaderView(QHeaderView):
         for i in range(1, self.count()):
             self.hideSection(i)
 
-    def hideSectionWithName(self, name: str):
-        for i in range(1, self.count()):
-            if self.text(i) == name:
-                self.hideSection(i)
-                return True
-        return False
-
     def showSectionWithNames(self, names: typing.List[str], only=False):
         if only:
             self.hideAllSections()

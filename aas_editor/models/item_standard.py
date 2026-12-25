@@ -57,7 +57,7 @@ class StandardItem(QObject):
 
     @property
     def displayValue(self):
-        return simplifyInfo(self.obj, self.objectName)
+        return simplifyInfo(self.obj)
 
     @property
     def obj(self):

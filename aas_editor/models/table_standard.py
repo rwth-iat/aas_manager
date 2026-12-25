@@ -407,11 +407,6 @@ class StandardTable(QAbstractItemModel):
                                              value=NOT_GIVEN, role=CLEAR_ROW_ROLE))
         return itemIndex
 
-    def insertRows(self, row: int, count: int, parent: QModelIndex = ...) -> bool:
-        self.beginInsertRows(parent, row, row + count - 1)
-        self.endInsertRows()
-        return True
-
     def beingRemoved(self, index: QModelIndex) -> bool:
         """True if index or one of its parents is in the rows being removed."""
         if self.removing is None:
