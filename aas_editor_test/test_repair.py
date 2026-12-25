@@ -442,3 +442,14 @@ def test_broken_rels_cannot_be_repaired(repair, tmp_path) -> None:
         package.writestr("_rels/.rels", "<not xml")
     with pytest.raises(ValueError, match="No AAS part"):
         repair.openFile(file)  # a message for the user, not a crash
+
+
+def test_long_file_name_leaves_room_for_the_buttons(repair, tmp_path) -> None:
+    file = tmp_path / f"{'long_name_' * 15}.json"
+    file.write_text(json.dumps(ENVIRONMENT))
+    repair.openFile(file)
+    repair.resize(500, 400)
+    repair.grab()  # lays out
+    for button in (repair.saveBtn, repair.closeBtn):
+        assert button.width() >= button.sizeHint().width()
+    assert repair.width() == 500
