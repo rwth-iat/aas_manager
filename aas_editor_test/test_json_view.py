@@ -256,6 +256,15 @@ class TestFindReplace:
         assert view.findCount.text() == "Invalid replacement"
         assert view.editor.text() == original
 
+    def test_unknown_group_name_shows_error(self, view) -> None:
+        view.regexBtn.setChecked(True)
+        self.find(view, "(24)1")
+        view.replaceLine.setText(r"\g<year>")
+        for replace in (view.replaceCurrent, view.replaceAll):
+            view.findCount.clear()
+            replace()
+            assert view.findCount.text() == "Invalid replacement"
+
     def test_escape_closes(self, qapp, view) -> None:
         from PyQt6.QtCore import Qt
         from PyQt6.QtTest import QTest

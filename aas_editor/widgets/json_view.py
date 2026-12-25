@@ -417,7 +417,7 @@ class JsonView(QWidget):
         match = self._matches[self._current]
         try:
             replacement = self._replacement(match)
-        except re.error:  # e.g. \p or a group the regex does not have
+        except (re.error, IndexError):  # e.g. \p or a group the regex lacks
             self.findCount.setText("Invalid replacement")
             return
         self._select()
@@ -438,7 +438,7 @@ class JsonView(QWidget):
             # Empty matches are not counted or shown: they are not replaced either
             newText = regex.sub(lambda m: self._replacement(m) if m.group() else "",
                                 text)
-        except re.error:
+        except (re.error, IndexError):
             self.findCount.setText("Invalid replacement")
             return
         self.editor.beginUndoAction()
