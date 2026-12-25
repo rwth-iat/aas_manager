@@ -668,3 +668,33 @@ def test_edit_of_immutable_object_is_no_bug_report(packModel, submodel) -> None:
     key = model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:y")
     assert not detail.setData(keys, key, ADD_ITEM_ROLE)
     assert isUserError(detail.lastErrorMsg), detail.lastErrorMsg
+
+
+def test_reload_of_a_group_lists_only_its_type(packModel, submodel) -> None:
+    from aas_editor.settings.app_settings import NOT_GIVEN, OBJECT_ROLE, UPDATE_ROLE
+
+    packModel.addItem(model.ConceptDescription("urn:cd"),
+                      groupOf(packModel, "concept_descriptions"))
+    group = groupOf(packModel, "submodels")
+    packModel.setData(group, NOT_GIVEN, UPDATE_ROLE)
+    assert [packModel.index(row, 0, group).data(OBJECT_ROLE)
+            for row in range(packModel.rowCount(group))] == [submodel]
+
+
+def test_undo_after_reload_changes_the_same_submodel(packModel) -> None:
+    """A set may list its objects in another order than they were added."""
+    from aas_editor.models.table_standard import history
+    from aas_editor.settings.app_settings import NOT_GIVEN, UPDATE_ROLE
+
+    added = [model.Submodel(f"urn:n{i}", id_short=f"N{i}") for i in range(8)]
+    for sm in added:
+        packModel.addItem(sm, groupOf(packModel, "submodels"))
+    column = packModel._columns.index("id_short")
+    for sm in added:
+        assert packModel.setData(
+            find(packModel, sm).siblingAtColumn(column), f"{sm.id_short}x",
+            Qt.ItemDataRole.EditRole)
+    packModel.setData(packModel.index(0, 0), NOT_GIVEN, UPDATE_ROLE)
+    for sm in added:
+        assert history.undo()
+    assert [sm.id_short for sm in added] == [f"N{i}" for i in range(8)]

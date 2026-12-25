@@ -41,7 +41,7 @@ SetDataItem = namedtuple("SetDataItem", ("index", "value", "role"))
 Reinsert = namedtuple("Reinsert", ("obj", "row"))
 # item: what undoes the change in model; pack: the file it changed;
 # top: its top-level row, which moves when rows above it go (a file closed);
-# path: rows from the top to item.index, and its column
+# path: (row, its object) from the top to item.index, and its column
 HistoryEntry = namedtuple("HistoryEntry",
                           ("model", "item", "pack", "top", "path", "column"))
 Step = List[HistoryEntry]
@@ -72,7 +72,7 @@ class History(QObject):
         path = []
         top = parent = index
         while parent.isValid():
-            path.insert(0, parent.row())
+            path.insert(0, (parent.row(), model.objByIndex(parent).obj))
             top, parent = parent, parent.parent()
         entry = HistoryEntry(model, item, model.data(index, PACKAGE_ROLE),
                              QPersistentModelIndex(top), path, index.column())
@@ -137,16 +137,21 @@ class History(QObject):
     def _index(entry: HistoryEntry) -> QModelIndex:
         """The entry's row; found again by its path if the rows were rebuilt.
 
-        Undone in reverse order, the tree has the shape it had at record time.
+        Undone in reverse order, the tree has the shape it had at record time,
+        but a set (e.g. the submodels of a file) may list its objects in another
+        order: the object tells the row then.
         """
         if entry.item.index.isValid():
             return QModelIndex(entry.item.index)
-        rows = list(entry.path)
-        if rows and entry.top.isValid():
-            rows[0] = entry.top.row()
+        path = list(entry.path)
+        if path and entry.top.isValid():
+            path[0] = (entry.top.row(), path[0][1])
         index = QModelIndex()
-        for depth, row in enumerate(rows, start=1):
-            column = entry.column if depth == len(rows) else 0
+        for depth, (row, obj) in enumerate(path, start=1):
+            objs = [item.obj for item in entry.model.objByIndex(index).children()]
+            if row >= len(objs) or objs[row] is not obj:
+                row = next((i for i, other in enumerate(objs) if other is obj), row)
+            column = entry.column if depth == len(path) else 0
             index = entry.model.index(row, column, index)
         return index
 
