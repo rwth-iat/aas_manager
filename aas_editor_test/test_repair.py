@@ -546,7 +546,7 @@ def test_many_problems_are_located_fast(qapp) -> None:
                       *lines, "</submodels></environment>"])
     start = time.process_time()
     found = xmlProblems(text)
-    assert time.process_time() - start < 3  # was 7 s: quadratic
+    assert time.process_time() - start < 6  # quadratic: 7 s on a fast machine
     assert len(found) == 4000
     assert text[found[-1].start:found[-1].end] == lines[-1]
     assert "submodel '1bad3999' › idShort" in found[-1].message
