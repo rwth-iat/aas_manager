@@ -27,7 +27,8 @@ import mimetypes
 import pyecma376_2
 from pyecma376_2.package_model import normalize_part_name
 
-from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter
+from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter, \
+    RELATIONSHIP_TYPE_AAS_SUPL
 from basyx.aas.adapter.json import write_aas_json_file, read_aas_json_file_into
 from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into
 from basyx.aas.util import traversal
@@ -223,9 +224,32 @@ class Package:
         elif fileType == ".aasx":
             with AASXReader(self.file.as_posix(), failsafe=failsafe) as reader:
                 reader.read_into(self.objStore, self.fileStore)
+                self._readUnreferencedFiles(reader.reader)
                 self._readMetadata(reader)
         else:
             raise TypeError("Wrong file type:", self.file.suffix)
+
+    def _readUnreferencedFiles(self, package: pyecma376_2.ZipPackageReader) -> None:
+        """Files of the AAS parts that no element refers to: basyx skips them."""
+        def related(source: str, *types: str) -> list[str]:
+            # The end only: older files write other relationship URLs
+            return [part for type_, parts
+                    in package.get_related_parts_by_type(source).items()
+                    if type_.rsplit("/", 1)[-1] in types for part in parts]
+
+        for origin in related("/", "aasx-origin"):
+            for spec in related(origin, "aas-spec"):
+                for source in [spec, *related(spec, "aas-spec-split")]:
+                    for name in related(source, "aas-suppl"):
+                        if self.fileStore.nameOfPart(name) is not None:
+                            continue
+                        try:
+                            with package.open_part(name) as part:
+                                self.fileStore.add_file(
+                                    name, part, package.get_content_type(name))
+                        except Exception:  # e.g. the part is missing or damaged
+                            logging.warning(f"Embedded file unreadable, not kept: "
+                                            f"{name}", exc_info=True)
 
     def _readMetadata(self, reader: AASXReader) -> None:
         """Package metadata and thumbnail, written back on save; optional extras."""
@@ -258,6 +282,7 @@ class Package:
 
         fileType = target.suffix.lower().strip()
         if fileType == ".aasx":
+            referenced = self._referencedFiles()
             missing = self.missingSupplementaryFiles()
             if missing:
                 raise ValueError(
@@ -280,15 +305,28 @@ class Package:
 
             elif fileType == ".aasx":
                 with AASXWriter(tmp_path.as_posix()) as writer:
-                    writer.write_all_aas_objects("/aasx/data.{}".format("json" if self.writeJsonInAasx else "xml"),
-                                                 self.objStore, self.fileStore, self.writeJsonInAasx)
+                    # basyx writes only the files that elements refer to
+                    others = [name for name in self.fileStore if name not in referenced]
+                    writer.write_all_aas_objects(
+                        f"/aasx/data.{'json' if self.writeJsonInAasx else 'xml'}",
+                        self.objStore, self.fileStore, self.writeJsonInAasx,
+                        additional_relationships=[
+                            pyecma376_2.OPCRelationship(
+                                f"other{i}", RELATIONSHIP_TYPE_AAS_SUPL,
+                                name.replace(" ", "%20"),
+                                pyecma376_2.OPCTargetMode.INTERNAL)
+                            for i, name in enumerate(others)])
+                    for name in others:
+                        with writer.writer.open_part(
+                                name, self.fileStore.get_content_type(name)) as part:
+                            self.fileStore.write_file(name, part)
                     properties = self.coreProperties or pyecma376_2.OPCCoreProperties()
                     properties.modified = datetime.now()
                     writer.write_core_properties(properties)
                     if self.thumbnail:
                         name = self.thumbnail[0]
-                        if name in writer._supplementary_part_names:
-                            # Also the shell's thumbnail, already written:
+                        if self.fileStore.nameOfPart(name) is not None:
+                            # Also an embedded file, already written:
                             # only relate it.
                             # shortcut: private attribute of basyx's writer,
                             # until it has an API
@@ -307,6 +345,11 @@ class Package:
 
     def missingSupplementaryFiles(self) -> list[str]:
         """Local files referenced by File elements or thumbnails, but not stored."""
+        return sorted(name for name in self._referencedFiles()
+                      if name not in self.fileStore)
+
+    def _referencedFiles(self) -> set[str]:
+        """Local files referenced by File elements or thumbnails."""
         names = []
         for shell in self.shells:
             thumbnail = shell.asset_information.default_thumbnail
@@ -316,9 +359,8 @@ class Package:
             names.extend(element.value for element in traversal.walk_submodel(submodel)
                          if isinstance(element, File) and element.value)
         # Same rule as the AASX writer: absolute and network URIs are not local
-        local = [name for name in names
-                 if not name.startswith("//") and ":" not in name.split("/")[0]]
-        return sorted({name for name in local if name not in self.fileStore})
+        return {name for name in names
+                if not name.startswith("//") and ":" not in name.split("/")[0]}
 
     def _recovery_stem(self, writer: str) -> str:
         # Per writer: instances editing the same file keep their own recovery

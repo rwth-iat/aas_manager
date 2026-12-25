@@ -331,6 +331,28 @@ class TestPackageWrite:
                 for element in next(iter(reopened.submodels)).submodel_element} \
             == {"File0": b"/A.txt", "File1": b"/a.txt"}
 
+    def test_unreferenced_files_are_kept(self, qapp: object, tmp_path: Path) -> None:
+        # Added under Files, or only related in a package of another tool
+        import zipfile
+
+        pkg = Package()
+        pkg.add(self._submodelWithFiles("/used.txt"))
+        for name in ("/used.txt", "/My manual.txt"):
+            pkg.fileStore.add_file(name, io.BytesIO(name.encode()), "text/plain")
+        pkg.thumbnail = ("/my%20manual.txt", b"old", "text/plain")
+        out = tmp_path / "out.aasx"
+        pkg.write(out)
+        for _ in range(2):
+            pkg = Package(out)
+            for name in ("/used.txt", "/My manual.txt"):
+                stored = pkg.fileStore.nameOfPart(name)
+                assert StoredFile(stored, pkg.fileStore).value == name.encode()
+            assert len(pkg.fileStore) == 2
+            with zipfile.ZipFile(out) as package:
+                parts = [name.lower() for name in package.namelist()]
+            assert len(parts) == len(set(parts))
+            pkg.write()
+
     @staticmethod
     def _submodelWithFiles(*names: str) -> Submodel:
         return Submodel("urn:files", submodel_element=[
