@@ -22,7 +22,7 @@ from basyx.aas.adapter.aasx import DictSupplementaryFileContainer
 from basyx.aas.model import ConstrainedList, NamespaceSet, Reference
 
 from aas_editor.models import StandardItem
-from aas_editor.package import Package, StoredFile
+from aas_editor.package import Package
 from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE, ATTRIBUTE_COLUMN, \
     VALUE_COLUMN, PACKAGE_ROLE, PACK_ITEM_ROLE, DEFAULT_FONT, ADD_ITEM_ROLE, CLEAR_ROW_ROLE, \
     DATA_CHANGE_FAILED_ROLE, IS_LINK_ROLE, TYPE_COLUMN, \
@@ -687,11 +687,13 @@ class StandardTable(QAbstractItemModel):
             if isinstance(parentObj, (MutableSequence, *DICT_TYPES, AbstractSet,
                                       DictSupplementaryFileContainer)):
                 if isinstance(parentObj, DictSupplementaryFileContainer):
-                    # A copy outside the package: undo adds the file again
+                    # Kept outside the package: undo adds the file again, as the
+                    # same object: older steps (a rename) are of it
+                    oldValue, name = child.obj, child.obj.name
                     kept = DictSupplementaryFileContainer()
-                    oldValue = StoredFile(kept.add_file(
-                        child.obj.name, child.obj.file(), child.obj.mime_type), kept)
-                    parentObj.delete_file(child.obj.name)
+                    kept.add_file(name, oldValue.file(), oldValue.mime_type)
+                    parentObj.delete_file(name)
+                    oldValue.setFileStore(name, kept)
                 elif isinstance(parentObj, MutableSequence):
                     oldValue = parentObj.pop(currRow)
                 elif isinstance(parentObj, DICT_TYPES):
