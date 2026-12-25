@@ -31,7 +31,7 @@ from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets import SearchBar, ToolBar
 from aas_editor.widgets import LineEdit
 from aas_editor.views import ItemView, specificViews
-from aas_editor.widgets.json_view import JsonView
+from aas_editor.widgets.json_view import JsonView, objectText
 from aas_editor.widgets.repair_view import RepairView
 from basyx.aas.model import Referable
 
@@ -414,6 +414,16 @@ class ItemPane(QWidget):
 
     def _applyJson(self, obj: object) -> None:
         index = QModelIndex(self.packItem)
+        if objectText(index.data(OBJECT_ROLE)) != self.jsonView.baseText \
+                and QMessageBox.question(
+                    self, "Object changed meanwhile",
+                    f"{index.data(NAME_ROLE)} was changed elsewhere after you began to "
+                    f"edit its JSON.\nApply the JSON anyway? The other changes would "
+                    f"be lost.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            self.jsonView.showError("Not applied: the object was changed elsewhere")
+            return
         model = index.model()
         if not model.setData(index, obj, Qt.ItemDataRole.EditRole):
             source = model.sourceModel() if hasattr(model, "sourceModel") else model

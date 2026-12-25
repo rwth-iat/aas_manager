@@ -151,6 +151,29 @@ def test_json_shows_element_added_elsewhere(pane, pack) -> None:  # noqa: F811
     assert "Fax" in [e.id_short for e in elements]
 
 
+@pytest.mark.parametrize("answer, value", [("Yes", "+49 000"), ("No", "detail")])
+def test_apply_over_edits_made_elsewhere_asks(pane, pack, monkeypatch,  # noqa: F811
+                                              answer, value) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.settings.app_settings import NAME_ROLE, VALUE_COLUMN
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a)
+                        or getattr(QMessageBox.StandardButton, answer))
+    view = openJson(pane, phoneIndex(pane, pack))
+    edited(view, lambda d: d.update(value="+49 000"))
+    attrs = pane.attrsTreeView.model()
+    [row] = [r for r in range(attrs.rowCount())
+             if attrs.index(r, 0).data(NAME_ROLE) == "value"]
+    assert attrs.setData(attrs.index(row, VALUE_COLUMN), "detail",
+                         Qt.ItemDataRole.EditRole)
+    assert view.apply() is (answer == "Yes")
+    assert len(asked) == 1
+    assert pane.packItem.data(OBJECT_ROLE()).value == value
+    assert view.isDirty() is (answer == "No")  # the typed JSON is still there
+
+
 def test_apply_on_object_with_children_asks_nothing(pane, pack,  # noqa: F811
                                                     monkeypatch) -> None:
     from PyQt6.QtWidgets import QMessageBox

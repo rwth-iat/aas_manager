@@ -47,6 +47,7 @@ class JsonView(QWidget):
         self.checker = checker
         self.rootType = rootType
         self._shownText = ""
+        self.baseText = ""  # of the object the edits started from
         self.editor = JSONEditor(self, lexer)
         self.errorLabel = QLabel(self, wordWrap=True)
         self.errorLabel.setStyleSheet("color: #c0392b;")
@@ -454,12 +455,11 @@ class JsonView(QWidget):
 
     def showObject(self, obj: object) -> None:
         self.obj = obj
-        self.showText(json.dumps(obj, cls=AASToJsonEncoder, indent=2,
-                                 ensure_ascii=False))  # „ü“, not \u201e\u00fc
+        self.showText(objectText(obj))
 
     def showText(self, text: str) -> None:
         """Show text as unchanged: edits after it make the view dirty."""
-        self._shownText = text
+        self._shownText = self.baseText = text
         self.editor.setText(text)
         self.errorLabel.clear()
         self._updateButtons()
@@ -512,6 +512,11 @@ class JsonView(QWidget):
         self.revertBtn.setEnabled(dirty)
         if not dirty and not keepError:
             self.errorLabel.clear()
+
+
+def objectText(obj: object) -> str:
+    return json.dumps(obj, cls=AASToJsonEncoder, indent=2,
+                      ensure_ascii=False)  # „ü“, not \u201e\u00fc
 
 
 class _FindLine(LineEdit):
