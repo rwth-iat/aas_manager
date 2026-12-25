@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.request
 from collections import namedtuple
+from http.client import HTTPException
 from typing import Optional, Tuple
 
 import certifi
@@ -50,10 +51,10 @@ def latestRelease(url: str = RELEASES_API) -> Optional[Release]:
     try:
         with urllib.request.urlopen(request, timeout=10, context=SSL_CONTEXT) as answer:
             data = json.load(answer)
-        release = Release(data["tag_name"].removeprefix("v"), data["html_url"])
+        release = Release(str(data["tag_name"]).removeprefix("v"), data["html_url"])
         versionTuple(release.version)
         return release
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as e:
         logging.info(f"Update check failed: {e}")
         return None
 
