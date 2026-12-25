@@ -49,10 +49,12 @@ class JSONEditor(QsciScintilla):
         self.setColor(QColor("#abb2bf"))  # Default Text Color (Light Grey)
         self.setPaper(QColor("#282c34"))  # Background Color (Dark Grey)
         self.setCaretForegroundColor(QColor("white"))  # Cursor Color
+        self.setMatchedBraceBackgroundColor(QColor("#4b5263"))
+        self.setMatchedBraceForegroundColor(QColor("white"))
 
         # 2. Set Margin (Line Number) Colors
         self.setMarginsBackgroundColor(QColor("#282c34"))
-        self.setMarginsForegroundColor(QColor("#5c6370"))  # Line Number Color
+        self.setMarginsForegroundColor(QColor("#7f848e"))  # Line Number Color
 
         # 3. Configure Lexer Styles (JSON specific)
         # Get the lexer (assuming self.lexer is already set)
@@ -89,7 +91,7 @@ class JSONEditor(QsciScintilla):
             set_style(QsciLexerXML.XMLEnd, "#56b6c2")
             set_style(QsciLexerXML.Entity, "#56b6c2")
             set_style(QsciLexerXML.CDATA, "#98c379")
-            self.setFoldMarginColors(QColor("#282c34"), QColor("#abb2bf"))
+            self.setFoldMarginColors(QColor("#282c34"), QColor("#282c34"))
             return
 
         # --- JSON Syntax Colors (VS Code / One Dark inspired) ---
@@ -117,4 +119,4 @@ class JSONEditor(QsciScintilla):
 
         # 6. Set Folding Colors (optional, for dark mode visibility)
         # Background color for the folding margin
-        self.setFoldMarginColors(QColor("#282c34"), QColor("#abb2bf"))
+        self.setFoldMarginColors(QColor("#282c34"), QColor("#282c34"))
