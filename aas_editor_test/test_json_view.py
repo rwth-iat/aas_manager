@@ -3,6 +3,7 @@ from PyQt6 import QtWebEngineWidgets  # noqa: F401
 import json
 
 import pytest
+from PyQt6.QtCore import Qt
 
 from aas_editor_test.test_deep_search import objectsOf, pack  # noqa: F401  fixture
 from aas_editor_test.test_item_views import (  # noqa: F401  fixture
@@ -426,6 +427,16 @@ class TestCompleteAndFix:
         self.cursorAt(view, '{"modelType": "Property", "idShort": "x", "valueType": "|')
         view.editor.SCN_CHARADDED.emit(ord('"'))
         assert view.editor.isListActive()
+
+    def test_typing_on_keeps_the_list_and_selects(self, view) -> None:
+        from PyQt6.QtTest import QTest
+
+        self.cursorAt(view, '{"modelType": "Property", "|"}')
+        view.showCompletions()
+        QTest.keyClicks(view.editor, "Se")
+        assert view.editor.isListActive()
+        QTest.keyClick(view.editor, Qt.Key.Key_Return)
+        assert '"semanticId": ' in view.editor.text()
 
     def test_double_click_applies_fix(self, view) -> None:
         view.editor.setText(json.dumps({"modelType": "Property", "idShort": "x"},

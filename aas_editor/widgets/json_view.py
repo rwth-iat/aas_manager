@@ -209,6 +209,10 @@ class JsonView(QWidget):
 
     def _initCompletion(self) -> None:
         self._completion: Optional[Completion] = None
+        editor = self.editor
+        # The list is not alphabetical: without this, typing on finds no item
+        editor.SendScintilla(editor.SCI_AUTOCSETORDER, editor.SC_ORDER_CUSTOM)
+        editor.SendScintilla(editor.SCI_AUTOCSETIGNORECASE, True)
         QShortcut(QKeySequence(COMPLETION_KEYS), self.editor,
                   activated=self.showCompletions,
                   context=Qt.ShortcutContext.WidgetShortcut)
