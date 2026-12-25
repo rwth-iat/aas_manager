@@ -535,21 +535,25 @@ def test_opens_the_part_with_problems(repair, tmp_path) -> None:
     assert repair.part == "aasx/1.json"
 
 
-def test_many_problems_are_located_fast(qapp) -> None:
-    import time
-
+def test_many_problems_are_located_fast(qapp, monkeypatch) -> None:
+    from aas_editor.utils import file_check
     from aas_editor.widgets.repair_view import xmlProblems
 
+    # Counted, not timed: it asked for the name of every sibling for each problem
+    names = []
+    qName = file_check.etree.QName
+    monkeypatch.setattr(file_check.etree, "QName",
+                        lambda element: names.append(1) or qName(element))
+
     lines = [f"<submodel><idShort>1bad{i}</idShort><id>u{i}</id></submodel>"
-             for i in range(4000)]
+             for i in range(500)]
     text = "\n".join(['<environment xmlns="https://admin-shell.io/aas/3/1"><submodels>',
                       *lines, "</submodels></environment>"])
-    start = time.process_time()
     found = xmlProblems(text)
-    assert time.process_time() - start < 6  # quadratic: 7 s on a fast machine
-    assert len(found) == 4000
+    assert len(names) < 10 * len(found)
+    assert len(found) == 500
     assert text[found[-1].start:found[-1].end] == lines[-1]
-    assert "submodel '1bad3999' › idShort" in found[-1].message
+    assert "submodel '1bad499' › idShort" in found[-1].message
 
 
 def test_line_numbers_of_long_files_are_not_cut(qapp) -> None:
