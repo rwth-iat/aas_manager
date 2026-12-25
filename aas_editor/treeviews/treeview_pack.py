@@ -1184,7 +1184,11 @@ class PackTreeView(TreeView):
             super(PackTreeView, self).onOneItemDelClear(index)
         else:
             parentObjType = type(index.data(OBJECT_ROLE))
-            defaultVal = getDefaultVal(parentObjType, attribute)
+            try:
+                defaultVal = getDefaultVal(parentObjType, attribute)
+            except AttributeError:
+                QMessageBox.warning(self, "Not changed", f"{attribute} is required")
+                return
             self._setItemData(index, defaultVal, Qt.ItemDataRole.EditRole)
 
     def isPasteOk(self, index: QModelIndex) -> bool:

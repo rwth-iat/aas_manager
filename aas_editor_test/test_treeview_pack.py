@@ -246,6 +246,30 @@ def test_only_files_are_pasted_on_the_files_group(
     assert list(files) == ["/a.png", "/a_0001.png"]
 
 
+def test_clearing_a_required_column_is_refused(
+        qapp: object, aasx_file: Path, monkeypatch) -> None:
+    from PyQt6.QtCore import QModelIndex
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.models import PacksTable, PackTreeViewItem
+    from aas_editor.package import Package
+    from aas_editor.settings.app_settings import OBJECT_ROLE
+    from aas_editor.treeviews.treeview_pack import PackTreeView
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: shown.append(args[-1]))
+    pack = Package(aasx_file)
+    view = PackTreeView()
+    columns = ["object", "object value", "type", "typehint", "id_short"]
+    view.setModelWithProxy(PacksTable(columns, PackTreeViewItem(None, None)))
+    view.add_pack_to_tree(pack)
+    element = next(iter(next(iter(pack.submodels)).submodel_element))
+    [index] = view.model().match(QModelIndex(), OBJECT_ROLE, element, hits=1)
+    idShort = element.id_short
+    view.onOneItemDelClear(index.siblingAtColumn(4))
+    assert shown == ["id_short is required"] and element.id_short == idShort
+
+
 def test_template_label_names_version() -> None:
     from aas_editor.treeviews.treeview_pack import templateMenuPath
 
