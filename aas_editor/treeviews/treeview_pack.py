@@ -893,6 +893,8 @@ class PackTreeView(TreeView):
             return
 
         if packItem.isValid():
+            if not self._resolveUnappliedJson(pack):
+                return
             try:
                 if pack.changed:
                     dialog = QMessageBox(
@@ -946,7 +948,18 @@ class PackTreeView(TreeView):
         # As it was opened (tolerantly or not); closing dropped its undo steps
         self.openPack(str(pack.file), failsafe=bool(pack.dropped))
 
+    def _resolveUnappliedJson(self, pack: Optional[Package] = None) -> bool:
+        """Closing pack (None: all) drops JSON typed for it but not applied: ask
+        first. False if cancelled."""
+        from aas_editor.widgets.tab import ItemPane
+
+        panes = [*self.window().findChildren(ItemPane), *ItemPane.openedWindows]
+        return all(pane._resolveUnappliedJson(quitting=True) for pane in panes
+                   if pack is None or pane.packItem.data(PACKAGE_ROLE) is pack)
+
     def closeAllFilesWithDialog(self):
+        if not self._resolveUnappliedJson():
+            return
         self.updateWindowModified()
         if self.isWindowModified():
             dialog = QMessageBox(QMessageBox.Icon.NoIcon, f"Close all AAS files",

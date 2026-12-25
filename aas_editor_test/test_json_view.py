@@ -531,6 +531,29 @@ class TestCompleteAndFix:
         assert "valueType" not in view.editor.text()
 
 
+@pytest.mark.parametrize("closeName", ["closeFileWithDialog",
+                                       "closeAllFilesWithDialog"])
+def test_closing_file_asks_about_unapplied_json(pane, pack, monkeypatch,  # noqa: F811
+                                                closeName) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    from aas_editor.widgets.tab import ItemPane
+
+    monkeypatch.setattr(ItemPane, "openedWindows", [pane])
+    answers = ["Cancel", "Discard"]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k:
+                        getattr(QMessageBox.StandardButton, answers.pop(0)))
+    tree, phone = pane.keep, phoneIndex(pane, pack)
+    tree.setCurrentIndex(phone)
+    pack.changed = False
+    view = openJson(pane, phone)
+    edited(view, lambda d: d.update(value="+49 000"))
+    getattr(tree, closeName)()
+    assert view.isDirty() and pane.packItem.isValid()  # cancelled: still open
+    getattr(tree, closeName)()
+    assert answers == [] and not pane.packItem.isValid()
+
+
 def test_error_shows_markup_in_values_as_text(qapp) -> None:
     from aas_editor.widgets.json_view import JsonView
 
