@@ -132,3 +132,22 @@ def test_item_added_after_a_removal_is_shown_last(qapp) -> None:
     tops = [item.y() for item in box.inputWidgets]
     assert len(tops) == 3 and tops == sorted(tops)
     dialog.reject()
+
+
+def test_generated_id_short_of_a_list_item_is_not_taken_over(qapp) -> None:
+    """basyx names list items itself: pasted into a collection, the item would
+    be saved as 'generated_submodel_list_hack_...'."""
+    from basyx.aas import model
+
+    from aas_editor.dialogs import EditObjDialog
+
+    item = model.Capability(None)
+    parent = model.SubmodelElementList("l", model.Capability, [item])
+    generated = item.id_short
+    dialog = EditObjDialog(model.Capability, None, objVal=item, rmDefParams=False)
+    dialog.accept()
+    new = dialog.getObj2add()
+    assert new.id_short is None
+    assert item.id_short == generated and item.parent is parent
+    parent.value[0] = new  # edited in place: gets a name again
+    assert new.id_short

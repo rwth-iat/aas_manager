@@ -10,7 +10,7 @@
 import copy
 
 from PyQt6.QtGui import QGuiApplication
-from basyx.aas.model import Referable
+from basyx.aas.model import Referable, SubmodelElementList
 
 from typing import Optional
 
@@ -128,6 +128,9 @@ class EditObjDialog(EditDialog):
         if not isoftype(objVal, PreObject):
             objVal = copy.deepcopy(objVal)
         actualizeAASParents(objVal)
+        if isinstance(objVal, Referable) and (objVal.id_short or "").startswith(
+                SubmodelElementList.GENERATED_ID_SHORT_PREFIX):
+            objVal.id_short = None  # basyx names list items itself, anew when added
 
         kwargs = {
             **kwargs,
