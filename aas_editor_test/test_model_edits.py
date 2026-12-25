@@ -339,6 +339,16 @@ class TestUserError:
         assert isUserError(self.message(
             "/app/x.py", "basyx.aas.model.base.AASConstraintViolation"))
 
+    def test_value_of_wrong_type(self, packModel, submodel) -> None:
+        from aas_editor.treeviews.base import isUserError
+
+        prop = model.Property("n", model.datatypes.Int, 1)
+        submodel.submodel_element.add(prop)
+        cell = find(packModel, prop).siblingAtColumn(packModel._columns.index("value"))
+        assert not packModel.setData(cell, "text", Qt.ItemDataRole.EditRole)
+        assert prop.value == 1
+        assert isUserError(packModel.lastErrorMsg)
+
     def test_bug_in_app(self) -> None:
         from aas_editor.treeviews.base import isUserError
 

@@ -109,6 +109,8 @@ def isUserError(message: str) -> bool:
     if error == "AttributeError" and (
             lines[-1].endswith("is immutable") or "has no setter" in lines[-1]):
         return True  # basyx allows it only when the object is created
+    if error == "TypeError" and "cannot be trivially casted into" in lines[-1]:
+        return True  # a value which is not of the value type
     # KeyError and ValueError only where basyx checks its rules, not from a bug here
     raisedIn = next((line for line in reversed(lines)
                      if line.lstrip().startswith("File ")), "")
