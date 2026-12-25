@@ -509,3 +509,20 @@ def test_opens_the_part_with_problems(repair, tmp_path) -> None:
         package.writestr("aasx/1.json", json.dumps(ENVIRONMENT))
     repair.openFile(file)
     assert repair.part == "aasx/1.json"
+
+
+def test_many_problems_are_located_fast(qapp) -> None:
+    import time
+
+    from aas_editor.widgets.repair_view import xmlProblems
+
+    lines = [f"<submodel><idShort>1bad{i}</idShort><id>u{i}</id></submodel>"
+             for i in range(4000)]
+    text = "\n".join(['<environment xmlns="https://admin-shell.io/aas/3/1"><submodels>',
+                      *lines, "</submodels></environment>"])
+    start = time.perf_counter()
+    found = xmlProblems(text)
+    assert time.perf_counter() - start < 3  # was 7 s: quadratic
+    assert len(found) == 4000
+    assert text[found[-1].start:found[-1].end] == lines[-1]
+    assert "submodel '1bad3999' › idShort" in found[-1].message

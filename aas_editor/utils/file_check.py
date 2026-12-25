@@ -146,8 +146,7 @@ def _xmlLocation(document: etree._Element, path: str) -> str:
     steps = []
     for element in [*reversed(list(found[0].iterancestors())), found[0]][1:]:
         name = etree.QName(element).localname
-        idShort = next((c.text for c in element
-                        if etree.QName(c).localname == "idShort" and c.text), None)
+        idShort = element.findtext("{*}idShort")
         steps.append(f"{name} '{idShort}'" if idShort and element is not found[0]
                      else name)
     return " › ".join(steps)

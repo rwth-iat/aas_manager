@@ -9,6 +9,7 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 """Repair an AAS file that cannot be opened: edit its text (for an AASX, its AAS
 part), checked against the schema while typing, then save and open it."""
+import itertools
 import os
 import shutil
 import zipfile
@@ -39,10 +40,11 @@ def backupPath(file: Path) -> Path:
 def xmlProblems(text: str) -> List[Problem]:
     """XML schema problems, each spanning its line (XML errors have no column)."""
     lines = text.split("\n")
+    starts = [0, *itertools.accumulate(len(line) + 1 for line in lines)]
     problems = []
     for found in checkXmlText(text):
         line = min(found.line or 1, len(lines))
-        start = sum(len(lines[i]) + 1 for i in range(line - 1))
+        start = starts[line - 1]
         content = lines[line - 1].rstrip("\r")
         start += len(content) - len(content.lstrip())
         end = max(start + 1, start + len(content.strip()))
