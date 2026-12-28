@@ -25,13 +25,14 @@ from aas_editor.models.table_standard import history
 from aas_editor.settings.app_settings import *
 from aas_editor.settings.icons import FORWARD_ICON, BACK_ICON
 from aas_editor.settings.shortcuts import SC_BACK, SC_FORWARD, SC_SEARCH
-from aas_editor.utils.util import plainTip, showInWebView
+from aas_editor.utils.util import plainTip
 from aas_editor.utils.util_classes import ClassesInfo
 from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets import SearchBar, ToolBar
 from aas_editor.widgets import LineEdit
 from aas_editor.views import ItemView, specificViews
 from aas_editor.widgets.json_view import JsonView, objectText
+from aas_editor.widgets.load_web_btn import LoadWebBtn
 from aas_editor.widgets.repair_view import RepairView
 from basyx.aas.model import Referable
 
@@ -127,6 +128,7 @@ class ItemPane(QWidget):
         globalSettings = QWebEngineProfile.defaultProfile().settings()
         globalSettings.setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, True)
         self.mediaWidget = QWebEngineView()
+        self.loadWebBtn = LoadWebBtn(self.mediaWidget, self)
         self.saveMediaAsBtn = QPushButton(f"Save media as...", self,
                                           toolTip="Save media file as...",
                                           clicked=lambda: self.saveMediaAsWithDialog(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)))
@@ -136,6 +138,7 @@ class ItemPane(QWidget):
         self.mediaViewWidget = QWidget()
         mediaViewWidgetLayout = QVBoxLayout(self.mediaViewWidget)
         mediaViewWidgetLayout.setContentsMargins(0, 0, 0, 0)
+        mediaViewWidgetLayout.addWidget(self.loadWebBtn)
         mediaViewWidgetLayout.addWidget(self.mediaWidget)
         mediaViewWidgetLayout.addWidget(self.saveMediaBtn)
         mediaViewWidgetLayout.addWidget(self.saveMediaAsBtn)
@@ -573,19 +576,19 @@ class ItemPane(QWidget):
             try:
                 mediaContent: "MediaContent" = self.packItem.data(MEDIA_CONTENT_ROLE)
                 if self.packItem.data(IS_URL_MEDIA_ROLE):
-                    self.mediaWidget.page().setUrlRequestInterceptor(None)
+                    self.loadWebBtn.allowWeb()
                     # fromUserInput: www.… gets its http://
                     self.mediaWidget.load(QUrl.fromUserInput(mediaContent.value))
                 else:
                     path = self.packItemObj.value  # of a File: has the extension
-                    showInWebView(
-                        self.mediaWidget,
+                    self.loadWebBtn.showFile(
                         mediaContent.value,
                         mediaContent.content_type,
                         path if isinstance(path, str) else self.packItem.data(NAME_ROLE),
                     )
             except Exception as e:
                 logging.exception(e)
+                self.loadWebBtn.hide()  # of the file before
                 self.mediaWidget.setContent(b"Error occurred while loading media")
             self.mediaWidget.setZoomFactor(1.0)
         elif not self.mediaViewWidget.isHidden():

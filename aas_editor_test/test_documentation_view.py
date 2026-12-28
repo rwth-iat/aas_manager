@@ -221,6 +221,15 @@ def test_temp_files_are_private_and_flat(qapp) -> None:
     assert stat.S_IMODE(os.stat(file.parent).st_mode) == 0o700
 
 
+def test_blocked_web_content_of_a_document_can_be_loaded(example) -> None:
+    view = openView(*example)
+    assert view.loadWebBtn.isHidden()
+    view.loadWebBtn.blocked.emit()
+    assert not view.loadWebBtn.isHidden()
+    select(view, 1)
+    assert view.loadWebBtn.isHidden()
+
+
 def test_big_media_is_shown_from_file(qapp, monkeypatch) -> None:
     from PyQt6.QtWebEngineWidgets import QWebEngineView
 
@@ -256,6 +265,9 @@ def test_big_sound_and_video_can_be_played(qapp, monkeypatch, name, contentType,
     showInWebView(view, b"x" * 3_000_000, contentType, name)
     assert view.settings().testAttribute(
         QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls) is allowed
+    # Never both: a page could send local files away
+    assert view.settings().testAttribute(
+        QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls) is not allowed
 
 
 def test_big_media_cannot_read_other_local_files(qapp, monkeypatch) -> None:

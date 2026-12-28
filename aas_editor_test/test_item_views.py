@@ -252,6 +252,51 @@ def test_embedded_file_does_not_go_online(qapp, pane, pack, server) -> None:  # 
     assert waitUntil(qapp, lambda: "/link" in requested, timeout=20)
 
 
+@pytest.mark.parametrize("size", [0, 1_500_000])  # as content, as a temp file
+def test_blocked_web_content_can_be_loaded(qapp, pane, pack, server, size) -> None:  # noqa: F811
+    from basyx.aas import model
+
+    from aas_editor_test.test_open_async import waitUntil
+
+    address, requested = server
+    title = "onerror='document.title = \"done\"'"
+    o = objectsOf(pack)
+    online, other, local = [
+        model.Blob(name, "text/html", value=f"{html}{' ' * size}".encode())
+        for name, html in (("Online", f"<img src='{address}/image' {title}>"),
+                           ("Other", f"<img src='{address}/other' {title}>"),
+                           ("Local", "<title>done</title>"))]
+    link = model.File("Link", "text/html", value=f"{address}/link")
+    for element in (online, other, local, link):
+        o["submodel"].submodel_element.add(element)
+
+    def show(element) -> None:
+        pane.openItem(indexOf(pane, (pack, o["submodel"], element)))
+
+    def loaded() -> bool:
+        return pane.mediaWidget.title() == "done"
+
+    show(online)
+    if not waitUntil(qapp, loaded, timeout=20):
+        pytest.skip("Chromium shows no pages here")
+    assert not pane.loadWebBtn.isHidden() and requested == []
+    pane.loadWebBtn.click()
+    assert waitUntil(qapp, lambda: "/image" in requested, timeout=20)
+    assert pane.loadWebBtn.isHidden()
+
+    show(other)  # the consent was for one file
+    assert waitUntil(qapp, lambda: not pane.loadWebBtn.isHidden(), timeout=20)
+    assert "/other" not in requested
+
+    show(local)  # nothing blocked: nothing to ask
+    assert waitUntil(qapp, loaded, timeout=20)
+    assert pane.loadWebBtn.isHidden()
+
+    show(link)  # a web address needs no button
+    assert waitUntil(qapp, lambda: "/link" in requested, timeout=20)
+    assert pane.loadWebBtn.isHidden()
+
+
 def test_big_file_is_shown_by_its_file_name(pane, pack, monkeypatch) -> None:  # noqa: F811
     import io
 

@@ -515,24 +515,9 @@ def plainTip(text: str) -> str:
     return Qt.convertFromPlainText(text) if Qt.mightBeRichText(text) else text
 
 
-@functools.cache
-def _offline() -> "QWebEngineUrlRequestInterceptor":
-    """Blocks what a shown file asks from the web with its scripts and images."""
-    from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInfo, \
-        QWebEngineUrlRequestInterceptor
-
-    class Offline(QWebEngineUrlRequestInterceptor):
-        def interceptRequest(self, info: QWebEngineUrlRequestInfo) -> None:
-            if info.requestUrl().scheme() in ("http", "https", "ws", "wss"):
-                info.block(True)
-
-    return Offline()
-
-
 def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
                   name: str) -> None:
-    """Show a file of an untrusted package: it must not go online unasked."""
-    view.page().setUrlRequestInterceptor(_offline())
+    """Only for LoadWebBtn, which blocks the web until the user allows it."""
     if len(QByteArray(data).toPercentEncoding()) < MAX_WEB_CONTENT:
         view.setContent(QByteArray(data), contentType)
     else:
@@ -545,4 +530,9 @@ def showInWebView(view: "QWebEngineView", data: bytes, contentType: str,
             ("audio/", "video/"))
         view.settings().setAttribute(
             QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, isMedia)
+        # Else Qt itself refuses the web, unseen by LoadWebBtn. Never both at once:
+        # a page could send local files away.
+        view.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls,
+            not isMedia)
         view.load(QUrl.fromLocalFile(str(file)))
