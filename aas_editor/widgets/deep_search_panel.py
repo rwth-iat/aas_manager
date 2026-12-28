@@ -12,7 +12,7 @@ import html
 import logging
 import re
 import threading
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Tuple
 
 from PyQt6.QtCore import QModelIndex, QObject, QSize, Qt, QTimer, pyqtBoundSignal, \
     pyqtSignal
@@ -27,6 +27,8 @@ from aas_editor.models.deep_search import DEFAULT_LIMIT, FieldHit, SearchResult,
     deepSearch
 from aas_editor.package import Package, StoredFile
 from aas_editor.settings.icons import CASE_ICON, REGEX_ICON, getCharsIcon
+from aas_editor.utils.util import plainTip
+from aas_editor.utils.util_type import getTypeName
 from aas_editor.widgets.editWidgets import LineEdit
 
 HTML_ROLE = Qt.ItemDataRole.UserRole + 1001  # field row text with marked matches
@@ -63,7 +65,7 @@ class DeepSearchPanel(QWidget):
         self.fieldsLine = LineEdit(
             self, placeholderText="Fields to include, e.g. value, semantic*")
         self.fieldsLine.setClearButtonEnabled(True)
-        self.summaryLabel = QLabel(self)
+        self.summaryLabel = QLabel(self, textFormat=Qt.TextFormat.PlainText)
         self.outdatedBtn = QPushButton("Files changed: refresh results", self,
                                        clicked=self.search, flat=True)
         self.outdatedBtn.hide()
@@ -183,7 +185,7 @@ class DeepSearchPanel(QWidget):
             pack = objHits.objects[0]
             if id(pack) not in fileItems:
                 fileItem = QStandardItem(pack.name)
-                fileItem.setToolTip(str(pack.file))
+                fileItem.setToolTip(plainTip(str(pack.file)))
                 model.appendRow(fileItem)
                 fileItems[id(pack)] = fileItem
             obj = objHits.objects[-1]
@@ -195,7 +197,8 @@ class DeepSearchPanel(QWidget):
                 fieldItem = QStandardItem(f"{fieldLabel(hit.field)}: {hit.text}")
                 fieldItem.setData(_snippetHtml(hit), HTML_ROLE)
                 fieldItem.setData((objHits.objects, hit.field), HIT_ROLE)
-                fieldItem.setToolTip(f"{' › '.join(hit.field)}\n{hit.text}")
+                fieldItem.setToolTip(
+                    plainTip(f"{' › '.join(hit.field)}\n{hit.text}"))
                 objItem.appendRow(fieldItem)
 
     def _icon(self, obj: object) -> QIcon:
@@ -222,7 +225,10 @@ def objectName(obj: object) -> str:
     """idShort, id or file name: how results name an object."""
     if isinstance(obj, (Package, StoredFile)):
         return obj.name
-    return getattr(obj, "id_short", None) or getattr(obj, "id", None) or str(obj)
+    idShort = getattr(obj, "id_short", None) or ""
+    if idShort.startswith("generated_submodel_list_hack_"):  # basyx: item of a list
+        return getTypeName(type(obj))  # as in the file tree
+    return idShort or getattr(obj, "id", None) or str(obj)
 
 
 _INDEX_ROW = re.compile(r"\w+ \d+")  # list/dict rows of the detail tab: "Key 0"

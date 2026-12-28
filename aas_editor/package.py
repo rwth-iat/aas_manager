@@ -20,21 +20,61 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
+from weakref import WeakSet
 from typing import List, Union, Iterable, Optional
 import mimetypes
 
 import pyecma376_2
+from pyecma376_2.package_model import normalize_part_name
 
-from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter
-from basyx.aas.adapter.json import write_aas_json_file, read_aas_json_file_into
-from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into
+from basyx.aas.adapter.aasx import DictSupplementaryFileContainer, AASXReader, AASXWriter, \
+    RELATIONSHIP_TYPE_AAS_SUPL
+from basyx.aas.adapter.json import AASToJsonEncoder, write_aas_json_file, \
+    read_aas_json_file_into
+from basyx.aas.adapter.xml import write_aas_xml_file, read_aas_xml_file_into, \
+    xml_deserialization
 from basyx.aas.util import traversal
 from basyx.aas.model import AssetAdministrationShell, Submodel, ConceptDescription, \
-    SetIdentifiableStore, Key, ModelReference, File
+    Identifiable, SetIdentifiableStore, Key, ModelReference, File, SpecificAssetId, \
+    ValueReferencePair
 
 from aas_editor.settings.defaults import DEFAULT_COMPLETIONS
 from aas_editor.settings.app_settings import AppSettings
 from aas_editor.utils.recovery import delete_recovery_file
+
+_basyxPairToJson = AASToJsonEncoder._value_reference_pair_to_json.__func__
+
+
+def _pairToJson(cls: type, pair: ValueReferencePair) -> dict:
+    """basyx writes "valueId": null for a pair without one and cannot read it back."""
+    data = _basyxPairToJson(cls, pair)
+    if data["valueId"] is None:
+        del data["valueId"]
+    return data
+
+
+AASToJsonEncoder._value_reference_pair_to_json = classmethod(_pairToJson)
+
+_basyxAssetIdFromXml = \
+    xml_deserialization.AASFromXmlDecoder.construct_specific_asset_id.__func__
+
+
+def _assetIdFromXml(cls: type, element: object, **kwargs: object) -> SpecificAssetId:
+    """basyx skips the supplementalSemanticIds of a specificAssetId."""
+    assetId = _basyxAssetIdFromXml(cls, element, **kwargs)
+    ns = xml_deserialization.NS_AAS
+    supplementalIds = element.find(f"{ns}supplementalSemanticIds")
+    if supplementalIds is not None:
+        assetId.supplemental_semantic_id.extend(
+            xml_deserialization._child_construct_multiple(
+                supplementalIds, f"{ns}reference", cls.construct_reference,
+                cls.failsafe))
+    return assetId
+
+
+xml_deserialization.AASFromXmlDecoder.construct_specific_asset_id = \
+    classmethod(_assetIdFromXml)
 
 
 @dataclass
@@ -91,12 +131,86 @@ class _DroppedCollector(logging.Handler):
         return reason.splitlines()[0][:300] if reason else "unknown reason"
 
 
+def validPartName(name: str) -> str:
+    """The name as an AASX part name allows it; a valid name stays as it is.
+
+    pyecma376_2 refuses to write others: umlauts, '#', '[', a dot at the end...
+    """
+    name = re.sub("%(?=2f|5c)", "%25", name, flags=re.I)
+    name = quote(name, safe="/-._~%:@!$&'()*+,;= ")
+    name = re.sub(r"\.(?=/|$)", "%2E", name)
+    return "/" + "/".join(part for part in name.split("/") if part)
+
+
+class PackageFiles(DictSupplementaryFileContainer):
+    """Embedded files under names that can be written into an AASX.
+
+    Part names are case-insensitive there: a file whose name differs only in case
+    gets a new name, else one of both would be lost on saving.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._parts: dict[str, str] = {}  # normalized part name -> name
+        self.handles: WeakSet[StoredFile] = WeakSet()  # the objects of its files
+
+    def nameOfPart(self, name: str) -> Optional[str]:
+        """The stored name of an AASX part, however its name is written."""
+        stored = self._parts.get(normalize_part_name(name))
+        return stored if stored in self else None
+
+    def unusedName(self, name: str) -> str:
+        """The name, numbered if there is such a file, also with the same content:
+        basyx would merge both, and deleting one would delete the other."""
+        name = newName = validPartName(name)
+        number = 1
+        while self.nameOfPart(newName) is not None:
+            newName = self._append_counter(name, number)
+            number += 1
+        return newName
+
+    def rename_file(self, old_name: str, new_name: str) -> str:
+        if self.nameOfPart(validPartName(new_name)) not in (None, old_name):
+            new_name = self.unusedName(new_name)
+        new_name = super().rename_file(old_name, new_name)
+        for file in self.handles:  # a deleted one has left to another store
+            if file._fileStore is self and file._name == old_name:
+                file._name = new_name
+        return new_name
+
+    def _assign_unique_name(self, name: str, sha: bytes, content_type: str) -> str:
+        name = newName = validPartName(name)
+        number = 1
+        while (taken := self.nameOfPart(newName)) is not None:
+            if self._name_map[taken] == (sha, content_type):
+                return taken
+            newName = self._append_counter(name, number)
+            number += 1
+        self._parts[normalize_part_name(newName)] = newName
+        return super()._assign_unique_name(newName, sha, content_type)
+
+
+class _OrderedSet(dict):
+    """What basyx's SetIdentifiableStore needs of a set, in order of adding."""
+    def add(self, obj: Identifiable) -> None:
+        self[obj] = None
+
+    def discard(self, obj: Identifiable) -> None:
+        self.pop(obj, None)
+
+    remove = dict.__delitem__
+
+
 class Package:
     def __init__(self, file: Union[str, Path] = "", failsafe=False):
         """:raise TypeError if file has wrong file type"""
         self.objStore = SetIdentifiableStore()
-        self.fileStore = DictSupplementaryFileContainer()
+        # basyx's set iterates by memory address: other tree rows at each start
+        # shortcut: private attribute, until basyx has a store that keeps the order
+        self.objStore._backend = _OrderedSet()
+        self.fileStore = PackageFiles()
         self.file = file
+        self.failsafe = failsafe  # opened tolerantly
         # What tolerant reading skipped: missing here, lost when saving over the file
         self.dropped: List[DroppedObject] = []
         self.droppedFrom: Path = self.file  # still holds them, also after a Save As
@@ -182,9 +296,32 @@ class Package:
         elif fileType == ".aasx":
             with AASXReader(self.file.as_posix(), failsafe=failsafe) as reader:
                 reader.read_into(self.objStore, self.fileStore)
+                self._readUnreferencedFiles(reader.reader)
                 self._readMetadata(reader)
         else:
             raise TypeError("Wrong file type:", self.file.suffix)
+
+    def _readUnreferencedFiles(self, package: pyecma376_2.ZipPackageReader) -> None:
+        """Files of the AAS parts that no element refers to: basyx skips them."""
+        def related(source: str, *types: str) -> list[str]:
+            # The end only: older files write other relationship URLs
+            return [part for type_, parts
+                    in package.get_related_parts_by_type(source).items()
+                    if type_.rsplit("/", 1)[-1] in types for part in parts]
+
+        for origin in related("/", "aasx-origin"):
+            for spec in related(origin, "aas-spec"):
+                for source in [spec, *related(spec, "aas-spec-split")]:
+                    for name in related(source, "aas-suppl"):
+                        if self.fileStore.nameOfPart(name) is not None:
+                            continue
+                        try:
+                            with package.open_part(name) as part:
+                                self.fileStore.add_file(
+                                    name, part, package.get_content_type(name))
+                        except Exception:  # e.g. the part is missing or damaged
+                            logging.warning(f"Embedded file unreadable, not kept: "
+                                            f"{name}", exc_info=True)
 
     def _readMetadata(self, reader: AASXReader) -> None:
         """Package metadata and thumbnail, written back on save; optional extras."""
@@ -217,6 +354,7 @@ class Package:
 
         fileType = target.suffix.lower().strip()
         if fileType == ".aasx":
+            referenced = self._referencedFiles()
             missing = self.missingSupplementaryFiles()
             if missing:
                 raise ValueError(
@@ -239,15 +377,28 @@ class Package:
 
             elif fileType == ".aasx":
                 with AASXWriter(tmp_path.as_posix()) as writer:
-                    writer.write_all_aas_objects("/aasx/data.{}".format("json" if self.writeJsonInAasx else "xml"),
-                                                 self.objStore, self.fileStore, self.writeJsonInAasx)
+                    # basyx writes only the files that elements refer to
+                    others = [name for name in self.fileStore if name not in referenced]
+                    writer.write_all_aas_objects(
+                        f"/aasx/data.{'json' if self.writeJsonInAasx else 'xml'}",
+                        self.objStore, self.fileStore, self.writeJsonInAasx,
+                        additional_relationships=[
+                            pyecma376_2.OPCRelationship(
+                                f"other{i}", RELATIONSHIP_TYPE_AAS_SUPL,
+                                name.replace(" ", "%20"),
+                                pyecma376_2.OPCTargetMode.INTERNAL)
+                            for i, name in enumerate(others)])
+                    for name in others:
+                        with writer.writer.open_part(
+                                name, self.fileStore.get_content_type(name)) as part:
+                            self.fileStore.write_file(name, part)
                     properties = self.coreProperties or pyecma376_2.OPCCoreProperties()
                     properties.modified = datetime.now()
                     writer.write_core_properties(properties)
                     if self.thumbnail:
                         name = self.thumbnail[0]
-                        if name in writer._supplementary_part_names:
-                            # Also the shell's thumbnail, already written:
+                        if self.fileStore.nameOfPart(name) is not None:
+                            # Also an embedded file, already written:
                             # only relate it.
                             # shortcut: private attribute of basyx's writer,
                             # until it has an API
@@ -266,6 +417,11 @@ class Package:
 
     def missingSupplementaryFiles(self) -> list[str]:
         """Local files referenced by File elements or thumbnails, but not stored."""
+        return sorted(name for name in self._referencedFiles()
+                      if name not in self.fileStore)
+
+    def _referencedFiles(self) -> set[str]:
+        """Local files referenced by File elements or thumbnails."""
         names = []
         for shell in self.shells:
             thumbnail = shell.asset_information.default_thumbnail
@@ -275,9 +431,8 @@ class Package:
             names.extend(element.value for element in traversal.walk_submodel(submodel)
                          if isinstance(element, File) and element.value)
         # Same rule as the AASX writer: absolute and network URIs are not local
-        local = [name for name in names
-                 if not name.startswith("//") and ":" not in name.split("/")[0]]
-        return sorted({name for name in local if name not in self.fileStore})
+        return {name for name in names
+                if not name.startswith("//") and ":" not in name.split("/")[0]}
 
     def _recovery_stem(self, writer: str) -> str:
         # Per writer: instances editing the same file keep their own recovery
@@ -350,7 +505,12 @@ class Package:
         if pack.file.suffix.lower() == ".aasx":
             if pack.file.exists():
                 # Its files, metadata and thumbnail; tolerant: it may be the broken file
-                original = cls(pack.file, failsafe=True)
+                try:
+                    original = cls(pack.file, failsafe=True)
+                except Exception:  # not readable at all: the objects still are
+                    logging.warning(f"Original AASX unreadable, supplementary files "
+                                    f"not recovered: {pack.file}", exc_info=True)
+                    return pack
                 pack.fileStore = original.fileStore
                 pack.coreProperties, pack.thumbnail = (
                     original.coreProperties,
@@ -403,7 +563,8 @@ class Package:
 
     def add(self, obj):
         if isinstance(obj, StoredFile):
-            newName = self.fileStore.add_file(name=obj.name, file=obj.file(), content_type=obj.mime_type)
+            newName = self.fileStore.add_file(self.fileStore.unusedName(obj.name),
+                                              obj.file(), obj.mime_type)
             obj.setFileStore(newName, self.fileStore)
         else:
             self.objStore.add(obj)
@@ -446,7 +607,7 @@ class StoredFile:
 
     @name.setter
     def name(self, new_name: str):
-        if not isinstance(new_name, str) or new_name.strip() == "":
+        if not isinstance(new_name, str) or new_name.strip("/ ") == "":
             raise TypeError("new name must be a non-empty string")
 
         if not self.savedInStore():  # never rename the user's own file on disk
@@ -486,6 +647,8 @@ class StoredFile:
 
         if fileStore is None or isinstance(fileStore, DictSupplementaryFileContainer):
             self._fileStore = fileStore
+            if isinstance(fileStore, PackageFiles):
+                fileStore.handles.add(self)
         else:
             raise TypeError("arg 2 must be of type DictSupplementaryFileContainer or None")
 

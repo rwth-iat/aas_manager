@@ -248,3 +248,23 @@ class TestDialogFieldCheck:
         category.closeClicked.emit()  # its X button
         assert "category" not in form.paramWidgets
         assert dialog.buttonOk.isEnabled()
+
+
+def test_package_files_have_the_icon_of_their_type(qapp) -> None:
+    import io
+
+    from aas_editor.models import StandardItem
+    from aas_editor.package import Package, StoredFile
+    from aas_editor.settings.icons import (
+        FILE_ICON, MIME_IMAGE_ICON, MIME_PDF_ICON, MIME_TEXT_ICON,
+        initialize_all_icons)
+
+    initialize_all_icons()
+    pack = Package()
+    for name, contentType, icon in (("/a.pdf", "application/pdf", MIME_PDF_ICON),
+                                    ("/a.png", "image/png", MIME_IMAGE_ICON),
+                                    ("/a.txt", "text/plain", MIME_TEXT_ICON),
+                                    ("/a.zip", "application/zip", FILE_ICON)):
+        pack.fileStore.add_file(name, io.BytesIO(b"x"), contentType)
+        item = StandardItem(StoredFile(name, pack.fileStore))
+        assert item.icon.cacheKey() == icon.cacheKey(), name

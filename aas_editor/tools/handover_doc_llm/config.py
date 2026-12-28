@@ -10,7 +10,7 @@ def _init_anthropic_chat(model, key):
 
 def _init_vertex_chat(model, key):
     from langchain_google_vertexai import ChatVertexAI
-    return ChatVertexAI(model=model, api_key=key)
+    return ChatVertexAI(model=model)  # takes no key: Google Cloud login
 
 
 def _init_groq_chat(model, key):
@@ -38,13 +38,13 @@ TOOL_DESCRIPTION = \
 
 Usage:
 - Select the LLM provider and model you want to use.
-- Provide your API key for the selected LLM provider.
+- Provide your API key for the selected LLM provider (Google Vertex: sign in with gcloud instead).
 - Drag and drop or select the PDF file you want to use.
 - Check and adjust the extracted data if necessary.
 - The extracted data will be emitted as a HandoverDocumentation Submodel.
 - The submodel will be added to the current or newly created AAS file.
 
-Please consider that the following properties will be not be extracted and have to be provided manually if required:
+Please consider that the following properties will not be extracted and have to be provided manually if required:
 - DocumentVersion: RefersToEntities, BasedOnReferences, TranslationOfEntities, PreviewFile
 """
 

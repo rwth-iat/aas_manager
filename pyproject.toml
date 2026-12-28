@@ -55,6 +55,11 @@ build = [
     "Pillow",  # PyInstaller turns logo.png into the macOS .icns
 ]
 
+# uv installs this group by default, so a plain "uv run pytest" uses this pytest
+# and not a global one; the extra above is for pip and CI
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["aas_editor_test"]

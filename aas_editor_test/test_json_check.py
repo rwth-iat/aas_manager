@@ -105,6 +105,15 @@ class TestCheck:
         [problem] = problems
         assert "Proprety" in problem.message
 
+    @pytest.mark.parametrize("modelType", [[], {}, 5])
+    def test_model_type_that_is_no_text(self, modelType) -> None:
+        from aas_editor.utils.json_check import fieldInfo, locate
+
+        source, problems = check(dict(PROPERTY, modelType=modelType))
+        [problem] = problems
+        assert "modelType" in problem.message
+        assert fieldInfo(locate(source), ("value",)) == "value"
+
 
 class TestCursorAndHover:
     SUBMODEL = {"id": "urn:sm", "modelType": "Submodel", "kind": "Instance",
@@ -206,6 +215,10 @@ class TestCompletions:
 
     def test_nothing_after_a_value(self) -> None:
         assert complete('{"idShort": "x"|}').items == []
+
+    @pytest.mark.parametrize("key", ["C:\\x", "a\tb"])
+    def test_half_written_key_before_the_cursor(self, key: str) -> None:
+        assert complete(f'{{"{key}": "|').items == []
 
 
 def fixed(data) -> str:

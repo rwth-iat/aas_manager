@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 from unittest import TestCase
+from zlib import crc32
 
 import pytest
 pytest.importorskip('PyQt6.QtWebEngineCore', reason='PyQt6.QtWebEngineCore not available')
@@ -53,7 +54,7 @@ class TestUi(TestCase):
         self.timer = QTimer()
         self.timer.setInterval(0)
         # Dialogs block in exec(); close any that opens (also error boxes)
-        self.modalCloser = QTimer(interval=50, timeout=self._closeModal)
+        self.modalCloser = QTimer(interval=5, timeout=self._closeModal)
         self.errors = []
 
     def tearDown(self) -> None:
@@ -100,7 +101,22 @@ class TestUi(TestCase):
             self.app.exit(0)
             print("Test is completed")
 
-    def testEditCreate(self):
+    # The longest walk-through, in thirds that can run in parallel processes
+    def testEditCreate1(self):
+        self._testEditCreatePart(0)
+
+    def testEditCreate2(self):
+        self._testEditCreatePart(1)
+
+    def testEditCreate3(self):
+        self._testEditCreatePart(2)
+
+    def _testEditCreatePart(self, part: int) -> None:
+        # By name, not by row: the order of the rows differs between processes
+        self.itemsGenerator = (
+            index for index in self.packTreeView.model().iterItems()
+            if crc32(str(index.data(NAME_ROLE)).encode()) % 3 == part
+        )
         self._startTest(self._testEditCreate)
 
     def _testEditCreate(self):

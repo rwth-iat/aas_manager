@@ -6,7 +6,7 @@ The Handover Documentation Tool is an extension of the AAS Manager that allows u
 
 - Select the "Handover Documentation tool" from the "Tools" menu.
 - In the opened dialog, select the LLM provider and model you want to use.
-- For cloud providers: provide your API key. For Ollama: optionally provide a custom base URL.
+- For cloud providers: provide your API key (Google Vertex: sign in with `gcloud` instead). For Ollama: optionally provide a custom base URL.
 - Drag and drop or select the PDF file you want to use.
 - Check and adjust the extracted data if necessary.
 - The Handover Documentation Submodel will be added to the current AAS file or a new file.
@@ -22,7 +22,7 @@ It sends the text of the first and last pages of the PDF (3 + 3 by default, adju
 |----------|------|----------|
 | OpenAI | Cloud API | API key |
 | Anthropic | Cloud API | API key |
-| Google Vertex | Cloud API | API key |
+| Google Vertex | Cloud API | Google Cloud project and login: `gcloud auth application-default login` |
 | Groq | Cloud API | API key |
 | Mistral AI | Cloud API | API key |
 | **Ollama** | **Local** | [Ollama](https://ollama.com) installed & running |

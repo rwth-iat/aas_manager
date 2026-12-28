@@ -38,9 +38,9 @@ Deviations from guidelines are permitted in individual cases, if necessary after
 - We write a failing test first, then the fix (test-driven development).
 - Tests live in `aas_editor_test/` and run headless:
   ```sh
-  QT_QPA_PLATFORM=offscreen uv run --extra dev python -m pytest aas_editor_test --ignore=aas_editor_test/main_test.py
+  QT_QPA_PLATFORM=offscreen uv run pytest --ignore=aas_editor_test/main_test.py
   ```
-- `main_test.py` is a full GUI integration test and is excluded from CI.
+- `main_test.py` is a full GUI walk-through; CI runs each of its tests in an own process, after the others.
 
 ## Coding
 

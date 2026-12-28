@@ -96,3 +96,25 @@ def test_settings_dialog_accepts_unknown_stored_value(qapp) -> None:
         )
     finally:
         AppSettings.DEFAULT_NEW_FILETYPE.setValue(before)
+
+
+@pytest.mark.parametrize(
+    "name", ["SIZE", "LEFT_ZONE_SIZE", "ORIENTATION", "FONTSIZE_FILES_VIEW",
+             "LAST_UPDATE_CHECK"]
+)
+def test_unreadable_setting_gives_the_default(qapp, name) -> None:
+    """Each of them stopped the app from starting."""
+    from aas_editor.settings.app_settings import SETTINGS, AppSettings
+
+    setting = getattr(AppSettings, name)
+    before = SETTINGS.value(setting.name)
+    setting.setValue("damaged")
+    try:
+        assert setting.value() == setting.default
+        setting.setValue(setting.default)
+        assert setting.value() is not None
+    finally:
+        if before is None:
+            SETTINGS.remove(setting.name)
+        else:
+            SETTINGS.setValue(setting.name, before)

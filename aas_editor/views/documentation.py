@@ -22,8 +22,9 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSplitter, \
 
 from aas_editor.settings.app_settings import OBJECT_ROLE, PACKAGE_ROLE
 from aas_editor.views import ItemView, registerView
-from aas_editor.utils.util import showInWebView, writeTempFile
+from aas_editor.utils.util import plainTip, writeTempFile
 from aas_editor.views.elements import child, elements, text
+from aas_editor.widgets.load_web_btn import LoadWebBtn
 
 SEMANTIC_IDS = {
     "0173-1#01-AHF578#003",  # IDTA 02004 v2
@@ -67,10 +68,18 @@ class DocumentationView(ItemView):
         self.documents.currentItemChanged.connect(
             lambda item, _: self._showVersion(item))
         self.web = QWebEngineView()
+        self.loadWebBtn = LoadWebBtn(self.web)
+        self.webPage = QWidget()
+        webLayout = QVBoxLayout(self.webPage)
+        webLayout.setContentsMargins(0, 0, 0, 0)
+        webLayout.addWidget(self.loadWebBtn)
+        webLayout.addWidget(self.web)
+        # Escaped HTML, also without a tag: automatic would show "&amp;"
         self.message = QLabel(alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True,
-                              openExternalLinks=True)
+                              openExternalLinks=True,
+                              textFormat=Qt.TextFormat.RichText)
         self.previewStack = QStackedWidget()
-        self.previewStack.addWidget(self.web)
+        self.previewStack.addWidget(self.webPage)
         self.previewStack.addWidget(self.message)
         self.openBtn = QPushButton("Open", clicked=self._openFile, enabled=False,
                                    toolTip="Open the file with the system's app")
@@ -97,8 +106,8 @@ class DocumentationView(ItemView):
             for version in _versions(document):
                 row = QTreeWidgetItem(_rowTexts(document, version))
                 row.setData(0, Qt.ItemDataRole.UserRole, version)
-                row.setToolTip(0, text(child(version, "Description"))
-                               or text(child(version, "Summary")))
+                row.setToolTip(0, plainTip(text(child(version, "Description"))
+                                           or text(child(version, "Summary"))))
                 self.documents.addTopLevelItem(row)
         for column in range(len(COLUMNS)):
             self.documents.resizeColumnToContents(column)
@@ -123,10 +132,9 @@ class DocumentationView(ItemView):
                      if isinstance(f, model.File) and self._inPackage(f.value)
                      and _previewable(f.content_type)), None)
         if shown is not None:
-            showInWebView(
-                self.web, self._read(shown.value), shown.content_type, shown.value
-            )
-            self.previewStack.setCurrentWidget(self.web)
+            self.loadWebBtn.showFile(
+                self._read(shown.value), shown.content_type, shown.value)
+            self.previewStack.setCurrentWidget(self.webPage)
             self.preview = ("content", shown.value)
         elif openable:
             self._showMessage(f"No preview for {inPackage[0].content_type}: "

@@ -11,22 +11,24 @@ import logging
 import copy
 from enum import unique, Enum
 from inspect import isabstract
-from typing import List, Dict, Union, Iterable
+from typing import Any, List, Dict, Optional, Union, Iterable
 
 from PyQt6.QtCore import pyqtSignal, Qt, QTimer
-from PyQt6.QtWidgets import QGroupBox, QFormLayout, QWidget, QPushButton, QDialog
+from PyQt6.QtWidgets import QGroupBox, QFormLayout, QWidget, QPushButton, QDialog, \
+    QLineEdit
 from basyx.aas.model import LangStringSet, Referable, ModelReference
+from basyx.aas.model.datatypes import String
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.buttons
-from aas_editor.additional.classes import DictItem, typedDictItem
+from aas_editor.additional.classes import typedDictItem
 from aas_editor.widgets.widgetUtil import InputWidgetUtil
 from aas_editor.settings import DEFAULT_COMPLETIONS, DEFAULTS, OBJECT_ROLE
 from aas_editor.utils.util import getReqParams4init, getParamsAndTypehints4init, getDefaultVal, delAASParent
 
 from aas_editor.utils.util_classes import ClassesInfo, PreObject
 from aas_editor.utils.util_type import isOptional, issubtype, getTypeName, typeHintToType, isoftype, isIterable, isIterableType, getArgs
-from aas_editor.utils.util import isValOk4Typehint
+from aas_editor.utils.util import isValOk4Typehint, toValueType
 from aas_editor.widgets.editWidgets import StandardInputWidget, updateOkButton
 from aas_editor.utils.json_check import fieldRule
 from aas_editor.widgets.messsageBoxes import ErrorMessageBox
@@ -56,7 +58,9 @@ class GroupBox(QGroupBox):
         self.optional = optional
 
         self.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.setLayout(QFormLayout(self))
+        # Not the macOS default, which keeps fields narrow and cuts texts off
+        self.setLayout(QFormLayout(
+            self, fieldGrowthPolicy=QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow))
         self.type = GroupBoxType.SIMPLE
         self.toggled.connect(lambda x: self.closeClicked.emit())
 
@@ -94,6 +98,9 @@ class ObjGroupBox(GroupBox):
 
         self.inputWidgets: List[QWidget] = []
         self.paramWidgets: Dict[str, QWidget] = {}
+        # Of each field that follows value_type: the value it was made from and
+        # what it showed then. Left untouched, it gives that value to the next type
+        self._sources: Dict[str, tuple[Any, Any]] = {}
 
         reqInitParamsTypehints = getReqParams4init(self.objTypeHint, self.rmDefParams, self.paramsToHide,
                                                    delOptional=False)
@@ -134,8 +141,20 @@ class ObjGroupBox(GroupBox):
     def getInputWidget(self, param: str, val, **kwargs) -> QWidget:
         paramTypeHint = self.reqParamsDict[param]
         logging.debug(f"Getting widget for param: {param} of type: {paramTypeHint}")
+        source = val
+        if self._followsValueType(param):
+            valueType = self._valueType()
+            paramTypeHint = Optional[valueType]
+            try:
+                val = toValueType(val, valueType)
+            except (ValueError, TypeError):
+                val = None
         widget = InputWidgetUtil.getInputWidget(paramTypeHint, objVal=val, **kwargs)
         self.paramWidgets[param] = widget
+        if self._followsValueType(param):
+            self._sources[param] = source, self._shown(widget)
+        elif param == "value_type":
+            widget.widget.currentIndexChanged.connect(self._onValueTypeChanged)
         if isinstance(widget, StandardInputWidget) and issubtype(widget.objType, str):
             rule = fieldRule(getattr(self.objTypeHint, "__name__", ""), param)
             if rule is not None:
@@ -145,6 +164,39 @@ class ObjGroupBox(GroupBox):
             widget.setClosable(True)
             widget.closeClicked.connect(self.replaceOptionalParamWidgetWithCreateBtn)
         return widget
+
+    def _followsValueType(self, param: str) -> bool:
+        return param in ("value", "min", "max") and "value_type" in self.reqParamsDict
+
+    def _valueType(self) -> type:
+        widget = self.paramWidgets.get("value_type")
+        return widget.widget.currentData() if widget else String  # AAS default
+
+    @staticmethod
+    def _shown(widget: QWidget) -> Any:
+        """The text of a text field, even if it is no valid value; else the value."""
+        field = getattr(widget, "widget", None)
+        if isinstance(field, QLineEdit):
+            return field.text()
+        try:
+            return widget.getObj2add()
+        except (ValueError, TypeError):
+            return None
+
+    def _onValueTypeChanged(self) -> None:
+        """Give value, min and max the field of the new type."""
+        if self._valueType() is None:  # no type is chosen while one is typed
+            return
+        for param in [p for p in self.paramWidgets if self._followsValueType(p)]:
+            old = self.paramWidgets[param]
+            source, shownAtFirst = self._sources[param]
+            shown = self._shown(old)
+            if shown != shownAtFirst:
+                source = shown
+            row = self.findWidgetRow(old)
+            self.delInputWidget(old)
+            self.insertInputWidget(
+                self.getInputWidget(param, source, **self.kwargs), param, row)
 
     def insertInputWidget(self, widget: QWidget, param: str, row: int = -1):
         title = self.getWidgetTitle(param)
@@ -159,23 +211,14 @@ class ObjGroupBox(GroupBox):
         return title
 
     def getPreObj(self):
-        kwargs = {}
+        # Optional but without a default in the constructor: not created is None
+        kwargs = {param: None for param in self.reqParamsDict
+                  if param not in self.defaultParams}
         for param, widget in self.paramWidgets.items():
             kwargs[param] = widget.getPreObj()
         for param, value in self.paramsToHide.items():
             value = delAASParent(value)
             kwargs[param] = value
-        try:
-            return PreObject(self.objTypeHint, (), kwargs)
-        except TypeError:
-            positional_arg_defaults = ClassesInfo.positionalArgDefaults(self.objTypeHint)
-            for arg in positional_arg_defaults:
-                kwargs[arg] = positional_arg_defaults[arg]
-            for arg in ClassesInfo.defaultParamsToHide(object):
-                try:
-                    kwargs.pop(arg)
-                except KeyError:
-                    continue
         return PreObject(self.objTypeHint, (), kwargs)
 
     def getObj2add(self):
@@ -215,7 +258,6 @@ class ObjGroupBox(GroupBox):
 
     def getCreatePushBtn(self, paramName: str):
         btn = widgets.buttons.CreateOptionalParamBtn("Create", paramName=paramName,
-                                                     objTypehint=self.reqParamsDict[paramName],
                                                      parent=self, clicked=self.addWidget4optionalParam)
         return btn
 
@@ -231,9 +273,21 @@ class ObjGroupBox(GroupBox):
                     widget = self.getInputWidget(createBtn.paramName, val=None, **kwargs)
                     layout.removeRow(row)
                     self.insertInputWidget(widget, createBtn.paramName, row)
+                    if self._followsValueType(createBtn.paramName) \
+                            and "value_type" not in self.paramWidgets:
+                        self._createValueType()
                     break
             except Exception as e:
                 ErrorMessageBox.withTraceback(self, str(e)).exec()
+
+    def _createValueType(self) -> None:
+        """basyx takes a value only together with its type."""
+        btn = next(btn for btn in self.findChildren(widgets.buttons.CreateOptionalParamBtn)
+                   if btn.paramName == "value_type")
+        row = self.findWidgetRow(btn)
+        widget = self.getInputWidget("value_type", String, **self.kwargs)
+        self.layout().removeRow(row)
+        self.insertInputWidget(widget, "value_type", row)
 
     def setVal(self, val):
         if val and isValOk4Typehint(val, self.objTypeHint):
@@ -271,7 +325,7 @@ class IterableGroupBox(GroupBox):
         self.kwargs = kwargs.copy() if kwargs else {}
         plusButton = QPushButton(f"Add Item", self,
                                  toolTip="Add item",
-                                 clicked=self._addInputWidget)
+                                 clicked=lambda: self._addInputWidget())
         self.layout().addRow(plusButton)
         self.inputWidgets = []
         self.setVal(self.objVal)
@@ -307,11 +361,11 @@ class IterableGroupBox(GroupBox):
         widget.setFlat(True)
         widget.toggled.connect(lambda: self.delInputWidget(widget))
         self.inputWidgets.append(widget)
-        self.layout().insertRow(self.layout().count()-1, widget)
+        self.layout().insertRow(self.layout().rowCount() - 1, widget)
         self.adjustSize()
 
     def delInputWidget(self, widget: QWidget):
-        self.layout().removeWidget(widget)
+        self.layout().takeRow(widget)  # removeWidget would leave an empty row
         widget.close()
         self.inputWidgets.remove(widget)
         for i, widget in enumerate(self.inputWidgets):
@@ -326,6 +380,11 @@ class IterableGroupBox(GroupBox):
         for widget in self.inputWidgets:
             listObj.append(widget.getPreObj())
         typ = typeHintToType(self.objTypeHint)
+        if typ is dict:  # it would keep only the last value of a key
+            keys = [item.init().key for item in listObj]
+            for key in keys:
+                if keys.count(key) > 1:
+                    raise ValueError(f"Key is given more than once: '{key}'")
         return PreObject(typ, (listObj,), {})
 
     def getObj2add(self):
@@ -410,7 +469,7 @@ class TypeOptionObjGroupBox(GroupBox):
         for typ in self.objTypes:
             self.typeComboBox.addItem(getTypeName(typ), typ)
             self.typeComboBox.model().sort(0, Qt.SortOrder.AscendingOrder)
-        if self.objVal:
+        if self.objVal is not None:  # 0, False and "" are values too
             objValType = self.objVal.objType if isoftype(self.objVal, PreObject) else type(self.objVal)
             self.typeComboBox.setCurrentIndex(self.typeComboBox.findData(objValType))
         elif defType is not None and defType in self.objTypes:
@@ -436,6 +495,7 @@ class TypeOptionObjGroupBox(GroupBox):
         if isinstance(self.widget, (ObjGroupBox, IterableGroupBox)) and not self.widget.inputWidgets:
             self.widget.hide()
         self.adjustSize()
+        updateOkButton(self)
 
     def getPreObj(self):
         return self.widget.getPreObj()

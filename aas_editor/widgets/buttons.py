@@ -12,10 +12,9 @@ from PyQt6.QtWidgets import QPushButton, QToolButton
 
 
 class CreateOptionalParamBtn(QPushButton):
-    def __init__(self, title, paramName, objTypehint, **kwargs):
+    def __init__(self, title, paramName, **kwargs):
         super(CreateOptionalParamBtn, self).__init__(title, **kwargs)
         self.paramName = paramName
-        self.paramTypehint = objTypehint
 
 
 class CloseButton(QToolButton):
@@ -23,3 +22,4 @@ class CloseButton(QToolButton):
     A separate class is needed for the stylesheet to work properly"""
     def __init__(self, parent=None):
         super(CloseButton, self).__init__(parent)
+        self.setToolTip("Remove this value")

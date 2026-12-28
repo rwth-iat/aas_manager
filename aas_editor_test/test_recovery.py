@@ -126,6 +126,16 @@ class TestRestoreFromRecovery:
         restored = Package.restore_from_recovery(rec, original)
         assert len(list(restored.fileStore)) == len(list(src.fileStore))
 
+    def test_damaged_original_keeps_objects(self, qapp: object, aasx_file: Path,
+                                            tmp_path: Path) -> None:
+        src = Package(aasx_file)
+        rec = src.write_recovery(tmp_path)
+        original = tmp_path / "damaged.aasx"
+        original.write_bytes(b"no zip")
+        restored = Package.restore_from_recovery(rec, original)
+        assert restored.numOfSubmodels == src.numOfSubmodels
+        assert restored.file == original
+
     def test_missing_original_warns_and_keeps_objects(self, qapp: object, json_file: Path, tmp_path: Path, caplog) -> None:
         src = Package(json_file)
         rec = src.write_recovery(tmp_path)
@@ -259,6 +269,17 @@ class TestStartup:
         assert crashedFile.resolve() in {
             f.resolve() for f in windows[0].packTreeModel.openedFiles()
         }
+
+    def test_changes_are_backed_up_while_the_file_is_gone(self, crashed) -> None:
+        # e.g. deleted by another program, or its USB drive was removed
+        from aas_editor.editorApp import EditorApp
+
+        crashedFile, recDir, asked, windows = crashed
+        windows.append(EditorApp())  # restores crashed.json: unsaved
+        for file in [*recDir.glob("*.json"), crashedFile]:
+            file.unlink()
+        assert windows[0]._save_recovery_files()
+        assert crashedFile.resolve() in find_recovery_files(recDir)
 
     def test_second_instance_keeps_recovery_of_first(self, crashed) -> None:
         from aas_editor.editorApp import EditorApp

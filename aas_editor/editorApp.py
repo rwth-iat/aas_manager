@@ -16,6 +16,7 @@ from typing import Optional
 from PyQt6.QtCore import QLockFile, QModelIndex, QTimer, QUrl
 from PyQt6.QtGui import *
 from PyQt6.QtWidgets import *
+from basyx.aas.model import Submodel
 
 import aas_editor.widgets as widgets
 import aas_editor.widgets.messsageBoxes
@@ -31,10 +32,12 @@ from aas_editor.settings import APPLICATION_NAME, REPORT_ERROR_LINK
 from aas_editor.widgets.settingWidgets import SettingsDialog
 from aas_editor import design
 from aas_editor.models import DetailedInfoTable, PacksTable
-from aas_editor.utils.util import toggleStylesheet
+from aas_editor.settings.colors import useTheme
+from aas_editor.utils.util import plainTip, toggleStylesheet
 from aas_editor.update_check import Release, UpdateChecker, isNewer
 from aas_editor.settings.shortcuts import SC_CHECK_FILES, SC_SEARCH, \
     SC_SEARCH_ALL_FIELDS
+from aas_editor.views.card import Card
 from aas_editor.widgets.search import searchBarAround
 from aas_editor.widgets.tab import ItemPane
 from aas_editor.widgets.notice_bar import NoticeBar
@@ -76,7 +79,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # Permanent widget, not showMessage(): transient status tips (menu hover)
         # do not overwrite it, so the warning stays until writing recovers.
         self._recoveryStatusLabel = QLabel()
-        self._recoveryStatusLabel.setStyleSheet("color: #c0392b;")
+        self._recoveryStatusLabel.setProperty("textRole", "error")
         self._recoveryStatusLabel.hide()
         self.statusBar().addPermanentWidget(self._recoveryStatusLabel)
         self._updateLabel = QLabel(openExternalLinks=True)
@@ -402,12 +405,12 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menuAppearance.addAction(self.setHOrientationAct)
         self.menuAppearance.addAction(self.setVOrientationAct)
         self.menuView.addAction(self.menuAppearance.menuAction())
-        self.menuView.addSection("AAS file view")
-        self.menuView.addAction(self.mainTreeView.zoomInAct)
-        self.menuView.addAction(self.mainTreeView.zoomOutAct)
-        self.menuView.addSection("Detailed view")
-        self.menuView.addAction(self.itemPane.attrsTreeView.zoomInAct)
-        self.menuView.addAction(self.itemPane.attrsTreeView.zoomOutAct)
+        # Sub-menus, not sections: styled and macOS menus do not show section titles
+        for title, view in (("Zoom Files", self.mainTreeView),
+                            ("Zoom Details", self.itemPane.attrsTreeView)):
+            zoomMenu = self.menuView.addMenu(title)
+            zoomMenu.addAction(view.zoomInAct)
+            zoomMenu.addAction(view.zoomOutAct)
 
         self.menuNavigate = QMenu("&Navigate", self.menubar)
         self.menuNavigate.addAction(self.findAct)
@@ -433,7 +436,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         self.menubar.addAction(self.menuHelp.menuAction())
 
     def initToolbars(self):
-        settingsBtn = QToolButton(icon=SETTINGS_ICON)
+        settingsBtn = QToolButton(icon=SETTINGS_ICON, toolTip="View settings")
         settingsBtn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menuSettings = QMenu("Settings")
         menuSettings.addAction(self.mainTreeView.zoomInAct)
@@ -493,6 +496,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                 self.mainTreeView.setCurrentIndex(item)
 
     def onSelectedPackItemChanged(self, item: QModelIndex):
+        if getattr(self.packTreeModel, "refreshing", False):
+            return  # rows are rebuilt: the item pane finds its object again
         pack = item.data(PACKAGE_ROLE)
         self.setWindowTitle(
             f"{pack.name} – {WINDOW_TITLE}[*]" if pack else f"{WINDOW_TITLE}[*]"
@@ -511,10 +516,19 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
 
     def toggleTheme(self, theme: str) -> None:
         if theme in self.themes:
+            useTheme(theme)  # first: polishing widgets reads the link colour
             toggleStylesheet(self.themes[theme])
             self.currTheme = theme
             for act in self.themeActs:
                 act.setChecked(act.text() == theme)
+            # Links on screen keep the colour they were set with
+            for widget in QApplication.allWidgets():
+                if isinstance(widget, Card):
+                    widget.recolourLinks()
+                elif isinstance(widget, QLabel) and "<a " in widget.text():
+                    text = widget.text()
+                    widget.clear()
+                    widget.setText(text)
 
     def closeEvent(self, a0: QCloseEvent) -> None:
         pane = self.itemPane
@@ -584,9 +598,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
             if file_path in recovery_map:
                 reply = QMessageBox.question(
                     self, "Restore unsaved changes",
-                    f"A recovery file was found for:\n{file_path.name}\n\n"
-                    "The app may have crashed with unsaved changes.\n"
-                    "Do you want to restore the last auto-saved version?",
+                    plainTip(f"A recovery file was found for:\n{file_path.name}\n\n"
+                             "The app may have crashed with unsaved changes.\n"
+                             "Do you want to restore the last auto-saved version?"),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.Yes,
                 )
@@ -601,9 +615,9 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                         logging.exception("Failed to restore recovery file %s", rec)
                         QMessageBox.warning(
                             self, "Restore failed",
-                            f"The recovery file for {file_path.name} could not be opened.\n\n"
-                            f"It was kept at:\n{rec}\n\n"
-                            "Opening the last saved version instead.")
+                            plainTip(f"The recovery file for {file_path.name} could not "
+                                     f"be opened.\n\nIt was kept at:\n{rec}\n\n"
+                                     "Opening the last saved version instead."))
                         self.openAASFile(file)
                     else:
                         self.mainTreeView.add_pack_to_tree(pack)
@@ -622,7 +636,8 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         # stale .meta.json and leftover .tmp writes. Keeps the dir from growing forever.
         cleanup_recovery_dir(RECOVERY_DIR, keptRecoveries, skipWriters=running)
 
-    def _save_recovery_files(self):
+    def _save_recovery_files(self) -> bool:
+        """False if unsaved changes could not be backed up."""
         # Persist open-file list before crash exits — closeEvent won't run. Restore
         # matches recovery files against this list, so it must stay current for a native
         # crash to offer them. Sync only when it changed to keep it off the disk on
@@ -636,7 +651,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
         for pkg in self.packTreeModel.openedPacks():
             # Per-package flag: the window modified flag is shared and gets reset
             # whenever any package is saved or closed
-            if pkg.changed and pkg.file and pkg.file.exists():
+            if pkg.changed:
                 try:
                     pkg.write_recovery(RECOVERY_DIR, writer=self._writer)
                 except Exception:
@@ -646,6 +661,7 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
                     writeFailed = True
                     logging.exception("Failed to write recovery file for %s", pkg.file)
         self._reportRecoveryWriteStatus(writeFailed)
+        return not writeFailed
 
     def _reportRecoveryWriteStatus(self, writeFailed: bool):
         """Show a non-blocking status-bar warning while recovery writes are failing.
@@ -727,12 +743,20 @@ class EditorApp(QMainWindow, design.Ui_MainWindow):
     def openHandoverDocumentationTool(self):
         from aas_editor.tools.handover_doc_llm.handover_documentation_tool import HandoverDocumentationToolDialog
         dialog = HandoverDocumentationToolDialog(self)
-        dialog.handoverExtracted.connect(
-            lambda submodel: self.mainTreeView.add_handover_to_file(
-                submodel, dialog.pdfFiles()
-            )
-        )
+
+        def addToFile(submodel: Submodel) -> None:
+            # Cancelled or refused: the tool stays open with the extracted documents
+            if self.mainTreeView.add_handover_to_file(submodel, dialog.pdfFiles()):
+                dialog.accept()
+
+        dialog.handoverExtracted.connect(addToFile)
         dialog.exec()
+        # Each dialog holds a web view; a running extraction needs its dialog
+        thread = dialog.processingThread
+        if thread:
+            thread.finished.connect(dialog.deleteLater)
+        else:
+            dialog.deleteLater()
 
 
 def _key(file: str | Path) -> str:

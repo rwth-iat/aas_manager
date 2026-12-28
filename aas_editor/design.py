@@ -86,7 +86,6 @@ class Ui_MainWindow(object):
         QtCore.QMetaObject.connectSlotsByName(MainWindow)
 
     def retranslateUi(self, MainWindow):
-        _translate = QtCore.QCoreApplication.translate
         MainWindow.setWindowTitle(f"{WINDOW_TITLE}[*]")
 
     def setOrientation(self, o: QtCore.Qt.Orientation):

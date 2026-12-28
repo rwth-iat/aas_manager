@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from PyQt6 import sip
 from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import QApplication
 
@@ -24,6 +25,10 @@ def qapp():
     app = QApplication.instance() or QApplication(sys.argv)
     import aas_editor.settings  # noqa: F401  load settings before util (import cycle)
     yield app
+    # A web view of a closed window that outlives the application crashes Chromium
+    for widget in app.allWidgets():
+        if not sip.isdeleted(widget) and widget.inherits("QWebEngineView"):
+            sip.delete(widget)
 
 
 @pytest.fixture(scope="session")

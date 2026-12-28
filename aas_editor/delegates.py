@@ -95,7 +95,8 @@ class EditDelegate(ColorDelegate):
             for item in items:
                 editor.addItem(item.name, item)
             editor.model().sort(0, Qt.SortOrder.AscendingOrder)
-            editor.setCurrentText(currItem.name)
+            # Not setCurrentText(): in an editable box it leaves the first item chosen
+            editor.setCurrentIndex(editor.findText(currItem.name))
         elif isinstance(index.data(Qt.ItemDataRole.EditRole), DictItem):
             currItem = index.data(Qt.ItemDataRole.EditRole)
             editor.setCurrentData(currItem)
@@ -105,7 +106,12 @@ class EditDelegate(ColorDelegate):
     def setModelData(self, editor: QWidget, model: QtCore.QAbstractItemModel,
                      index: QtCore.QModelIndex) -> None:
         current = index.data(Qt.ItemDataRole.EditRole)
-        if isoftype(current, (Enum, DictItem)):
+        if isinstance(current, Enum):
+            row = editor.findText(editor.currentText(), Qt.MatchFlag.MatchFixedString)
+            if row < 0:  # typed something else: keep the value
+                return
+            value = editor.itemData(row)
+        elif isinstance(current, DictItem):
             value = editor.currentData()
         elif isoftype(current, int) and not isinstance(current, bool):
             if not editor.text().strip("+-"):  # empty: keep the value
@@ -113,7 +119,7 @@ class EditDelegate(ColorDelegate):
             value = int(editor.text())
         else:  # what Qt's delegate writes: the editor's user property
             value = editor.property(editor.metaObject().userProperty().name())
-        if type(value) is type(current) and value == current:
+        if value == current:
             return  # left without a change: no undo step, the file stays unchanged
         model.setData(index, value, Qt.ItemDataRole.EditRole)
 

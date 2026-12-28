@@ -43,6 +43,7 @@ class ErrorMessageBox(QMessageBox):
         self.setMinimumWidth(400)
         self.setIcon(QMessageBox.Icon.Critical)
         self.setWindowTitle("Error")
+        self.setTextFormat(Qt.TextFormat.PlainText)  # may quote text of a file
 
         # Each Error message box will have "Report Button" for opening an url
         self.setStandardButtons(QMessageBox.StandardButton.Ok)

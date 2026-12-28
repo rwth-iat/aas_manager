@@ -81,7 +81,6 @@ ATTR_ORDER = (
     "administration",
     "id",
 )
-PREFERRED_LANGS_ORDER = ("en-us", "en", "de")
 
 SHELLS = "shells"
 SUBMODELS = "submodels"
@@ -137,7 +136,7 @@ CLASSES_INFO = {
         ADD_TYPE: SubmodelElement,
     },
     SubmodelElementList: {
-        HIDDEN_ATTRS: ("value",),
+        HIDDEN_ATTRS: ("value", "GENERATED_ID_SHORT_PREFIX"),
         ITERABLE_ATTRS: ("value",),
         CHANGED_PARENT_OBJ: "value",
         ADD_ACT_AAS_TXT: "Add submodel element to list",

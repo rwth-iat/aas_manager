@@ -61,13 +61,7 @@ class TechnicalDataView(ItemView):
             rows = _propertyRows(pack, area, depth=0)
             if rows:
                 # Not the display name: in practice "Technical property area" for all
-                # Items of a list have no idShort; basyx fills in a generated one
-                idShort = (
-                    ""
-                    if (area.id_short or "").startswith("generated_submodel_list_hack_")
-                    else area.id_short
-                )
-                heading = (idShort or "Technical properties").replace("_", " ")
+                heading = _idShort(area) or "Technical properties"
                 parts.append(f"<h3>{esc(heading)}</h3>")
                 parts += rows
         further = _fieldRows(pack, child(submodel, "FurtherInformation"))
@@ -106,12 +100,16 @@ def _classifications(classifications: Optional[model.SubmodelElement]) -> List[s
 
 def _propertyRows(pack: Optional[Package], container: Optional[model.SubmodelElement],
                   depth: int) -> List[str]:
-    """One line per property; collections as indented groups."""
+    """One line per property; collections and lists of them as indented groups."""
     rows = []
     indent = f"margin-left: {16 * depth}px"
-    for element in elements(container):
+    for i, element in enumerate(elements(container), start=1):
         name, unit = _nameAndUnit(pack, element)
-        if isinstance(element, model.SubmodelElementCollection):
+        name = name or f"{i}."  # an item of a list
+        if isinstance(element, model.SubmodelElementCollection) \
+                or isinstance(element, model.SubmodelElementList) \
+                and any(isinstance(e, model.SubmodelElementCollection)
+                        for e in element.value):
             inner = _propertyRows(pack, element, depth + 1)
             if inner:
                 rows.append(f"<p style='{indent}'><b>{esc(name)}</b></p>")
@@ -144,11 +142,18 @@ def _valueText(element: model.SubmodelElement) -> str:
     return text(element)
 
 
+def _idShort(element: model.SubmodelElement) -> str:
+    """With spaces; items of a list have none, basyx fills in a generated one."""
+    idShort = element.id_short or ""
+    return "" if idShort.startswith("generated_submodel_list_hack_") \
+        else idShort.replace("_", " ")
+
+
 def _label(element: model.SubmodelElement) -> str:
     """Display name, else the idShort with spaces."""
     names = element.display_name or {}
     return names.get("en") or next(iter(names.values()), "") \
-        or (element.id_short or "").replace("_", " ")
+        or _idShort(element)
 
 
 def _nameAndUnit(pack: Optional[Package],

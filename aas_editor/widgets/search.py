@@ -79,7 +79,7 @@ class SearchBar(ToolBar):
 
     def buildHandlers(self):
         self.view.modelChanged.connect(self.onModelChanged)
-        self.closeBtn.clicked.connect(lambda: self.toggleView(False))
+        self.closeBtn.clicked.connect(self.closeBar)
         self.nextBtn.clicked.connect(self.next)
         self.prevBtn.clicked.connect(self.previous)
 
@@ -88,8 +88,10 @@ class SearchBar(ToolBar):
         self.regexBtn.toggled.connect(self.search)
         self.searchLine.textChanged.connect(self.searchTimer.start)
 
-    def closeBar(self):
-        self.searchLine.setText("")
+    def closeBar(self) -> None:
+        """Clear the search too: a filter would go on hiding rows unseen."""
+        self.searchLine.clear()
+        self.search(select=False)
         self.hide()
 
     def setModel(self, model):

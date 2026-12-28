@@ -1,3 +1,4 @@
+import gc
 import shutil
 import time
 from pathlib import Path
@@ -13,6 +14,13 @@ def waitLoaded(qapp, win) -> None:
     while win.mainTreeView.loadingFiles() and time.monotonic() < end:
         qapp.processEvents()
         time.sleep(0.005)
+
+
+@pytest.fixture(autouse=True)
+def noOldWindows() -> None:
+    """Closed windows are garbage in cycles. Collected while Qt lays out their
+    trees (a new style sheet does that to all widgets) they crash the process."""
+    gc.collect()
 
 
 @pytest.fixture
@@ -39,6 +47,8 @@ def opened(qapp: object, tmp_path: Path, json_file: Path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question",
                         lambda *a, **k: QMessageBox.StandardButton.Discard)
     win.close()
+    # Left unapplied, it asks (modal: hangs offscreen) on an undo of a later test
+    win.itemPane.jsonView.revert()
 
 
 def firstItem(win):
@@ -207,6 +217,38 @@ class TestItemPaneFollowsReplace:
         assert opened.itemPane.attrsTreeView.sourceModel().mainObj is new
 
 
+    def test_replaced_parent_keeps_selection_and_typed_json(self, opened,
+                                                            monkeypatch) -> None:
+        """Undo of an edit of the parent, with its child shown."""
+        import copy
+
+        from PyQt6.QtCore import Qt
+
+        from aas_editor.settings.app_settings import NAME_ROLE, OBJECT_ROLE
+
+        asked = []
+        monkeypatch.setattr(QMessageBox, "question", lambda *a: asked.append(a[1])
+                            or QMessageBox.StandardButton.Discard)
+        tree, pane = opened.mainTreeView, opened.itemPane
+        model = tree.model()
+        pack = model.index(0, 0)
+        parent = next(model.index(0, 0, group) for row in range(model.rowCount(pack))
+                      if (group := model.index(row, 0, pack)).data(NAME_ROLE)
+                      == "submodels")
+        new = copy.deepcopy(parent.data(OBJECT_ROLE))
+        assert tree._setItemData(parent, new, Qt.ItemDataRole.EditRole)
+        child = model.index(0, 0, parent)
+        name = child.data(NAME_ROLE)
+        assert name
+        tree.setCurrentIndex(child)
+        pane.viewTabs.setCurrentWidget(pane.jsonPage)
+        pane.jsonView.editor.append(" ")
+        tree.onUndo()
+        assert tree.currentIndex().data(NAME_ROLE) == name
+        assert pane.packItem.data(OBJECT_ROLE) is tree.currentIndex().data(OBJECT_ROLE)
+        assert pane.jsonView.isDirty() and asked == []
+
+
 def test_orientation_is_restored(qapp) -> None:
     from PyQt6.QtCore import Qt
 
@@ -238,6 +280,18 @@ def test_file_list_is_saved_as_text(opened) -> None:
 def test_title_names_current_file(opened) -> None:
     opened.mainTreeView.setCurrentIndex(firstItem(opened))
     assert opened.windowTitle().startswith("file.json")
+
+
+def test_file_actions_after_closing_the_last_file(opened) -> None:
+    view = opened.mainTreeView
+    view.setCurrentIndex(view.model().index(0, 0))
+    assert view.saveAct.text() == "Save file.json"
+
+    view.closeAct.trigger()
+
+    assert view.saveAct.text() == view.saveAct.toolTip() == "Save"
+    assert not any(act.isEnabled()
+                   for act in (view.saveAct, view.saveAllAct, view.closeAllAct))
 
 
 def test_menus_show_current_theme_and_orientation(window) -> None:

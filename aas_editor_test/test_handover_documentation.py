@@ -270,6 +270,184 @@ def test_same_pdf_name_from_two_folders_stays_apart(handover_dialog) -> None:
     assert dialog.pdfFiles() == {"manual.pdf": "/a/manual.pdf", name: "/b/manual.pdf"}
 
 
+def test_pasted_api_key_is_stripped(handover_dialog, monkeypatch) -> None:
+    # HTTP refuses such a header with an error, and a log line, naming the key
+    from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+    monkeypatch.setattr(tool.PdfProcessingThread, "start", lambda self: None)
+    handover_dialog.apiKeyLineEdit.setText(" sk-secret\u2028")
+    handover_dialog.processPdf("a.pdf")
+
+    assert handover_dialog.processingThread.api_key == "sk-secret"
+    handover_dialog.cleanup_thread()
+
+
+def test_vertex_takes_no_api_key(handover_dialog) -> None:
+    # ChatVertexAI ignores one: it signs in with the Google Cloud login
+    providers = handover_dialog.providerLineEdit
+    providers.setCurrentText("Google Vertex")
+    assert not handover_dialog.apiKeyLineEdit.isEnabled()
+    assert "gcloud" in handover_dialog.apiKeyLineEdit.placeholderText()
+    providers.setCurrentText("OpenAI")
+    assert handover_dialog.apiKeyLineEdit.isEnabled()
+
+
+def _pdf_without_text(path: Path) -> Path:
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.write(path)
+    return path
+
+
+class TestProcessingErrors:
+    """What the user reads when an extraction fails."""
+
+    @staticmethod
+    def run(monkeypatch, path: Path, answers: list, api_key: str = "key") -> tuple:
+        """Run the thread with a fake LLM: errors shown, answers left over."""
+        from langchain_core.messages import AIMessage
+        from langchain_core.runnables import RunnableLambda
+        from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+        fake_llm = RunnableLambda(lambda prompt: AIMessage(content=answers.pop(0)))
+        monkeypatch.setattr(tool.PdfProcessingThread, "init_llm",
+                            lambda self, *args, **kwargs: fake_llm)
+        thread = tool.PdfProcessingThread(str(path), "Anthropic", "model", api_key,
+                                          pages_front="", pages_end="")
+        errors = []
+        thread.processing_error.connect(errors.append)
+        thread.run()
+        return errors, answers
+
+    def test_pdf_without_text_is_not_sent(self, qapp, tmp_path, monkeypatch) -> None:
+        # A scan has no text: the LLM would invent a document
+        errors, left = self.run(
+            monkeypatch, _pdf_without_text(tmp_path / "scan.pdf"), ["{}"] * 3)
+
+        assert left == ["{}"] * 3
+        assert "No text found" in errors[0]
+
+    def test_only_selected_pages_are_read(self, qapp, tmp_path, monkeypatch) -> None:
+        from pypdf import PageObject, PdfWriter
+        from aas_editor.tools.handover_doc_llm.handover_documentation_tool import load_pages
+
+        writer = PdfWriter()
+        for _ in range(20):
+            writer.add_blank_page(width=612, height=792)
+        writer.write(tmp_path / "long.pdf")
+        read = []
+        monkeypatch.setattr(PageObject, "extract_text",
+                            lambda page: read.append(page) or "text")
+
+        docs = load_pages(str(tmp_path / "long.pdf"), "2", "1")
+
+        assert [doc.metadata["page"] for doc in docs] == [0, 1, 19]
+        assert len(read) == 3
+
+    def test_reason_comes_before_traceback(self, qapp, tmp_path, monkeypatch) -> None:
+        (tmp_path / "empty.pdf").write_bytes(b"")
+        errors, _ = self.run(monkeypatch, tmp_path / "empty.pdf", [])
+
+        assert "Cannot read an empty file" in errors[0].splitlines()[0]
+        assert "Traceback" in errors[0]
+
+    def test_correction_in_content_blocks_is_read(self, qapp, tmp_path,
+                                                  monkeypatch) -> None:
+        # Reasoning models answer with a list of blocks, not with one text
+        blocks = [{"type": "text", "text": "still wrong"}]
+        errors, left = self.run(monkeypatch, _encrypted_pdf(tmp_path / "a.pdf"),
+                                [blocks] * 3)
+
+        assert left == []
+        assert "No JSON found in response" in errors[0]
+
+
+def test_cancelled_answer_ends_the_spinner(handover_dialog, monkeypatch) -> None:
+    from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+    pages = []
+    monkeypatch.setattr(handover_dialog.html_renderer, "setHtml", pages.append)
+    monkeypatch.setattr(tool.PdfProcessingThread, "start", lambda self: None)
+    monkeypatch.setattr(tool.AnswerDialog, "exec", lambda self: 0)
+    handover_dialog.openPdfCheckbox.setChecked(False)
+    handover_dialog.processPdf("a.pdf")
+    assert "Processing PDF" in pages[-1]
+
+    handover_dialog.show_answer_dialog("{}")
+
+    assert "Drop another PDF file here" in pages[-1]
+
+
+def test_documents_can_be_finished_again(qapp) -> None:
+    # The first try may not end in a file: cancelled, or the id is taken
+    from aas_editor.tools.handover_doc_llm.documentation_generator import (
+        documents2handover_documentation,
+        json2document,
+    )
+
+    documents = [json2document(json.dumps({"document": {
+        "documentId": {"documentDomainId": "example", "documentIdentifier": "1"},
+        "documentClassification": {"classId": "03-02"},
+        "documentVersion": {"title": {"en": "Manual"}, "language": ["en"]},
+    }}), "a.pdf")]
+    first, second = (json.dumps(documents2handover_documentation(documents, "urn:x"),
+                                cls=AASToJsonEncoder) for _ in range(2))
+    assert first == second
+
+
+class TestToolInApp:
+    @pytest.fixture
+    def finish(self, qapp, monkeypatch):
+        """Run the tool; its Finish emits, then the user closes it if still open."""
+        from basyx.aas.model import Submodel
+        from PyQt6 import sip
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtWidgets import QWidget
+        from aas_editor.editorApp import EditorApp
+        from aas_editor.tools.handover_doc_llm import handover_documentation_tool as tool
+
+        class Dialog(tool.HandoverDocumentationToolDialog):
+            accepted_ = False
+
+            def exec(self):
+                dialogs.append(self)
+                self.handoverExtracted.emit(Submodel("urn:handover"))
+
+            def accept(self):
+                self.accepted_ = True
+
+        def run() -> bool:
+            EditorApp.openHandoverDocumentationTool(window)
+            accepted = dialogs[-1].accepted_
+            qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            assert sip.isdeleted(dialogs[-1])  # with its web view
+            return accepted
+
+        dialogs = []
+        window = QWidget()
+        monkeypatch.setattr(tool, "HandoverDocumentationToolDialog", Dialog)
+        yield run, window
+        sip.delete(window)
+
+    @pytest.mark.parametrize("added", [True, False])
+    def test_tool_stays_open_unless_added(self, finish, added) -> None:
+        run, window = finish
+        window.mainTreeView = SimpleNamespace(
+            add_handover_to_file=lambda submodel, files: added)
+        assert run() is added
+
+
+def test_finish_without_documents_says_so(handover_dialog, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: shown.append(box.text()))
+    handover_dialog.finish_handover_documentation()
+    assert shown == ["No documents extracted!"]
+
+
 class TestCloseWhileProcessing:
     """The LLM call cannot be stopped: closing must not wait for it, and its
     late answer must not open a dialog."""
@@ -289,10 +467,11 @@ class TestCloseWhileProcessing:
         monkeypatch.setattr(tool.HandoverDocumentationToolDialog,
                             "show_answer_dialog",
                             lambda self, answer: answers.append(answer))
+        handover_dialog.show()
         handover_dialog.processPdf("a.pdf")
         return answers
 
-    @pytest.mark.parametrize("close", ["close", "reject"])
+    @pytest.mark.parametrize("close", ["close", "reject", "accept"])
     def test_close_does_not_wait(self, qapp, handover_dialog, answers, close) -> None:
         import time
 

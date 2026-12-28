@@ -9,7 +9,6 @@
 #  A copy of the GNU General Public License is available at http://www.gnu.org/licenses/
 import logging
 from inspect import isabstract
-from typing import Union
 
 from PyQt6.QtWidgets import QWidget
 from basyx.aas.model import LangStringSet, ModelReference
@@ -41,7 +40,7 @@ class InputWidgetUtil:
         optional = True if isOptional(objTypeHint) else False
         objTypeHint = cls.handleTypeHint(objTypeHint, parent)
 
-        if objVal and not isValOk4Typehint(objVal, objTypeHint):
+        if objVal is not None and not isValOk4Typehint(objVal, objTypeHint):
             logging.debug(
                 "Given object type does not match to real object type: "
                 f"{objTypeHint} {objVal}"

@@ -30,6 +30,11 @@ class DetailedInfoItem(StandardItem):
             self.package = package
         self.populate()
 
+    @property
+    def objectName(self) -> str:
+        """The attribute's name; an entry of a list or set is numbered."""
+        return self.objName or f"{getTypeName(type(self.obj))} {self.row()}"
+
     def populate(self):
         if isinstance(self.obj, settings.TYPES_WITH_INSTANCES_NOT_TO_POPULATE) \
                 or type(self.obj) in settings.TYPES_NOT_TO_POPULATE:
@@ -56,15 +61,13 @@ class DetailedInfoItem(StandardItem):
             rowType = DictItem
         if not issubtype(rowType, DictItem):
             rowType = DictItem
-        for i, key in enumerate(obj):
-            DetailedInfoItem(rowType(key, obj[key]),
-                             name=f"{getTypeName(DictItem)} {i}", **kwargs)
+        for key in obj:
+            DetailedInfoItem(rowType(key, obj[key]), **kwargs)
 
     @staticmethod
     def _populateIterable(obj, **kwargs):
-        for i, sub_item_obj in enumerate(obj):
-            DetailedInfoItem(sub_item_obj,
-                             name=f"{getTypeName(sub_item_obj.__class__)} {i}", **kwargs)
+        for sub_item_obj in obj:
+            DetailedInfoItem(sub_item_obj, **kwargs)
 
     @staticmethod
     def _populateUnknown(obj, **kwargs):
