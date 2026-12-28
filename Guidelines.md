@@ -19,7 +19,8 @@ Deviations from guidelines are permitted in individual cases, if necessary after
 - We release by tag, not by merge:
     1. Bump `version` in `pyproject.toml` on `master`.
     2. Push a tag `vX.Y.Z` with the same version, e.g. `git tag v0.5.1 && git push origin v0.5.1`.
-    3. The release workflow builds the packages and creates the GitHub release.
+    3. The release workflow builds the packages and, once all are built, creates the GitHub release.
+       If a build fails, nothing is published: use "Re-run failed jobs".
     - A fix for an older release goes on a branch `release/X.Y.x` created from its tag, only when needed.
 - Commits reference their GitHub issue in the body, e.g. `Fixes #87` or `Refs #87`.
 - We follow [The seven rules of a great Git commit message](https://chris.beams.io/posts/git-commit/#seven-rules), but use bodies only when necessary:

@@ -2,6 +2,8 @@ name: Create release on version tag
 
 # Release by pushing a tag vX.Y.Z that matches the version in pyproject.toml.
 # Merges to master do not release.
+# The release goes online last, with all packages: if a build fails, nothing is
+# published; "Re-run failed jobs" continues from there.
 on:
   workflow_dispatch:
   push:
@@ -9,77 +11,34 @@ on:
       - "v*"
 
 jobs:
-  create_release:
-    name: Create Release
+  check_version:
+    name: Check version
     runs-on: ubuntu-latest
     outputs:
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
+      tag: ${{ steps.get_version.outputs.tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: pip install -e .
 
       - name: Get version from pyproject.toml
         id: get_version
         run: |
-          VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Check tag matches version
         if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ steps.get_version.outputs.tag }}
         run: |
-          if [ "${{ github.ref_name }}" != "v${{ steps.get_version.outputs.version }}" ]; then
-            echo "Tag ${{ github.ref_name }} does not match pyproject.toml version ${{ steps.get_version.outputs.version }}"
+          if [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+            echo "Tag does not match the version in pyproject.toml: $GITHUB_REF_NAME, $TAG"
             exit 1
           fi
 
-      - name: Get previous tag
-        id: get_prev_tag
-        run: echo "prev-tag=$(git describe --tags --abbrev=0 HEAD^)" >> $GITHUB_OUTPUT
-
-      - name: Generate release notes
-        id: generate_release_notes
-        run: |
-          PREV_TAG=${{ steps.get_prev_tag.outputs.prev-tag }}
-          CURRENT_TAG=v${{ steps.get_version.outputs.version }}
-          RELEASE_NOTES=$(git log $PREV_TAG..HEAD --pretty=format:"%h - %s (%an)")
-          echo "${RELEASE_NOTES}" > release_notes.txt
-          {
-            echo "notes<<EOF"
-            echo "${RELEASE_NOTES}"
-            echo "EOF"
-          } >> $GITHUB_OUTPUT
-
-      - name: Create GitHub Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ steps.get_version.outputs.version }}
-          release_name: Release V${{ steps.get_version.outputs.version }} (Support of AAS Metamodel V3.1)
-          body: ${{ steps.generate_release_notes.outputs.notes }}
-          draft: false
-          prerelease: false
-
-      - name: Save Release URL File for publish
-        uses: actions/upload-artifact@v4
-        with:
-          name: release_url
-          path: release_notes.txt
-
   build:
     name: Build packages
-    needs: create_release
+    needs: check_version
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -91,7 +50,6 @@ jobs:
               cd dist/ &&
               zip -r AAS_Manager_Linux.zip AAS_Manager
             OUT_FILE_NAME: AAS_Manager_Linux.zip
-            ASSET_MIME: application/zip
           - os: windows-latest
             TARGET: windows
             CMD_BUILD: |
@@ -99,7 +57,6 @@ jobs:
               cd dist
               7z a AAS_Manager_Win.zip AAS_Manager
             OUT_FILE_NAME: AAS_Manager_Win.zip
-            ASSET_MIME: application/vnd.microsoft.portable-executable
           - os: macos-latest
             TARGET: macos-AppleSilicon
             CMD_BUILD: |
@@ -107,7 +64,6 @@ jobs:
               mkdir dmg && mv "dist/AAS Manager.app" dmg/ && ln -s /Applications dmg/
               hdiutil create -volname "AAS Manager" -srcfolder dmg -format UDZO dist/AAS_Manager_macOS_AppleSilicon.dmg
             OUT_FILE_NAME: AAS_Manager_macOS_AppleSilicon.dmg
-            ASSET_MIME: application/x-apple-diskimage
           - os: macos-15-intel
             TARGET: macos-Intel
             CMD_BUILD: |
@@ -115,7 +71,6 @@ jobs:
               mkdir dmg && mv "dist/AAS Manager.app" dmg/ && ln -s /Applications dmg/
               hdiutil create -volname "AAS Manager" -srcfolder dmg -format UDZO dist/AAS_Manager_macOS_Intel.dmg
             OUT_FILE_NAME: AAS_Manager_macOS_Intel.dmg
-            ASSET_MIME: application/x-apple-diskimage
     steps:
       - uses: actions/checkout@v4
 
@@ -134,12 +89,40 @@ jobs:
       - name: Build with pyinstaller for ${{ matrix.TARGET }}
         run: ${{ matrix.CMD_BUILD }}
 
-      - name: Upload Release Asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Keep the package for the release
+        uses: actions/upload-artifact@v4
         with:
-          upload_url: ${{ needs.create_release.outputs.upload_url }}
-          asset_path: ./dist/${{ matrix.OUT_FILE_NAME }}
-          asset_name: ${{ matrix.OUT_FILE_NAME }}
-          asset_content_type: ${{ matrix.ASSET_MIME }}
+          name: ${{ matrix.OUT_FILE_NAME }}
+          path: ./dist/${{ matrix.OUT_FILE_NAME }}
+          if-no-files-found: error
+          compression-level: 0  # packed already
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    needs: [check_version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get the packages
+        uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check_version.outputs.tag }}
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^)
+          git log "$PREV_TAG..HEAD" --pretty=format:"%h - %s (%an)" > release_notes.txt
+          gh release create "$TAG" packages/* --target "$GITHUB_SHA" \
+            --title "Release V${TAG#v} (Support of AAS Metamodel V3.1)" \
+            --notes-file release_notes.txt
